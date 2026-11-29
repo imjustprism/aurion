@@ -3,9 +3,11 @@
 //! `aurion-probe list` prints every HID interface with its ids, usage and
 //! report lengths. `aurion-probe fusion-info` asks the Gigabyte IT5711 for its
 //! info report. `aurion-probe fusion-static R G B` shows one colour on every
-//! IT5711 ARGB header in direct mode. `aurion-probe lianli-static R G B
-//! [--commands output]` shows one colour on every Lian Li SL-Infinity fan.
-//! Both stay in volatile state only.
+//! IT5711 ARGB header in direct mode. `aurion-probe fusion-reset` sends the
+//! IT5711 controller reset. `aurion-probe fusion-effect R G B` shows one colour
+//! on `D_LED1` to `D_LED3` as a static built-in effect. `aurion-probe
+//! lianli-static R G B [--commands output]` shows one colour on every Lian Li
+//! SL-Infinity fan. All stay in volatile state only.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -17,10 +19,17 @@ use aurion_hal::{HidDevice, HidError, HidInfo};
 use thiserror::Error;
 
 /// The usage line printed for a command line Aurion does not understand.
-const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | lianli-static R G B [--commands output]>";
+const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | fusion-reset | fusion-effect R G B | lianli-static R G B [--commands output]>";
 
 /// LEDs `fusion-static` lights on each IT5711 header.
 const FUSION_LEDS: usize = 64;
+
+/// The ARGB headers of the owner's board (OpenRGB layout `it5711_10`), which `fusion-effect` lights.
+const EFFECT_HEADERS: [fusion::Header; 3] = [
+    fusion::Header::Dled1,
+    fusion::Header::Dled2,
+    fusion::Header::Dled3,
+];
 
 /// Why a probe command failed.
 #[derive(Debug, Error)]
@@ -252,6 +261,80 @@ fn fusion_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError
     Ok(())
 }
 
+/// Sends `report` to the IT5711 like [`send_feature`], then prints it as hex.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the write fails or stdout cannot be written.
+fn send_shown(
+    device: &mut HidDevice,
+    pacer: &mut Pacer,
+    report: &[u8],
+    out: &mut impl Write,
+) -> Result<(), ProbeError> {
+    send_feature(device, pacer, report)?;
+    write!(out, "sent")?;
+    for byte in report {
+        write!(out, " {byte:02X}")?;
+    }
+    writeln!(out)?;
+    Ok(())
+}
+
+/// Sends OpenRGB's IT5711 controller reset ([`fusion::reset_reports`]) and prints each report.
+///
+/// Reports are [`fusion::MIN_REPORT_GAP`] apart; nothing is saved to flash.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the controller is missing, a write fails or stdout cannot be written.
+fn fusion_reset(out: &mut impl Write) -> Result<(), ProbeError> {
+    let mut device = FUSION.open()?;
+    let mut pacer = Pacer::new(fusion::MIN_REPORT_GAP);
+    for report in fusion::reset_reports() {
+        send_shown(&mut device, &mut pacer, &report, out)?;
+    }
+    Ok(())
+}
+
+/// Shows `args`' colour on [`EFFECT_HEADERS`] as a static built-in effect at full brightness.
+///
+/// Reads the info reply, turns `LampArray` (when the firmware supports it)
+/// and beat mode off, turns built-in effects on for every zone, waits
+/// [`fusion::EFFECT_SWITCH_SETTLE`], then sends each header's static effect
+/// and one apply packet naming those headers. Every report is printed as hex
+/// as it is sent, [`fusion::MIN_REPORT_GAP`] apart; nothing is saved to flash.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the arguments are bad, the controller is missing, a
+/// transfer fails or the reply does not parse.
+fn fusion_effect(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
+    let colour = colour(args)?;
+    let mut device = FUSION.open()?;
+    let mut pacer = Pacer::new(fusion::MIN_REPORT_GAP);
+    send_shown(&mut device, &mut pacer, &fusion::info_request(), out)?;
+    let info = fusion::parse_info(&device.read_feature(fusion::REPORT_ID)?)?;
+    if info.support_flags & fusion::SUPPORTS_LAMP_ARRAY != 0 {
+        send_shown(&mut device, &mut pacer, &fusion::lamp_array_off(), out)?;
+    }
+    send_shown(&mut device, &mut pacer, &fusion::beat_off(), out)?;
+    send_shown(
+        &mut device,
+        &mut pacer,
+        &fusion::builtin_effects_off(&[]),
+        out,
+    )?;
+    settle(fusion::EFFECT_SWITCH_SETTLE);
+    for header in EFFECT_HEADERS {
+        let report = fusion::static_effect(header, colour, fusion::Brightness::FULL);
+        send_shown(&mut device, &mut pacer, &report, out)?;
+    }
+    let apply = fusion::apply_effect(&EFFECT_HEADERS);
+    send_shown(&mut device, &mut pacer, &apply, out)?;
+    Ok(())
+}
+
 /// Shows `args`' colour on every fan of the SL-Infinity as a static effect.
 ///
 /// Takes lighting from the motherboard, then for each port and ring sends the
@@ -313,6 +396,10 @@ fn run() -> Result<(), ProbeError> {
         Some((command, [])) if command == "fusion-info" => fusion_info(&mut out),
         Some((command, rest @ [_, _, _])) if command == "fusion-static" => {
             fusion_static(rest, &mut out)
+        }
+        Some((command, [])) if command == "fusion-reset" => fusion_reset(&mut out),
+        Some((command, rest @ [_, _, _])) if command == "fusion-effect" => {
+            fusion_effect(rest, &mut out)
         }
         Some((command, rest)) if command == "lianli-static" => lianli_static(rest, &mut out),
         _ => Err(ProbeError::Usage),

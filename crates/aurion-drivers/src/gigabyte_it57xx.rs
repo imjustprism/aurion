@@ -1,4 +1,4 @@
-//! Gigabyte RGB Fusion 2 USB controllers (ITE IT5711 family): device info and direct colours.
+//! Gigabyte RGB Fusion 2 USB controllers (ITE IT5711 family): device info, direct colours and static effects.
 //!
 //! Protocol reference: `docs/protocols/gigabyte-it5711.md`. Every packet is a
 //! 64-byte feature report with report id `0xCC`.
@@ -221,6 +221,26 @@ impl Header {
         }
     }
 
+    /// Returns the register that holds this header's built-in effect.
+    const fn effect_register(self) -> EffectRegister {
+        match self {
+            Self::Dled1 => EffectRegister(0x25),
+            Self::Dled2 => EffectRegister(0x26),
+            Self::Dled3 => EffectRegister(0x27),
+            Self::Dled4 => EffectRegister(0x90),
+        }
+    }
+
+    /// Returns this header's bit in an effect packet's and the apply packet's zone mask.
+    const fn effect_zone(self) -> ZoneMask {
+        match self {
+            Self::Dled1 => ZoneMask(0x0000_0020),
+            Self::Dled2 => ZoneMask(0x0000_0040),
+            Self::Dled3 => ZoneMask(0x0000_0080),
+            Self::Dled4 => ZoneMask(0x0000_0100),
+        }
+    }
+
     /// Returns the strip whose calibration word orders this header's colours.
     #[must_use]
     pub const fn strip(self) -> Strip {
@@ -342,6 +362,107 @@ pub fn builtin_effects_off(headers: &[Header]) -> [u8; 3] {
 #[must_use]
 pub const fn apply_direct() -> [u8; 10] {
     [REPORT_ID.0, 0x28, 0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+/// A register that holds one effect zone's built-in effect: `0x20` to `0x27`, then `0x90` to `0x92`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectRegister(u8);
+
+/// A set of effect zones, bit `n` for effect zone `n`, as effect and apply packets carry it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ZoneMask(u32);
+
+impl ZoneMask {
+    /// Returns the mask holding the effect zone of every header in `headers`.
+    #[must_use]
+    pub fn of(headers: &[Header]) -> Self {
+        Self(headers.iter().fold(0, |mask, h| mask | h.effect_zone().0))
+    }
+}
+
+/// A built-in effect's brightness, 0 (dark) to 255 (full).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Brightness(pub u8);
+
+impl Brightness {
+    /// Full brightness.
+    pub const FULL: Self = Self(0xFF);
+    /// No light, the lowest a breathing effect falls to.
+    pub const OFF: Self = Self(0x00);
+}
+
+/// The effect type byte of a static colour (OpenRGB `EFFECT_STATIC`).
+const EFFECT_STATIC: u8 = 0x01;
+
+/// Bytes of an effect packet before its unused tail: header, both zone masks, type, brightness and colour 0.
+const EFFECT_HEAD_LEN: usize = 18;
+
+/// Encodes OpenRGB's controller reset in sending order: every effect register cleared, then apply-all.
+///
+/// The last report is the fast apply, `CC 28 FF 07`, which applies every zone
+/// at once on the IT5711; nothing is saved to flash.
+#[must_use]
+pub const fn reset_reports() -> [[u8; 4]; 12] {
+    /// Encodes the report that clears `register`.
+    const fn clear(register: EffectRegister) -> [u8; 4] {
+        [REPORT_ID.0, register.0, 0x00, 0x00]
+    }
+    [
+        clear(EffectRegister(0x20)),
+        clear(EffectRegister(0x21)),
+        clear(EffectRegister(0x22)),
+        clear(EffectRegister(0x23)),
+        clear(EffectRegister(0x24)),
+        clear(EffectRegister(0x25)),
+        clear(EffectRegister(0x26)),
+        clear(EffectRegister(0x27)),
+        clear(EffectRegister(0x90)),
+        clear(EffectRegister(0x91)),
+        clear(EffectRegister(0x92)),
+        [REPORT_ID.0, 0x28, 0xFF, 0x07],
+    ]
+}
+
+/// Encodes a static built-in effect of `colour` at `brightness` for `header`.
+///
+/// Colour 0 is a little-endian `0x00RRGGBB` word, so its bytes are blue,
+/// green, red, 0; every timing field is zero. The effect shows once
+/// [`apply_effect`] names the header.
+#[must_use]
+pub fn static_effect(header: Header, colour: Rgb8, brightness: Brightness) -> [u8; REPORT_LEN] {
+    let [z0, z1, z2, z3] = header.effect_zone().0.to_le_bytes();
+    let head: [u8; EFFECT_HEAD_LEN] = [
+        REPORT_ID.0,
+        header.effect_register().0,
+        z0,
+        z1,
+        z2,
+        z3,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        EFFECT_STATIC,
+        brightness.0,
+        Brightness::OFF.0,
+        colour.b,
+        colour.g,
+        colour.r,
+        0x00,
+    ];
+    let mut report = [0; REPORT_LEN];
+    if let Some(start) = report.first_chunk_mut() {
+        *start = head;
+    }
+    report
+}
+
+/// Encodes the apply packet that shows the built-in effects just sent to `headers`.
+#[must_use]
+pub fn apply_effect(headers: &[Header]) -> [u8; 10] {
+    let [z0, z1, z2, z3] = ZoneMask::of(headers).0.to_le_bytes();
+    [REPORT_ID.0, 0x28, z0, z1, z2, z3, 0, 0, 0, 0]
 }
 
 /// Why direct colours could not be encoded.
@@ -602,6 +723,115 @@ mod tests {
             Err(InfoError::WrongReportId {
                 got: ReportId(0x5A)
             })
+        );
+    }
+
+    /// Checks that the reset clears every effect register in order, then applies all zones.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn reset_clears_every_effect_register_then_applies_all() {
+        assert_eq!(
+            reset_reports(),
+            [
+                [0xCC, 0x20, 0x00, 0x00],
+                [0xCC, 0x21, 0x00, 0x00],
+                [0xCC, 0x22, 0x00, 0x00],
+                [0xCC, 0x23, 0x00, 0x00],
+                [0xCC, 0x24, 0x00, 0x00],
+                [0xCC, 0x25, 0x00, 0x00],
+                [0xCC, 0x26, 0x00, 0x00],
+                [0xCC, 0x27, 0x00, 0x00],
+                [0xCC, 0x90, 0x00, 0x00],
+                [0xCC, 0x91, 0x00, 0x00],
+                [0xCC, 0x92, 0x00, 0x00],
+                [0xCC, 0x28, 0xFF, 0x07],
+            ]
+        );
+    }
+
+    /// Checks that a static effect lands in each header's register and zone, colour as blue, green, red.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn static_effect_takes_each_headers_register_zone_and_bgr_colour() {
+        let colour = Rgb8::new(0x11, 0x22, 0x33);
+        let cases: [(Header, [u8; 18]); 4] = [
+            (
+                Header::Dled1,
+                [
+                    0xCC, 0x25, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xFF,
+                    0x00, 0x33, 0x22, 0x11, 0x00,
+                ],
+            ),
+            (
+                Header::Dled2,
+                [
+                    0xCC, 0x26, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xFF,
+                    0x00, 0x33, 0x22, 0x11, 0x00,
+                ],
+            ),
+            (
+                Header::Dled3,
+                [
+                    0xCC, 0x27, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xFF,
+                    0x00, 0x33, 0x22, 0x11, 0x00,
+                ],
+            ),
+            (
+                Header::Dled4,
+                [
+                    0xCC, 0x90, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xFF,
+                    0x00, 0x33, 0x22, 0x11, 0x00,
+                ],
+            ),
+        ];
+        for (header, head) in cases {
+            let report = static_effect(header, colour, Brightness::FULL);
+            assert_eq!(report[..18], head, "{header:?}");
+            assert_eq!(report[18..], [0; 46], "{header:?}");
+        }
+    }
+
+    /// Checks that a static effect carries the brightness it is given.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn static_effect_carries_its_brightness() {
+        let report = static_effect(Header::Dled1, Rgb8::new(0xFF, 0xFF, 0xFF), Brightness(0x7F));
+        assert_eq!(
+            report[..18],
+            [
+                0xCC, 0x25, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x7F, 0x00,
+                0xFF, 0xFF, 0xFF, 0x00,
+            ]
+        );
+    }
+
+    /// Checks that the effect apply packet carries the zone bits of the headers it names.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn apply_effect_carries_the_named_zones() {
+        assert_eq!(
+            apply_effect(&[Header::Dled1, Header::Dled2, Header::Dled3]),
+            [0xCC, 0x28, 0xE0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        );
+        assert_eq!(
+            apply_effect(&[Header::Dled2, Header::Dled4]),
+            [0xCC, 0x28, 0x40, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        );
+        assert_eq!(
+            apply_effect(&[]),
+            [0xCC, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
         );
     }
 

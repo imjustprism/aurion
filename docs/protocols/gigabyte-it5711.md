@@ -18,7 +18,9 @@ Clean-room reference: facts only, written fresh. Drivers are written from this f
 | Strip 2..5 calibration (5711) | `CC 61 00`, then GET_FEATURE | same, ~166 |
 | LampArray off (if flags & 2) | `CC 48 00` | same, ~565 |
 | Built-in effect off per strip | `CC 32 mask`, then 50 ms | same, ~531 |
-| Apply (5711) | `CC 28 FF 07` | same, ~794 |
+| Fast apply, all zones (5711) | `CC 28 FF 07`: the last report of the controller reset, sent by `ApplyEffect(true)`. Not the apply after a direct or effect update (that is `CC 28` + zone masks, below) | same, `ApplyEffect` ~788-799, called from `ResetController` ~849 |
+| Clear effect register | `CC reg 00 00`, reg 0x20..0x27 and (5711) 0x90..0x92 | same, `ResetController` ~835-850 |
+| Static effect per zone | `CC reg zone0 zone1 00 01 max min colour0 ...`, see "Static effect" | same, `SetLEDEffect` ~716-783; `.h` `PktEffect` ~216-283 |
 | LED count per header | `CC 34 b2 b3 b4`, two nibbles per byte, buckets 32/64/256/512/1024 = 0..4 | same, ~419-466 |
 | Direct colours | `CC header lo hi count colours...`, header D_LED1 0x58, D_LED2 0x59, D_LED3 0x62, D_LED4 0x63; lo/hi = u16 LE byte offset (LED x 3); count = bytes (at most 57, 19 LEDs) | same, `SetStripColors` ~626-698 |
 | Save to flash | `CC 5E` | same, ~549. Never sent unless the user asks. |
@@ -35,6 +37,52 @@ Facts from OpenRGB `GigabyteRGBFusion2USBController.cpp` (constructor ~80-93, `S
 6. `CC 28 z0 z0 z0 z0 z1 z1 z1 z1`: apply, with a u32 LE zone mask (zone_sel0) then a second u32 LE (zone_sel1), rest zero. After a direct-only update both are 0, so the bytes are `CC 28 00 00 00 00 00 00 00 00`. Source: OpenRGB `RGBController_GigabyteRGBFusion2USB.cpp` ~1524 calls `ApplyEffect()` after the per-header colour packets; `GigabyteRGBFusion2USBController.cpp` ~802-807 and `PktEffectApply` in `GigabyteRGBFusion2USBController.h` ~113-123 give the layout.
 
 Strip calibration for D_LED3 and up comes from `CC 61 00` then GET_FEATURE: report id, 3 reserved bytes, then u32 LE calibration words for strips 2, 3, 4, 5 at offsets 4, 8, 12, 16. D_LED1 uses info calibration strip 0, D_LED2 strip 1.
+
+## Controller reset (unproven on the owner's board)
+
+OpenRGB's constructor (`GigabyteRGBFusion2USBController.cpp` ~79-94) sends, after the info request: `CC 48 00` when flags & 0x02, then `ResetController()`, then `CC 31 00` (beat off). `ResetController` (~835-850) sends, with no delay between reports:
+
+| # | Report (rest zero to 64 bytes) | Meaning |
+|---|---|---|
+| 1-8 | `CC 20 00 00` .. `CC 27 00 00` | clear the effect register of effect zones 0..7 (LED1..LED8; the ARGB headers D_LED1..D_LED3 are zones 5, 6, 7) |
+| 9-11 | `CC 90 00 00`, `CC 91 00 00`, `CC 92 00 00` | IT5711 only (`product_id == 0x5711`): clear effect zones 8, 9, 10 (D_LED4 or LED9, LED10, LED11) |
+| 12 | `CC 28 FF 07` | fast apply (`ApplyEffect(true)`, ~792-795): the IT5711 form; other chips get `CC 28 FF 00` |
+
+What a cleared register does (effect type 0, `EFFECT_NONE`, `.h` ~43) is not documented beyond that. OpenRGB also calls `ResetController` after writing calibration (~390), followed by a flash save; Aurion never sends that path. `aurion-probe fusion-reset` sends rows 1-12 only, `MIN_REPORT_GAP` (2 ms) apart.
+
+## Static effect (unproven on the owner's board)
+
+Packet `PktEffect` (`GigabyteRGBFusion2USBController.h` ~216-283, packed, 64 bytes, multi-byte fields little-endian):
+
+| Offset | Field | Static value |
+|---|---|---|
+| 0 | report id | 0xCC |
+| 1 | effect register: 0x20 + zone for zones 0..7, 0x90 + (zone - 8) for zones 8..10 (`Init` ~246-281) | D_LED1 0x25, D_LED2 0x26, D_LED3 0x27, D_LED4 0x90 |
+| 2..6 | zone0, u32 LE, `1 << zone` | D_LED1 0x20, D_LED2 0x40, D_LED3 0x80, D_LED4 0x100 |
+| 6..10 | zone1, u32 LE | 0 |
+| 10 | reserved | 0 |
+| 11 | effect type (`EffectType`, `.h` ~40-54: 0 none, 1 static, 2 pulse, 3 blinking, 4 colour cycle, 6 wave, 8 random, 9..12 wave1..4, 15 double flash) | 1 |
+| 12 | max brightness | 0xFF from OpenRGB's static path |
+| 13 | min brightness | 0 |
+| 14..18 | colour 0, u32 LE | see below |
+| 18..22 | colour 1, u32 LE | 0 |
+| 22..30 | period 0..3, u16 LE each (fade in, fade out, hold, period 3), ms | 0 |
+| 30..34 | effect params 0..3 (param 0 = 7 for random colour) | 0 |
+| 34..64 | padding | 0 |
+
+Colour byte order: OpenRGB's `RGBColor` is `0x00BBGGRR` (`RGBControllerInterface.h` ~23-29, `ToRGBColor`); `SetLEDEffect` (~731) stores `RGBToBGRColor(colour)`, which swaps red and blue into `0x00RRGGBB` (`RGBControllerInterface.h` ~31). Stored little-endian, the bytes at 14..18 are blue, green, red, 0. No calibration word is applied to effect colours. White (`FF FF FF`) does not depend on the order, so test white first.
+
+Zone numbers come from `GigabyteFusion2USB_Devices.h` ~38-54 (`HDR_D_LED1` 5, `HDR_D_LED2` 6, `HDR_D_LED3` 7, `HDR_D_LED4` 8); the it5711_10 layout puts ARGB_V2_1..3 on `HDR_D_LED1..3` (`GigabyteFusion2USB_Devices.cpp` ~52-122, ~6567-6580). That board has no D_LED4; zone 8 / register 0x90 is documented for boards that have one and is never sent by `fusion-effect`.
+
+Sequence, from `RGBController_GigabyteRGBFusion2USB.cpp` `DeviceUpdateLEDs` ~1488-1524 (effect branch): per header `SetStripBuiltinEffectState(hdr, true)` (clears the header's bit in the `CC 32` mask; the controller sends `CC 32 mask` and waits 50 ms only when the mask changes, ~525-533), then `SetLEDEffect(hdr, ...)`; after every header one `ApplyEffect()` (~788-806): `CC 28 zone_sel0 zone_sel1`, zone_sel0 = the OR of the zones just set, then cleared.
+
+`aurion-probe fusion-effect R G B` sends, `MIN_REPORT_GAP` (2 ms) apart: `CC 60 00` (info, read back), `CC 48 00` if flags & 0x02, `CC 31 00`, `CC 32 00` (built-in effects on for every zone, onboard bits included), 50 ms, the static effect for D_LED1, D_LED2, D_LED3 at brightness 0xFF, then `CC 28 E0 00 00 00 00 00 00 00`. For white the effect reports start:
+
+```
+CC 25 20 00 00 00 00 00 00 00 00 01 FF 00 FF FF FF 00   (D_LED1, rest zero)
+CC 26 40 00 00 00 00 00 00 00 00 01 FF 00 FF FF FF 00   (D_LED2)
+CC 27 80 00 00 00 00 00 00 00 00 01 FF 00 FF FF FF 00   (D_LED3)
+```
 
 ## Info reply layout (64 bytes)
 
@@ -73,3 +121,5 @@ Calibration word: byte index of red = bits 16..24, green = 8..16, blue = 0..8. A
 2. What FF89:10 is for.
 3. Whether Windows Dynamic Lighting (0059:01) must be turned off in Settings, or `CC 48 00` is enough.
 4. Where the owner's Liquid Freezer ARGB plug goes; until something visible sits on a D_LED header, direct colours cannot be confirmed.
+5. Whether the IT5711 needs the controller reset before direct colours or effects show, and whether a static effect shows where direct colours did not.
+6. What the effect registers hold after a reset (OpenRGB names no state), and whether `CC 32 00` (built-in effects on for the onboard zones too) changes LED_C or the chipset accent.
