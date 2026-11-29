@@ -38,7 +38,7 @@ Facts from OpenRGB `GigabyteRGBFusion2USBController.cpp` (constructor ~80-93, `S
 
 Strip calibration for D_LED3 and up comes from `CC 61 00` then GET_FEATURE: report id, 3 reserved bytes, then u32 LE calibration words for strips 2, 3, 4, 5 at offsets 4, 8, 12, 16. D_LED1 uses info calibration strip 0, D_LED2 strip 1.
 
-## Controller reset (unproven on the owner's board)
+## Controller reset (sent before the confirmed static effect; not proven necessary)
 
 OpenRGB's constructor (`GigabyteRGBFusion2USBController.cpp` ~79-94) sends, after the info request: `CC 48 00` when flags & 0x02, then `ResetController()`, then `CC 31 00` (beat off). `ResetController` (~835-850) sends, with no delay between reports:
 
@@ -50,7 +50,7 @@ OpenRGB's constructor (`GigabyteRGBFusion2USBController.cpp` ~79-94) sends, afte
 
 What a cleared register does (effect type 0, `EFFECT_NONE`, `.h` ~43) is not documented beyond that. OpenRGB also calls `ResetController` after writing calibration (~390), followed by a flash save; Aurion never sends that path. `aurion-probe fusion-reset` sends rows 1-12 only, `MIN_REPORT_GAP` (2 ms) apart.
 
-## Static effect (unproven on the owner's board)
+## Static effect (confirmed by eye on the owner's board, 2026-11-29)
 
 Packet `PktEffect` (`GigabyteRGBFusion2USBController.h` ~216-283, packed, 64 bytes, multi-byte fields little-endian):
 
@@ -114,6 +114,9 @@ Calibration word: byte index of red = bits 16..24, green = 8..16, blue = 0..8. A
 - `aurion-probe fusion-static 255 255 255` ran the direct-colour sequence above (64 bucket, apply packet at the end); the controller accepted every report for D_LED1 to D_LED3. The strip 3 (D_LED4) calibration word is unreadable and was skipped.
 - Commands land: the info reply's ARGB count bytes read `00 00 00` before and `11 11 00` after.
 - The owner's Arctic Liquid Freezer did not change, with Windows Dynamic Lighting on or off. It also ignores a colour picked in Windows Dynamic Lighting, which drives this controller through LampArray. So the cooler is most likely not on this controller's ARGB headers, and the direct-colour sequence is still unproven by eye on this board: nothing visible is known to be connected to D_LED1 to D_LED3.
+- Confirmed by the owner, 2026-11-29: after `aurion-probe fusion-reset` followed by `aurion-probe fusion-effect 255 255 255`, the Arctic Liquid Freezer changed from its moving rainbow to white. So the cooler is on one of ARGB_V2_1 to ARGB_V2_3, the rainbow was the controller's built-in effect, and the static effect path works on this board. The earlier conclusion in the line above (cooler not on these headers) was wrong.
+- Not separated yet: a first `fusion-effect` run without the reset was sent a few minutes earlier and the owner did not report a change before the reset run, so the reset may be required, or the first run may have worked unseen. Which header the cooler is on, and the effect colour order (white does not show it), are also still open.
+- Direct colours remain unproven by eye: the earlier direct-colour run left the built-in rainbow showing.
 
 ## Open questions
 
