@@ -302,9 +302,9 @@ mod tests {
         let port = Zone::new(
             "P".to_owned(),
             Topology::Fans {
-                fans: FanCount(3),
-                inner: LedCount(8),
-                outer: LedCount(12),
+                fans: FanCount::clamped(3),
+                inner: LedCount::clamped(8),
+                outer: LedCount::clamped(12),
             },
         );
         let sizes: Vec<(usize, usize)> = fans(&port).map(|(i, o)| (i.len(), o.len())).collect();

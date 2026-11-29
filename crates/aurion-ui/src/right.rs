@@ -4,7 +4,8 @@
 use std::f32::consts::TAU;
 
 use aurion_core::Rgb8;
-use aurion_proto::{Effect, Status};
+use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
+use aurion_proto::Status;
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Div, ElementId, Entity, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
@@ -28,16 +29,17 @@ use crate::kit::tooltip::Tip;
 use crate::left::resizer;
 use crate::lists::{STRIP_COLOUR, effect_index, effect_strip};
 use crate::model::{self, Pick, Shared};
-use crate::palette::{self, pal};
+use crate::palette::pal;
+use crate::params;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
 /// The colour ring's diameter.
-const RING: f32 = 152.;
+const RING: f32 = 128.;
 /// The ring's thickness.
-const RING_WIDTH: f32 = 16.;
+const RING_WIDTH: f32 = 14.;
 /// The diameter of the disc in the ring's middle showing the current colour.
-const DISC: f32 = 60.;
+const DISC: f32 = 50.;
 /// How many segments the ring is built from.
 const SEGMENTS: u16 = 120;
 /// How far each segment reaches into the next, in turns, so no seam shows.
@@ -136,14 +138,18 @@ fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElem
     .cursor_pointer()
 }
 
-/// Returns the effect list: one row per effect, the chosen one bright and filled.
+/// The tallest the effect list grows before it scrolls: six rows and their gaps.
+const EFFECT_LIST: f32 = 6. * 26. + 5. * 2.;
+
+/// Returns the effect list: one row per effect, the chosen one bright and filled, scrolling
+/// past [`EFFECT_LIST`].
 fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let shown = screen.shown(cx);
     let colour = match shown.colour {
         Shared::Same(colour) => colour,
         Shared::None | Shared::Mixed => STRIP_COLOUR,
     };
-    let rows = Effect::ALL.map(|effect| {
+    let rows = EffectKind::VARIANTS.iter().map(|&effect| {
         let chosen = Selection::of(&shown.effect, &Shared::Same(effect));
         let id = ElementId::NamedInteger("effect-option".into(), effect_index(effect));
         let content = |level| {
@@ -153,8 +159,10 @@ fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         };
         list_row((&id, 0), chosen, content, screen, cx)
             .mx(px(0.))
-            .tooltip(Tip::new(model::effect_hint(effect)).build())
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.apply_effect(effect, cx)))
+            .tooltip(Tip::new(effect.hint()).build())
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                this.apply_effect(effect, win, cx);
+            }))
     });
     let mixed = (shown.effect == Shared::Mixed).then(|| {
         Face::Small
@@ -164,54 +172,60 @@ fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(theme::SPACE_2)
-        .children(rows)
+        .gap(theme::SPACE_6)
+        .child(
+            div()
+                .id("effect-list")
+                .flex()
+                .flex_col()
+                .gap(theme::SPACE_2)
+                .max_h(px(EFFECT_LIST))
+                .overflow_y_scroll()
+                .children(rows),
+        )
         .children(mixed)
 }
 
-/// Returns the colour section's content: the ring, the presets and the hex input; or the
-/// ring dimmed when the effect makes its own colours.
-fn colours(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
-    let shown = screen.shown(cx);
-    let own = matches!(shown.effect, Shared::Same(effect) if !effect.uses_colour());
-    let current = match shown.colour {
-        Shared::Same(colour) => colour,
-        Shared::None | Shared::Mixed => palette::rgb8(pal(cx).text),
-    };
-    let live = if own {
-        Selection::Unselected
-    } else {
-        Selection::Selected
-    };
+/// Returns the colour section's content for `effect` with `params`: the ring, the presets and
+/// the hex input for its main colour, then the swatch row of its second colour when it has one.
+fn colours(
+    (screen, effect, params): (&Lights, EffectKind, &EffectParams),
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let current = params.colour;
     let body = div()
         .flex()
         .flex_col()
         .items_center()
         .gap(theme::SPACE_8)
-        .child(ring(cx.entity(), current, live));
-    if own {
-        return body.child(
-            Face::Small
-                .apply(div(), cx)
-                .child("This effect makes its own colours."),
-        );
-    }
-    let swatches =
-        theme::led_presets()
-            .into_iter()
-            .zip(&screen.focus.swatches)
-            .map(|((name, colour), focus)| {
-                let chosen = Selection::of(&shown.colour, &Shared::Same(colour));
-                swatch((name, colour::to_hsla(colour)), focus, chosen, cx).on_click(cx.listener(
-                    move |this, _: &ClickEvent, win, cx| this.apply_colour(colour, win, cx),
-                ))
-            });
+        .child(ring(cx.entity(), current, Selection::Selected));
+    let swatches = theme::led_presets()
+        .into_iter()
+        .zip(&screen.focus.swatches)
+        .map(|((name, colour), focus)| {
+            let chosen = Selection::of(&current, &colour);
+            swatch(
+                (name.into(), name, colour::to_hsla(colour)),
+                focus,
+                chosen,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                this.apply_colour(colour, win, cx);
+            }))
+        });
     let error = (screen.hex_entry == Entry::Refused).then(|| {
         Face::Small
             .apply(div(), cx)
             .text_color(pal(cx).red)
             .child("Six hex digits, such as #FF7A1A.")
     });
+    let second = effect
+        .params()
+        .iter()
+        .find(|spec| spec.id == ParamId::Colour2)
+        .map(|spec| params::second_colour((screen, spec, params), cx).w_full());
     body.child(
         div()
             .flex()
@@ -237,6 +251,7 @@ fn colours(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             )),
     )
     .children(error)
+    .children(second)
 }
 
 /// Returns the brightness value shown beside its header.
@@ -288,13 +303,51 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             this.on_brightness_key(event, win, cx);
         }))
         .child(slider(
-            &screen.brightness,
-            &screen.focus.brightness,
+            (&screen.brightness, &screen.focus.brightness),
+            "Brightness",
             screen.accent,
             window,
             cx,
         ));
-    let apply = matches!(screen.pick(), Pick::Device(_)).then(|| {
+    let shown = screen.shown(cx);
+    let chosen = match (shown.effect, shown.params) {
+        (Shared::Same(effect), Shared::Same(params)) => Some((effect, params)),
+        (Shared::None | Shared::Mixed | Shared::Same(_), _) => None,
+    };
+    let colour = chosen
+        .filter(|(effect, _)| effect.uses(ParamId::Colour))
+        .map(|(effect, params)| {
+            let content = colours((screen, effect, &params), window, cx);
+            div()
+                .child(divider(cx))
+                .child(section("Colour", None, content, cx))
+        });
+    let options = chosen
+        .and_then(|(effect, params)| params::options((screen, effect, &params), window, cx))
+        .map(|content| {
+            div()
+                .child(divider(cx))
+                .child(section("Options", None, content, cx))
+        });
+    div()
+        .flex()
+        .flex_col()
+        .child(section("Effect", None, effects(screen, cx), cx))
+        .children(colour)
+        .children(options)
+        .child(divider(cx))
+        .child(section(
+            "Brightness",
+            Some(brightness_value(screen, cx)),
+            slider,
+            cx,
+        ))
+        .children(apply_to(screen, cx))
+}
+
+/// Returns the "Apply to" section while a device is selected.
+fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
+    matches!(screen.pick(), Pick::Device(_)).then(|| {
         let labels = APPLY_TO
             .map(|(label, _)| SharedString::from(label))
             .to_vec();
@@ -316,21 +369,7 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         div()
             .child(divider(cx))
             .child(section("Apply to", None, select, cx))
-    });
-    div()
-        .flex()
-        .flex_col()
-        .child(section("Effect", None, effects(screen, cx), cx))
-        .child(divider(cx))
-        .child(section("Colour", None, colours(screen, window, cx), cx))
-        .child(divider(cx))
-        .child(section(
-            "Brightness",
-            Some(brightness_value(screen, cx)),
-            slider,
-            cx,
-        ))
-        .children(apply)
+    })
 }
 
 /// Returns the Details tab: the facts the service reports about the selected row.

@@ -1,7 +1,7 @@
 //! Aurion's desktop app: a GPUI view over the lighting service's device model.
 //!
 //! The service does not exist yet, so the app shows the sample devices in [`sample`] and
-//! animates them with [`sample_effects`]. It never touches a device. Started with
+//! animates them through `aurion-engine` in [`render`]. It never touches a device. Started with
 //! `--no-devices`, it shows the empty state until the user looks again.
 
 mod app;
@@ -12,13 +12,15 @@ mod icons;
 mod kit;
 mod leds;
 mod left;
+mod lighting;
 mod lists;
 mod model;
 mod pages;
 mod palette;
+mod params;
+mod render;
 mod right;
 mod sample;
-mod sample_effects;
 mod selection;
 mod setup;
 mod status;

@@ -137,7 +137,7 @@ fn block(
     div()
         .id(ElementId::NamedInteger(
             "layout-device".into(),
-            u64::from(id.0),
+            u64::from(id.get()),
         ))
         .absolute()
         .left(at.x)

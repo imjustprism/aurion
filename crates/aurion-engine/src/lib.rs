@@ -11,7 +11,7 @@
 //! use aurion_engine::{colour, spot};
 //!
 //! let led = LedPos {
-//!     along: Along::new(LedIndex(0), LedCount(12)).unwrap(),
+//!     along: Along::new(LedIndex(0), LedCount::clamped(12)).unwrap(),
 //!     serial: LedIndex(0),
 //!     room: None,
 //! };
@@ -27,7 +27,7 @@ use aurion_core::{
     Along, EffectKind, EffectParams, LedPos, Lighting, Millis, Rgb8, RoomPoint, RunAcross,
 };
 
-pub use light::{dim, mix};
+pub use light::{dim, hue, mix};
 
 /// A whole turn or run, in the steps of 1/65,536 a [`Turn`] counts.
 const WHOLE: u32 = 65_536;
@@ -49,7 +49,7 @@ impl Turn {
 
     /// Returns where LED `along` sits on its run: its index over the run's length.
     fn along(along: Along) -> Self {
-        let share = u32::from(along.index().0) * WHOLE / u32::from(along.count().0).max(1);
+        let share = u32::from(along.index().0) * WHOLE / u32::from(along.count().value()).max(1);
         Self(u16::try_from(share).unwrap_or(u16::MAX))
     }
 }
@@ -174,7 +174,7 @@ mod tests {
     /// When `index` is not below 12.
     fn led(index: u16, serial: u16, room: Option<RoomPoint>) -> LedPos {
         LedPos {
-            along: Along::new(LedIndex(index), LedCount(12)).unwrap(),
+            along: Along::new(LedIndex(index), LedCount::clamped(12)).unwrap(),
             serial: LedIndex(serial),
             room,
         }

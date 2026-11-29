@@ -6,11 +6,41 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Millis(pub u64);
 
-/// A number of LEDs.
+/// A number of LEDs on one ring, strip or header, at most [`LedCount::MAX`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LedCount(pub u16);
+pub struct LedCount(u16);
 
 impl LedCount {
+    /// The most LEDs one ring or header holds: the IT5711's top LED-count bucket
+    /// (`docs/protocols/gigabyte-it5711.md`), above any fan ring.
+    pub const MAX: u16 = 1024;
+
+    /// Returns `count` LEDs, or `None` when it is above [`Self::MAX`].
+    #[must_use]
+    pub const fn new(count: u16) -> Option<Self> {
+        if count <= Self::MAX {
+            Some(Self(count))
+        } else {
+            None
+        }
+    }
+
+    /// Returns `count` LEDs, held at [`Self::MAX`]; for counts written in the source.
+    #[must_use]
+    pub const fn clamped(count: u16) -> Self {
+        if count <= Self::MAX {
+            Self(count)
+        } else {
+            Self(Self::MAX)
+        }
+    }
+
+    /// Returns the count as written, `0..=MAX`.
+    #[must_use]
+    pub const fn value(self) -> u16 {
+        self.0
+    }
+
     /// Returns the count as a `usize`, for sizing buffers.
     #[must_use]
     pub fn get(self) -> usize {
@@ -97,9 +127,12 @@ mod tests {
     /// When the check fails.
     #[test]
     fn along_needs_an_index_on_the_run() {
-        let last = Along::new(LedIndex(11), LedCount(12)).unwrap();
-        assert_eq!((last.index(), last.count()), (LedIndex(11), LedCount(12)));
-        assert_eq!(Along::new(LedIndex(12), LedCount(12)), None);
-        assert_eq!(Along::new(LedIndex(0), LedCount(0)), None);
+        let twelve = LedCount::new(12).unwrap();
+        let last = Along::new(LedIndex(11), twelve).unwrap();
+        assert_eq!((last.index(), last.count()), (LedIndex(11), twelve));
+        assert_eq!(Along::new(LedIndex(12), twelve), None);
+        assert_eq!(Along::new(LedIndex(0), LedCount::clamped(0)), None);
+        assert_eq!(LedCount::new(1025), None);
+        assert_eq!(LedCount::clamped(4000).value(), 1024);
     }
 }

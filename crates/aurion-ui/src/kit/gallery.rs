@@ -1,7 +1,7 @@
 //! The kit's review page, shown with `--kit`: every component in each of its states on one
 //! screen.
 
-use aurion_proto::Effect;
+use aurion_core::{EffectKind, VariantArray as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
@@ -129,20 +129,20 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         ("Details", RightTab::Details),
     ];
     let motion = [("Every frame", Motion::Full), ("30 fps", Motion::Reduced)];
-    let effects: Vec<SharedString> = Effect::ALL
+    let effects: Vec<SharedString> = EffectKind::VARIANTS
         .iter()
         .map(|effect| SharedString::from(effect.name()))
         .collect();
     let wiring = Wiring {
         state: |this| &mut this.selects.effect,
-        pick: |this, index, _, app| {
-            if let Some(effect) = Effect::ALL.get(index) {
-                this.apply_effect(*effect, app);
+        pick: |this, index, win, app| {
+            if let Some(effect) = EffectKind::VARIANTS.get(index) {
+                this.apply_effect(*effect, win, app);
             }
         },
     };
     let chosen = match screen.shown(cx).effect {
-        crate::model::Shared::Same(effect) => Effect::ALL
+        crate::model::Shared::Same(effect) => EffectKind::VARIANTS
             .iter()
             .position(|each| *each == effect)
             .unwrap_or(0),
@@ -201,8 +201,8 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
                 )),
         )
         .child(slider(
-            &screen.brightness,
-            &screen.focus.brightness,
+            (&screen.brightness, &screen.focus.brightness),
+            "Brightness",
             screen.accent,
             window,
             cx,
@@ -222,7 +222,12 @@ fn colours(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             } else {
                 Selection::Unselected
             };
-            swatch((name, colour::to_hsla(colour)), focus, chosen, cx)
+            swatch(
+                (name.into(), name, colour::to_hsla(colour)),
+                focus,
+                chosen,
+                cx,
+            )
         });
     line()
         .children(swatches)

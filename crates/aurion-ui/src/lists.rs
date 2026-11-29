@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use aurion_core::Rgb8;
-use aurion_proto::{Brightness, Device, Effect, Lighting, Status, Topology};
+use aurion_core::{EffectKind, EffectParams, Lighting, Rgb8, VariantArray as _};
+use aurion_proto::{Device, Status, Topology};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, Hsla,
@@ -24,7 +24,7 @@ use crate::kit::swatch::colour_dot;
 use crate::leds;
 use crate::model::{self, Shared};
 use crate::palette::pal;
-use crate::sample_effects;
+use crate::render;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row};
@@ -81,12 +81,12 @@ fn tree_row(
     let (id, depth, device) = match row {
         Row::All => (ElementId::Name("tree-all".into()), 0, None),
         Row::Device(device) => (
-            ElementId::NamedInteger("tree-device".into(), u64::from(device.0)),
+            ElementId::NamedInteger("tree-device".into(), u64::from(device.get())),
             0,
             Some(device),
         ),
         Row::Zone(device, index) => {
-            let key = u64::from(device.0) * 64 + u64::try_from(index).unwrap_or(0);
+            let key = u64::from(device.get()) * 64 + u64::try_from(index).unwrap_or(0);
             (ElementId::NamedInteger("tree-zone".into(), key), 1, None)
         }
     };
@@ -115,7 +115,10 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
     let id = device.id();
     let open = screen.expanded.contains(&id);
     let chevron = div()
-        .id(ElementId::NamedInteger("chevron".into(), u64::from(id.0)))
+        .id(ElementId::NamedInteger(
+            "chevron".into(),
+            u64::from(id.get()),
+        ))
         .flex_shrink_0()
         .text_color(pal(cx).text_3)
         .on_mouse_down(
@@ -250,19 +253,26 @@ fn close_menu(screen: &mut Lights) {
     screen.menu = None;
 }
 
+/// Returns `effect` with its own defaults in `colour`, for previews.
+pub(crate) fn preview_lighting(effect: EffectKind, colour: Rgb8) -> Lighting {
+    Lighting {
+        params: EffectParams {
+            colour,
+            ..EffectParams::for_effect(effect)
+        },
+        ..Lighting::of(effect)
+    }
+}
+
 /// Returns a strip of [`STRIP`] dots showing `effect` in `colour` at a fixed moment.
-pub(crate) fn effect_strip(effect: Effect, colour: Rgb8) -> impl IntoElement {
-    let lighting = Lighting {
-        effect,
-        colour,
-        brightness: Brightness::FULL,
-    };
+pub(crate) fn effect_strip(effect: EffectKind, colour: Rgb8) -> impl IntoElement {
+    let lighting = preview_lighting(effect, colour);
     let (count, dot, pitch) = STRIP;
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
             let mut leds = [Rgb8::BLACK; STRIP.0];
-            sample_effects::preview(&mut leds, lighting, SNAPSHOT);
+            render::preview(&mut leds, &lighting, render::millis(SNAPSHOT), 0);
             for (index, led) in leds.iter().enumerate() {
                 let x = f32::mul_add(pitch, leds::count_f32(index), dot / 2.);
                 leds::paint_led(
@@ -279,9 +289,9 @@ pub(crate) fn effect_strip(effect: Effect, colour: Rgb8) -> impl IntoElement {
     .h(px(dot))
 }
 
-/// Returns the position of `effect` in [`Effect::ALL`], keying its row.
-pub(crate) fn effect_index(effect: Effect) -> u64 {
-    Effect::ALL
+/// Returns the position of `effect` in the effects' list, keying its row.
+pub(crate) fn effect_index(effect: EffectKind) -> u64 {
+    EffectKind::VARIANTS
         .iter()
         .position(|each| *each == effect)
         .and_then(|index| u64::try_from(index).ok())
@@ -299,7 +309,7 @@ pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex()
         .flex_col()
         .gap(theme::SPACE_2)
-        .children(Effect::ALL.map(|effect| {
+        .children(EffectKind::VARIANTS.iter().map(|&effect| {
             let doc = Doc::Effect(effect);
             let content = |level| {
                 row_content()
@@ -338,7 +348,7 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                             .child(place),
                     )
             };
-            let id = ElementId::NamedInteger("layout-row".into(), u64::from(device.id().0));
+            let id = ElementId::NamedInteger("layout-row".into(), u64::from(device.id().get()));
             list_row((&id, 0), Selection::Unselected, content, screen, cx)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_doc(Doc::Layout, cx)))
         }))

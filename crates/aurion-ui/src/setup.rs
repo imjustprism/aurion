@@ -75,7 +75,7 @@ impl SetupForm {
         let mut fields = Vec::with_capacity(strips.len());
         let mut subscriptions = Vec::with_capacity(strips.len());
         for (name, label, length) in strips {
-            let value = length.count().map_or(0, |count| count.0).to_string();
+            let value = length.count().map_or(0, LedCount::value).to_string();
             let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
             subscriptions.push(cx.subscribe_in(
                 &input,
@@ -140,7 +140,7 @@ impl SetupForm {
         };
         let count = stepped(&field.input.read(cx).value(), direction, field.max);
         field.input.update(cx, |input, cx| {
-            input.set_value(count.0.to_string(), window, cx);
+            input.set_value(count.value().to_string(), window, cx);
         });
     }
 }
@@ -192,7 +192,7 @@ fn reason(refused: NumberError) -> String {
     match refused {
         NumberError::Empty => "Enter a count for each header.".to_owned(),
         NumberError::NotANumber => "Counts are whole numbers.".to_owned(),
-        NumberError::AboveMax { max } => format!("A header drives at most {} LEDs.", max.0),
+        NumberError::AboveMax { max } => format!("A header drives at most {} LEDs.", max.value()),
     }
 }
 

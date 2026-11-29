@@ -165,14 +165,7 @@ pub(crate) fn pal(cx: &App) -> &Palette {
 
 /// Returns the relative luminance of `colour`, 0 to 1.
 fn luminance(colour: Rgb8) -> f32 {
-    let linear = |value: u8| {
-        let value = f32::from(value) / 255.;
-        if value <= 0.040_45 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    };
+    let linear = |value: u8| colour::linear(f32::from(value) / 255.);
     0.0722_f32.mul_add(
         linear(colour.b),
         0.2126_f32.mul_add(linear(colour.r), 0.7152 * linear(colour.g)),

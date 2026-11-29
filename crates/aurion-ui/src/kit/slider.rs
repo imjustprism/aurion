@@ -21,11 +21,11 @@ const THUMB: Pixels = px(12.);
 /// The slider's thumb while it is dragged.
 const THUMB_PRESSED: Pixels = px(14.);
 
-/// Returns the brightness slider over `state`, focused through `focus`: a 4 px track filled in
-/// the accent up to a light 12 px thumb that grows while it is dragged.
+/// Returns the slider `label` over `state`, focused through `focus`: a 4 px track filled in the
+/// accent up to a light 12 px thumb that grows while it is dragged.
 pub(crate) fn slider(
-    state: &Entity<SliderState>,
-    focus: &FocusHandle,
+    (state, focus): (&Entity<SliderState>, &FocusHandle),
+    label: &'static str,
     accent: Rgb8,
     window: &Window,
     cx: &App,
@@ -56,7 +56,7 @@ pub(crate) fn slider(
                 .border_color(pal(cx).border_strong)
         });
     Slider::new(state)
-        .accessibility_label("Brightness")
+        .accessibility_label(label)
         .track_focus(focus)
         .w_full()
         .h(THUMB_PRESSED)

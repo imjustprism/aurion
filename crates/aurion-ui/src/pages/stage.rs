@@ -235,7 +235,7 @@ fn group(device: &Device, content: impl IntoElement, cx: &Context<'_, Lights>) -
     div()
         .id(ElementId::NamedInteger(
             "stage-device".into(),
-            u64::from(device.id().0),
+            u64::from(device.id().get()),
         ))
         .flex()
         .gap(px(COLUMN_GAP))

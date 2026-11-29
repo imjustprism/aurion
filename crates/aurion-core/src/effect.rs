@@ -461,6 +461,18 @@ impl EffectParams {
         })
     }
 
+    /// Returns these values moved from effect `from` to effect `to`: what both take is kept,
+    /// and what only `to` takes starts at `to`'s default.
+    #[must_use]
+    pub fn switched(self, from: EffectKind, to: EffectKind) -> Self {
+        to.params()
+            .iter()
+            .filter(|spec| !from.uses(spec.id))
+            .fold(self, |params, spec| {
+                params.with(spec.id, spec.default).unwrap_or(params)
+            })
+    }
+
     /// Returns the value of parameter `id`.
     #[must_use]
     pub const fn get(&self, id: ParamId) -> ParamValue {
@@ -597,6 +609,28 @@ mod tests {
         assert_eq!(aurora.density, Density::MIDDLE);
         assert!(EffectKind::Wave.uses(ParamId::Size));
         assert!(!EffectKind::Rainbow.uses(ParamId::Colour));
+    }
+
+    /// Checks that switching effects keeps what both take and starts the rest at the new
+    /// effect's defaults: a wave's colour and band size stay, a chase's gap starts black.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn switching_keeps_shared_values() {
+        let wave = EffectParams {
+            colour: Rgb8::new(1, 2, 3),
+            colour2: Rgb8::new(4, 5, 6),
+            size: Size::new(7).unwrap(),
+            ..EffectParams::BASE
+        };
+        let chase = wave.switched(EffectKind::Wave, EffectKind::Chase);
+        assert_eq!(chase.colour, Rgb8::new(1, 2, 3));
+        assert_eq!(chase.size, Size::new(7).unwrap());
+        assert_eq!(chase.colour2, Rgb8::BLACK);
+        let back = chase.switched(EffectKind::Chase, EffectKind::Wave);
+        assert_eq!(back.colour2, Rgb8::BLACK);
     }
 
     /// Checks that a step outside `1..=10` is refused with the parameter and range named, and

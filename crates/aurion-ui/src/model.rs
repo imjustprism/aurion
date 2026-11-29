@@ -1,9 +1,9 @@
 //! What the table and inspector say about the devices: plain names, summary lines, the values
 //! the driven devices share, and which row the keyboard moves to. Pure functions of the model.
 
-use aurion_core::Rgb8;
+use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8};
 use aurion_proto::{
-    Brightness, Device, DeviceId, DeviceKind, DeviceList, Effect, Lighting, Status, Topology, Zone,
+    Brightness, Device, DeviceId, DeviceKind, DeviceList, Lighting, Status, Topology, Zone,
 };
 
 /// The row the inspector shows: `All lights` or one device.
@@ -27,6 +27,15 @@ pub(crate) enum Shared<T> {
 }
 
 impl<T: PartialEq + Copy> Shared<T> {
+    /// Returns the shared value turned by `turn`, keeping none and mixed as they are.
+    pub(crate) fn map<U>(self, turn: impl FnOnce(T) -> U) -> Shared<U> {
+        match self {
+            Self::None => Shared::None,
+            Self::Same(value) => Shared::Same(turn(value)),
+            Self::Mixed => Shared::Mixed,
+        }
+    }
+
     /// Returns what `values` have in common.
     fn of(values: impl IntoIterator<Item = T>) -> Self {
         values
@@ -43,8 +52,10 @@ impl<T: PartialEq + Copy> Shared<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Together {
     /// Their effect.
-    pub(crate) effect: Shared<Effect>,
-    /// Their colour.
+    pub(crate) effect: Shared<EffectKind>,
+    /// Their parameters.
+    pub(crate) params: Shared<EffectParams>,
+    /// Their main colour.
     pub(crate) colour: Shared<Rgb8>,
     /// Their brightness.
     pub(crate) brightness: Shared<Brightness>,
@@ -71,7 +82,8 @@ pub(crate) fn together(list: &DeviceList) -> Together {
         .and_then(Brightness::new);
     Together {
         effect: Shared::of(driven(list).map(|lighting| lighting.effect)),
-        colour: Shared::of(driven(list).map(|lighting| lighting.colour)),
+        params: Shared::of(driven(list).map(|lighting| lighting.params)),
+        colour: Shared::of(driven(list).map(|lighting| lighting.params.colour)),
         brightness: Shared::of(driven(list).map(|lighting| lighting.brightness)),
         mean,
     }
@@ -92,16 +104,6 @@ pub(crate) const fn short_name(kind: DeviceKind) -> &'static str {
         DeviceKind::FanHub => "hub",
         DeviceKind::Motherboard => "board",
         DeviceKind::Graphics => "card",
-    }
-}
-
-/// Returns what each effect looks like, in one sentence.
-pub(crate) const fn effect_hint(effect: Effect) -> &'static str {
-    match effect {
-        Effect::Static => "One colour that does not move.",
-        Effect::Breathing => "One colour that fades in and out.",
-        Effect::Rainbow => "Runs through every colour.",
-        Effect::Wave => "A band of colour that travels across the lights.",
     }
 }
 
@@ -126,7 +128,7 @@ pub(crate) fn known_leds(list: &DeviceList) -> usize {
 /// Returns the fans of `zone`; zero for a strip or a single light.
 pub(crate) fn fans(zone: &Zone) -> usize {
     match zone.topology() {
-        Topology::Fans { fans, .. } => usize::from(fans.0),
+        Topology::Fans { fans, .. } => fans.get(),
         Topology::Strip(_) | Topology::Single => 0,
     }
 }
@@ -143,9 +145,11 @@ pub(crate) enum Accent {
 }
 
 /// Returns the accent `effect` and `colour` give.
-fn accent_of(effect: Shared<Effect>, colour: Shared<Rgb8>) -> Accent {
+fn accent_of(effect: Shared<EffectKind>, colour: Shared<Rgb8>) -> Accent {
     match (effect, colour) {
-        (Shared::Same(effect), Shared::Same(colour)) if effect.uses_colour() => Accent::Lit(colour),
+        (Shared::Same(effect), Shared::Same(colour)) if effect.uses(ParamId::Colour) => {
+            Accent::Lit(colour)
+        }
         (Shared::None, _) => Accent::Unlit,
         (Shared::Same(_) | Shared::Mixed, _) => Accent::Many,
     }
@@ -159,12 +163,16 @@ pub(crate) fn accent(list: &DeviceList, pick: Pick) -> Accent {
             let all = together(list);
             accent_of(all.effect, all.colour)
         }
-        Pick::Device(id) => list
-            .get(id)
-            .and_then(Device::lighting)
-            .map_or(Accent::Unlit, |lighting| {
-                accent_of(Shared::Same(lighting.effect), Shared::Same(lighting.colour))
-            }),
+        Pick::Device(id) => {
+            list.get(id)
+                .and_then(Device::lighting)
+                .map_or(Accent::Unlit, |lighting| {
+                    accent_of(
+                        Shared::Same(lighting.effect),
+                        Shared::Same(lighting.params.colour),
+                    )
+                })
+        }
     }
 }
 
@@ -194,9 +202,13 @@ mod tests {
     /// When the samples change so that the motherboard is missing or refuses the counts.
     fn counted_samples() -> DeviceList {
         let mut list = crate::sample::devices().unwrap();
-        list.get_mut(DeviceId(2))
+        list.get_mut(DeviceId::new(2))
             .unwrap()
-            .set_strip_counts(&[LedCount(20), LedCount(0), LedCount(40)])
+            .set_strip_counts(&[
+                LedCount::clamped(20),
+                LedCount::clamped(0),
+                LedCount::clamped(40),
+            ])
             .unwrap();
         list
     }
@@ -209,14 +221,14 @@ mod tests {
     #[test]
     fn names_use_plain_words() {
         let list = crate::sample::devices().unwrap();
-        let hub = list.get(DeviceId(1)).unwrap();
+        let hub = list.get(DeviceId::new(1)).unwrap();
         assert_eq!(friendly_name(hub), "Lian Li fan hub");
         assert_eq!(
-            friendly_name(list.get(DeviceId(3)).unwrap()),
+            friendly_name(list.get(DeviceId::new(3)).unwrap()),
             "Sapphire graphics card"
         );
         assert_eq!(fans(&hub.zones()[0]), 3);
-        assert_eq!(fans(&list.get(DeviceId(2)).unwrap().zones()[0]), 0);
+        assert_eq!(fans(&list.get(DeviceId::new(2)).unwrap().zones()[0]), 0);
         assert_eq!(counted(1, "LED", "LEDs"), "1 LED");
     }
 
@@ -230,10 +242,10 @@ mod tests {
     fn together_reads_only_ready_devices() {
         let list = crate::sample::devices().unwrap();
         let hub_only = together(&list);
-        assert_eq!(hub_only.effect, Shared::Same(Effect::Rainbow));
+        assert_eq!(hub_only.effect, Shared::Same(EffectKind::Rainbow));
         assert_eq!(hub_only.mean, Brightness::new(100));
         let mut both = counted_samples();
-        if let Some(lighting) = both.get_mut(DeviceId(1)).unwrap().lighting_mut() {
+        if let Some(lighting) = both.get_mut(DeviceId::new(1)).unwrap().lighting_mut() {
             lighting.brightness = Brightness::new(41).unwrap();
         }
         let both = together(&both);
@@ -254,19 +266,19 @@ mod tests {
     #[test]
     fn accent_follows_the_lights() {
         let mut list = crate::sample::devices().unwrap();
-        assert_eq!(accent(&list, Pick::Device(DeviceId(1))), Accent::Many);
-        if let Some(lighting) = list.get_mut(DeviceId(1)).unwrap().lighting_mut() {
-            lighting.effect = Effect::Static;
+        assert_eq!(accent(&list, Pick::Device(DeviceId::new(1))), Accent::Many);
+        if let Some(lighting) = list.get_mut(DeviceId::new(1)).unwrap().lighting_mut() {
+            lighting.effect = EffectKind::Solid;
         }
         assert_eq!(
-            accent(&list, Pick::Device(DeviceId(1))),
+            accent(&list, Pick::Device(DeviceId::new(1))),
             Accent::Lit(Rgb8::new(255, 122, 0))
         );
         assert_eq!(
             accent(&list, Pick::All),
             Accent::Lit(Rgb8::new(255, 122, 0))
         );
-        assert_eq!(accent(&list, Pick::Device(DeviceId(3))), Accent::Unlit);
+        assert_eq!(accent(&list, Pick::Device(DeviceId::new(3))), Accent::Unlit);
     }
 
     /// Checks the frame rate: the first gap gives its own rate, later gaps move it a tenth of

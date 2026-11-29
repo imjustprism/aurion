@@ -2,6 +2,7 @@
 //! hex input shows.
 
 use aurion_core::Rgb8;
+use aurion_engine::Turn;
 use gpui_kit::{Hsla, Rgba, rgb};
 
 /// Returns `colour` as a GPUI colour.
@@ -9,30 +10,46 @@ pub(crate) fn to_hsla(colour: Rgb8) -> Hsla {
     Hsla::from(rgb(u32::from_be_bytes([0, colour.r, colour.g, colour.b])))
 }
 
-/// Returns `share` of full intensity, 0 to 1, as a channel, rounded to the nearest step.
-fn channel(share: f32) -> u8 {
-    let target = share.clamp(0., 1.) * 255.;
-    (0..=u8::MAX)
-        .rev()
-        .find(|step| f32::from(*step) <= target + 0.5)
-        .unwrap_or(0)
+/// Returns `hue` turns around the wheel as the first engine step at or past it, wrapping
+/// outside `0..1`.
+fn turn(hue: f32) -> Turn {
+    let target = f64::from(hue.rem_euclid(1.)) * 65_536.;
+    let (mut low, mut high) = (0_u32, 65_536_u32);
+    while low < high {
+        let middle = low.midpoint(high);
+        if f64::from(middle) >= target {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    Turn(u16::try_from(low).unwrap_or(0))
 }
 
-/// Returns the fully saturated, full-intensity colour `hue` turns around the colour wheel:
-/// red at 0, yellow at a sixth, and so on, wrapping outside `0..1`.
+/// Returns the fully saturated colour `hue` turns around the wheel, wrapping outside `0..1`.
+///
+/// Red is at 0, yellow at a sixth, and so on. The wheel is the engine's, so the ring shows the
+/// hues the effects make.
 pub(crate) fn from_hue(hue: f32) -> Rgb8 {
-    let sixths = hue.rem_euclid(1.) * 6.;
-    let rise = sixths.fract();
-    let fall = 1. - rise;
-    let (r, g, b) = match (0..6_u8).find(|sector| f32::from(*sector + 1) > sixths) {
-        Some(0) => (1., rise, 0.),
-        Some(1) => (fall, 1., 0.),
-        Some(2) => (0., 1., rise),
-        Some(3) => (0., fall, 1.),
-        Some(4) => (rise, 0., 1.),
-        Some(_) | None => (1., 0., fall),
-    };
-    Rgb8::new(channel(r), channel(g), channel(b))
+    aurion_engine::hue(turn(hue))
+}
+
+/// Returns a colour channel, 0 to 1, from sRGB to linear light.
+pub(crate) fn linear(channel: f32) -> f32 {
+    if channel <= 0.040_45 {
+        channel / 12.92
+    } else {
+        ((channel + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Returns a colour channel, 0 to 1, from linear light to sRGB.
+pub(crate) fn encoded(channel: f32) -> f32 {
+    if channel <= 0.003_130_8 {
+        channel * 12.92
+    } else {
+        1.055_f32.mul_add(channel.powf(1. / 2.4), -0.055)
+    }
 }
 
 /// Returns `colour` as GPUI's red, green, blue and alpha.

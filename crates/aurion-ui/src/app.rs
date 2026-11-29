@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use aurion_core::Rgb8;
-use aurion_proto::{Brightness, DeviceId, DeviceList, Effect, Lighting, ProtoError, Status};
+use aurion_proto::{DeviceId, DeviceList, ProtoError, Status};
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -23,11 +23,12 @@ use crate::fade::{DOCK_FADE, End, Fade, Fades};
 use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::select::SelectState;
-use crate::model::{self, Accent, Pick, Shared, Together, together};
+use crate::lighting::{LEVELS, level, percent};
+use crate::model::{self, Accent, Pick};
 use crate::palette::{self, Palette, Theme, pal};
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
-use crate::{centre, colour, left, lists, right, sample, sample_effects, status, theme, titlebar};
+use crate::{centre, left, lists, render, right, sample, status, theme, titlebar};
 
 /// The gap between frames when LED animation is reduced: 30 frames a second.
 const REDUCED_FRAME: Duration = Duration::from_millis(33);
@@ -179,6 +180,10 @@ pub(crate) struct Focus {
     pub(crate) brightness: FocusHandle,
     /// The preset swatches, in [`theme::led_presets`] order.
     pub(crate) swatches: [FocusHandle; 9],
+    /// The second colour's swatches, in [`theme::led_presets`] order.
+    pub(crate) swatches2: [FocusHandle; 9],
+    /// The step sliders, in [`LEVELS`] order.
+    pub(crate) levels: [FocusHandle; 3],
 }
 
 /// The app's state.
@@ -211,6 +216,8 @@ pub(crate) struct Lights {
     pub(crate) focus: Focus,
     /// The brightness slider's state.
     pub(crate) brightness: Entity<SliderState>,
+    /// The step sliders' states, in [`LEVELS`] order.
+    pub(crate) levels: [Entity<SliderState>; 3],
     /// The hex colour input's state.
     pub(crate) hex: Entity<InputState>,
     /// Whether the hex input's last entry was taken.
@@ -245,9 +252,9 @@ pub(crate) struct Lights {
     pub(crate) selects: Selects,
     /// The device whose menu is open, and where.
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
-    /// The slider, hex input, window visibility and appearance subscriptions, held for the
+    /// The sliders, hex input, window visibility and appearance subscriptions, held for the
     /// app's life.
-    _subscriptions: [Subscription; 4],
+    _subscriptions: Vec<Subscription>,
 }
 
 /// Returns the device list the app starts with.
@@ -289,14 +296,52 @@ fn expanded_at_start(list: &DeviceList) -> HashSet<DeviceId> {
         .collect()
 }
 
-/// Returns the brightness at slider value `value`: the largest whole percent not above it,
-/// held to `0..=100`.
-pub(crate) fn percent(value: f32) -> Brightness {
-    let whole = (0..=100_u8)
-        .rev()
-        .find(|step| f32::from(*step) <= value)
-        .unwrap_or(0);
-    Brightness::new(whole).unwrap_or(Brightness::FULL)
+/// Returns the value a slider event carries, for a change or a release.
+const fn slid(event: &SliderEvent) -> f32 {
+    let (SliderEvent::Change(SliderValue::Single(value))
+    | SliderEvent::Release(SliderValue::Single(value))) = event
+    else {
+        return f32::NAN;
+    };
+    *value
+}
+
+/// Returns the subscriptions the app holds for its life: the brightness and step sliders, the
+/// hex input, and the window's visibility and appearance.
+fn subscriptions(
+    brightness: &Entity<SliderState>,
+    levels: &[Entity<SliderState>; 3],
+    hex: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<'_, Lights>,
+) -> Vec<Subscription> {
+    let mut held = vec![
+        cx.subscribe_in(brightness, window, |this, _, event: &SliderEvent, _, cx| {
+            let value = slid(event);
+            if !value.is_nan() {
+                this.set_brightness(percent(value), cx);
+            }
+        }),
+        cx.subscribe_in(hex, window, |this, _, event: &InputEvent, win, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.commit_hex(win, cx);
+            }
+        }),
+        cx.observe_window_visibility(window, |_, _, _, cx| cx.notify()),
+        cx.observe_window_appearance(window, |this, win, cx| this.apply_theme(win, cx)),
+    ];
+    for (id, slider) in LEVELS.into_iter().zip(levels) {
+        held.push(cx.subscribe_in(
+            slider,
+            window,
+            move |this, _, event: &SliderEvent, _, cx| {
+                if let Some(value) = level(id, slid(event)) {
+                    this.set_param(id, value, cx);
+                }
+            },
+        ));
+    }
+    held
 }
 
 impl Lights {
@@ -308,32 +353,23 @@ impl Lights {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let brightness = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.));
+        let levels = LEVELS.map(|_| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(f32::from(aurion_core::Speed::MIN))
+                    .max(f32::from(aurion_core::Speed::MAX))
+                    .step(1.)
+            })
+        });
         let hex = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
-        let subscriptions = [
-            cx.subscribe_in(
-                &brightness,
-                window,
-                |this, _, event: &SliderEvent, _, cx| {
-                    let (SliderEvent::Change(SliderValue::Single(value))
-                    | SliderEvent::Release(SliderValue::Single(value))) = event
-                    else {
-                        return;
-                    };
-                    this.set_brightness(percent(*value), cx);
-                },
-            ),
-            cx.subscribe_in(&hex, window, |this, _, event: &InputEvent, win, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.commit_hex(win, cx);
-                }
-            }),
-            cx.observe_window_visibility(window, |_, _, _, cx| cx.notify()),
-            cx.observe_window_appearance(window, |this, win, cx| this.apply_theme(win, cx)),
-        ];
+        let subscriptions = subscriptions(&brightness, &levels, &hex, window, cx);
+        let handle = |app: &mut Context<'_, Self>| app.focus_handle().tab_stop(true);
         let focus = Focus {
-            tree: cx.focus_handle().tab_stop(true),
-            brightness: cx.focus_handle().tab_stop(true),
-            swatches: theme::led_presets().map(|_| cx.focus_handle().tab_stop(true)),
+            tree: handle(cx),
+            brightness: handle(cx),
+            swatches: theme::led_presets().map(|_| handle(cx)),
+            swatches2: theme::led_presets().map(|_| handle(cx)),
+            levels: LEVELS.map(|_| handle(cx)),
         };
         window.focus(&focus.tree, cx);
         let dock = |(width, _, _): (f32, f32, f32)| Dock {
@@ -356,6 +392,7 @@ impl Lights {
             choice: Choice::Theme(0),
             focus,
             brightness,
+            levels,
             hex,
             hex_entry: Entry::Fine,
             setup: None,
@@ -415,34 +452,6 @@ impl Lights {
         self.choose_theme(choice, window, cx);
     }
 
-    /// Sends the Lighting dock's changes to option `index` of [`right::APPLY_TO`]; choosing
-    /// every device gives them the selected device's lighting first.
-    pub(crate) fn set_apply_to(
-        &mut self,
-        index: usize,
-        _: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some((_, target)) = right::APPLY_TO.get(index) else {
-            return;
-        };
-        self.apply_to = *target;
-        match target {
-            ApplyTo::ThisDevice => {}
-            ApplyTo::AllDevices => self.apply_to_all(cx),
-        }
-        cx.notify();
-    }
-
-    /// Returns where the Lighting dock's changes go: the selection, or every device when a
-    /// device is selected and [`ApplyTo::AllDevices`] is chosen.
-    const fn target(&self) -> Pick {
-        match (self.pick(), self.apply_to) {
-            (Pick::Device(_), ApplyTo::AllDevices) | (Pick::All, _) => Pick::All,
-            (Pick::Device(id), ApplyTo::ThisDevice) => Pick::Device(id),
-        }
-    }
-
     /// Chooses `choice` as the theme, and shows it at once.
     pub(crate) fn choose_theme(
         &mut self,
@@ -477,13 +486,16 @@ impl Lights {
     }
 
     /// Goes to navigation tab `nav`: shows its list, opening the left dock from its rail for
-    /// the devices and effects lists, and opens the layout and settings pages.
+    /// the devices and effects lists, and opens the effects, layout and settings pages.
     pub(crate) fn go_to(&mut self, nav: Nav, cx: &mut Context<'_, Self>) {
         self.show_nav(nav, cx);
         match nav {
             Nav::Devices | Nav::Effects => {
                 if self.left.shown == Shown::Closed {
                     self.toggle_dock(Side::Left, cx);
+                }
+                if nav == Nav::Effects {
+                    self.open_doc(Doc::Effects, cx);
                 }
             }
             Nav::Layout => self.open_doc(Doc::Layout, cx),
@@ -643,120 +655,6 @@ impl Lights {
         cx.notify();
     }
 
-    /// Returns the lighting the selected row shows: one device's, or what the ready devices
-    /// share.
-    pub(crate) fn shown(&self, cx: &Context<'_, Self>) -> Together {
-        let list = self.model.read(cx);
-        match self.pick() {
-            Pick::All => together(list),
-            Pick::Device(id) => {
-                let lighting = list.get(id).and_then(aurion_proto::Device::lighting);
-                Together {
-                    effect: lighting.map_or(Shared::None, |lighting| Shared::Same(lighting.effect)),
-                    colour: lighting.map_or(Shared::None, |lighting| Shared::Same(lighting.colour)),
-                    brightness: lighting
-                        .map_or(Shared::None, |lighting| Shared::Same(lighting.brightness)),
-                    mean: lighting.map(|lighting| lighting.brightness),
-                }
-            }
-        }
-    }
-
-    /// Shows the selected row's brightness on the slider and its colour in the hex input.
-    fn sync_controls(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let shown = self.shown(cx);
-        let level = f32::from(shown.mean.map_or(100, Brightness::percent));
-        self.brightness
-            .update(cx, |slider, cx| slider.set_value(level, window, cx));
-        let text = match shown.colour {
-            Shared::Same(colour) => colour::to_hex(colour),
-            Shared::None | Shared::Mixed => String::new(),
-        };
-        self.hex
-            .update(cx, |input, cx| input.set_value(text, window, cx));
-        self.hex_entry = Entry::Fine;
-    }
-
-    /// Changes the lighting of `target` with `edit`: one device, or every ready device for
-    /// `All lights`. The stage shows it next frame.
-    fn edit(&self, target: Pick, cx: &mut Context<'_, Self>, edit: impl Fn(&mut Lighting)) {
-        self.model.update(cx, |list, _| {
-            for device in list.devices_mut() {
-                let chosen = match target {
-                    Pick::All => device.status() == Status::Ready,
-                    Pick::Device(id) => device.id() == id,
-                };
-                if let Some(lighting) = device.lighting_mut().filter(|_| chosen) {
-                    edit(lighting);
-                }
-            }
-        });
-        cx.notify();
-    }
-
-    /// Applies `effect` to the selected row.
-    pub(crate) fn apply_effect(&self, effect: Effect, cx: &mut Context<'_, Self>) {
-        self.edit(self.target(), cx, |lighting| lighting.effect = effect);
-    }
-
-    /// Applies `effect` to every device that is ready to light.
-    pub(crate) fn apply_effect_to_all(&self, effect: Effect, cx: &mut Context<'_, Self>) {
-        self.edit(Pick::All, cx, |lighting| lighting.effect = effect);
-    }
-
-    /// Applies the selected device's whole lighting to every device that is ready to light.
-    pub(crate) fn apply_to_all(&self, cx: &mut Context<'_, Self>) {
-        let Pick::Device(id) = self.pick() else {
-            return;
-        };
-        let Some(lighting) = self
-            .model
-            .read(cx)
-            .get(id)
-            .and_then(aurion_proto::Device::lighting)
-        else {
-            return;
-        };
-        self.edit(Pick::All, cx, |each| *each = lighting);
-    }
-
-    /// Applies `colour` to the selected row and shows it in the hex input.
-    pub(crate) fn apply_colour(
-        &mut self,
-        colour: Rgb8,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.edit(self.target(), cx, |lighting| lighting.colour = colour);
-        self.hex.update(cx, |input, cx| {
-            input.set_value(colour::to_hex(colour), window, cx);
-        });
-        self.hex_entry = Entry::Fine;
-    }
-
-    /// Applies the fully saturated colour at `hue` turns around the wheel, red at 0.
-    pub(crate) fn set_hue(&mut self, hue: f32, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.apply_colour(colour::from_hue(hue), window, cx);
-    }
-
-    /// Applies `level` to the selected row.
-    fn set_brightness(&self, level: Brightness, cx: &mut Context<'_, Self>) {
-        self.edit(self.target(), cx, |lighting| lighting.brightness = level);
-    }
-
-    /// Applies the colour typed in the hex input, or marks the entry when it is not one.
-    fn commit_hex(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let text = self.hex.read(cx).value();
-        if text.trim().is_empty() {
-            self.hex_entry = Entry::Fine;
-        } else if let Some(colour) = colour::from_hex(&text) {
-            self.apply_colour(colour, window, cx);
-        } else {
-            self.hex_entry = Entry::Refused;
-        }
-        cx.notify();
-    }
-
     /// Turns reduced LED animation on or off.
     pub(crate) fn toggle_motion(&mut self, cx: &mut Context<'_, Self>) {
         self.motion = match self.motion {
@@ -876,44 +774,6 @@ impl Lights {
         cx.stop_propagation();
     }
 
-    /// Handles Shift with Left or Right on the slider: moves brightness by ten.
-    pub(crate) fn on_brightness_key(
-        &self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if !event.keystroke.modifiers.shift {
-            return;
-        }
-        let step = match event.keystroke.key.as_str() {
-            "right" => 10.,
-            "left" => -10.,
-            _ => return,
-        };
-        let level = percent(self.brightness.read(cx).value().end() + step);
-        self.brightness.update(cx, |slider, cx| {
-            slider.set_value(f32::from(level.percent()), window, cx);
-        });
-        self.set_brightness(level, cx);
-        cx.stop_propagation();
-    }
-
-    /// Returns whether anything on screen moves: an effect tab, or a ready device whose effect
-    /// moves while a stage shows it.
-    fn animating(&self, cx: &Context<'_, Self>) -> bool {
-        match self.tabs.active() {
-            Doc::Effect(_) => true,
-            Doc::Layout | Doc::Lights(_) => self.model.read(cx).devices().iter().any(|device| {
-                device.status() == Status::Ready
-                    && device
-                        .lighting()
-                        .is_some_and(|lighting| lighting.effect.animates())
-            }),
-            Doc::Settings => false,
-        }
-    }
-
     /// Renders every device's effect at the current time, and asks for the next frame while
     /// anything moves and the window can be seen: every frame, or after [`REDUCED_FRAME`] when
     /// motion is reduced. Nothing moving means no frames at all.
@@ -923,9 +783,11 @@ impl Lights {
         self.clock = at;
         self.model.update(cx, |list, _| {
             list.devices_mut()
-                .for_each(|device| sample_effects::render(device, at));
+                .for_each(|device| render::render(device, render::millis(at)));
         });
-        if !self.animating(cx) || !window.is_visible() {
+        if !crate::workspace::moving(self.model.read(cx), self.tabs.active())
+            || !window.is_visible()
+        {
             self.pace = (None, None);
             return;
         }
@@ -999,19 +861,6 @@ impl Render for Lights {
 mod tests {
     use super::*;
 
-    /// Checks that slider values round down to whole percents and stay in range.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn slider_values_become_whole_percents() {
-        assert_eq!(percent(42.9).percent(), 42);
-        assert_eq!(percent(-3.).percent(), 0);
-        assert_eq!(percent(250.).percent(), 100);
-        assert_eq!(percent(0.).percent(), 0);
-    }
-
     /// Checks that devices start stacked down the canvas, one spacing apart.
     ///
     /// # Panics
@@ -1021,8 +870,8 @@ mod tests {
     fn devices_start_stacked() {
         let list = sample::devices().unwrap();
         let positions = default_positions(&list);
-        let first = positions[&DeviceId(1)];
-        let third = positions[&DeviceId(3)];
+        let first = positions[&DeviceId::new(1)];
+        let third = positions[&DeviceId::new(3)];
         assert_eq!(first.x, third.x);
         assert_eq!(third.y - first.y, crate::pages::layout::SPACING * 2.);
     }

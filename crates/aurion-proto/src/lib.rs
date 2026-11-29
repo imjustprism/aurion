@@ -7,100 +7,8 @@
 
 use std::collections::HashSet;
 
-pub use aurion_core::{Brightness, LedCount};
-use aurion_core::{ProductId, Rgb8, VendorId};
-
-/// Identifies one device for as long as the service runs; unique within a [`DeviceList`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DeviceId(pub u32);
-
-/// A number of fans chained on one zone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FanCount(pub u8);
-
-/// How many LEDs a strip on a header has, which only the user can say, and the most the header
-/// can drive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct StripLength {
-    /// The LEDs on the strip, or `None` until the user enters them; never above `max`.
-    count: Option<LedCount>,
-    /// The most LEDs the header can drive.
-    max: LedCount,
-}
-
-impl StripLength {
-    /// Returns the length of a strip on a header that drives at most `max` LEDs, before the
-    /// user has said how many it has.
-    #[must_use]
-    pub const fn unset(max: LedCount) -> Self {
-        Self { count: None, max }
-    }
-
-    /// Returns this length with `count` LEDs.
-    ///
-    /// # Errors
-    ///
-    /// [`ProtoError::TooManyLeds`] when `count` is above the header's maximum.
-    pub const fn with_count(self, count: LedCount) -> Result<Self, ProtoError> {
-        if count.0 > self.max.0 {
-            return Err(ProtoError::TooManyLeds {
-                count,
-                max: self.max,
-            });
-        }
-        Ok(Self {
-            count: Some(count),
-            max: self.max,
-        })
-    }
-
-    /// Returns how many LEDs the strip has, or `None` while the user has not said.
-    #[must_use]
-    pub const fn count(self) -> Option<LedCount> {
-        self.count
-    }
-
-    /// Returns the most LEDs the header can drive.
-    #[must_use]
-    pub const fn max(self) -> LedCount {
-        self.max
-    }
-}
-
-/// How a zone's LEDs sit in space, which decides how a preview draws them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Topology {
-    /// Fans chained one after another, each with an inner and an outer ring.
-    ///
-    /// LEDs run fan by fan; within a fan the inner ring comes first, then the outer ring,
-    /// each ring in its own clockwise order.
-    Fans {
-        /// Fans on the zone.
-        fans: FanCount,
-        /// LEDs on each fan's inner ring.
-        inner: LedCount,
-        /// LEDs on each fan's outer ring.
-        outer: LedCount,
-    },
-    /// A straight run of LEDs on a header, first LED first.
-    Strip(StripLength),
-    /// One area the device lights as a whole, held as a single LED.
-    Single,
-}
-
-impl Topology {
-    /// Returns how many LEDs the topology has, or `None` for a strip whose length is not set.
-    #[must_use]
-    pub fn led_count(self) -> Option<usize> {
-        match self {
-            Self::Fans { fans, inner, outer } => {
-                Some(usize::from(fans.0).saturating_mul(inner.get().saturating_add(outer.get())))
-            }
-            Self::Strip(length) => length.count().map(LedCount::get),
-            Self::Single => Some(1),
-        }
-    }
-}
+pub use aurion_core::{Brightness, DeviceId, FanCount, LedCount, Lighting, StripLength, Topology};
+use aurion_core::{CountError, ProductId, Rgb8, VendorId};
 
 /// One independently addressed part of a device, with the current colour of each LED.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,64 +83,6 @@ pub enum DeviceKind {
     Motherboard,
     /// A graphics card.
     Graphics,
-}
-
-/// A lighting effect a device can be asked to show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Effect {
-    /// One colour, held.
-    Static,
-    /// One colour fading in and out.
-    Breathing,
-    /// Every hue, turning around each fan and along each strip.
-    Rainbow,
-    /// One colour with a bright band travelling along the LEDs.
-    Wave,
-}
-
-impl Effect {
-    /// Every effect, in the order a picker lists them; a test checks it holds each variant once.
-    pub const ALL: [Self; 4] = [Self::Static, Self::Breathing, Self::Rainbow, Self::Wave];
-
-    /// Returns the effect's name as the user sees it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Static => "Solid",
-            Self::Breathing => "Breathing",
-            Self::Rainbow => "Rainbow",
-            Self::Wave => "Wave",
-        }
-    }
-
-    /// Returns whether the effect uses the chosen colour.
-    #[must_use]
-    pub const fn uses_colour(self) -> bool {
-        match self {
-            Self::Static | Self::Breathing | Self::Wave => true,
-            Self::Rainbow => false,
-        }
-    }
-
-    /// Returns whether the LEDs change over time under this effect.
-    #[must_use]
-    pub const fn animates(self) -> bool {
-        match self {
-            Self::Static => false,
-            Self::Breathing | Self::Rainbow | Self::Wave => true,
-        }
-    }
-}
-
-/// The lighting a device is asked to show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Lighting {
-    /// The effect.
-    pub effect: Effect,
-    /// The colour for effects that use one ([`Effect::uses_colour`]).
-    pub colour: Rgb8,
-    /// How bright the LEDs are, applied after the effect.
-    pub brightness: Brightness,
 }
 
 /// Whether Aurion can change a device's light.
@@ -403,7 +253,10 @@ impl Device {
             })
             .zip(counts)
             .map(|(length, count)| length.with_count(*count))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(
+                |CountError::TooManyLeds { count, max }| ProtoError::TooManyLeds { count, max },
+            )?;
         let strip_zones = self
             .zones
             .iter_mut()
@@ -488,21 +341,14 @@ impl DeviceList {
 mod tests {
     use super::*;
 
-    /// The lighting the test devices are driven with.
-    const LIGHTING: Lighting = Lighting {
-        effect: Effect::Static,
-        colour: Rgb8::new(200, 100, 40),
-        brightness: Brightness::FULL,
-    };
-
     /// Returns a driven device with id `id` and no zones.
     fn bare(id: u32) -> Device {
         Device::new(
-            DeviceId(id),
+            DeviceId::new(id),
             "Board".to_owned(),
             "Test".to_owned(),
             DeviceKind::Motherboard,
-            Control::Driven(LIGHTING),
+            Control::Driven(Lighting::of(aurion_core::EffectKind::Solid)),
         )
     }
 
@@ -512,8 +358,8 @@ mod tests {
     ///
     /// When `leds` is above 1024.
     fn device(id: u32, leds: u16) -> Device {
-        let length = StripLength::unset(LedCount(1024))
-            .with_count(LedCount(leds))
+        let length = StripLength::unset(LedCount::clamped(1024))
+            .with_count(LedCount::clamped(leds))
             .unwrap();
         bare(id).with_zone(Zone::new("Header".to_owned(), Topology::Strip(length)))
     }
@@ -524,11 +370,11 @@ mod tests {
         bare(4)
             .with_zone(Zone::new(
                 "Header 1".to_owned(),
-                Topology::Strip(StripLength::unset(LedCount(10))),
+                Topology::Strip(StripLength::unset(LedCount::clamped(10))),
             ))
             .with_zone(Zone::new(
                 "Header 2".to_owned(),
-                Topology::Strip(StripLength::unset(LedCount(20))),
+                Topology::Strip(StripLength::unset(LedCount::clamped(20))),
             ))
             .with_zone(Zone::new("Logo".to_owned(), Topology::Single))
     }
@@ -543,54 +389,13 @@ mod tests {
         let zone = Zone::new(
             "Port 1".to_owned(),
             Topology::Fans {
-                fans: FanCount(3),
-                inner: LedCount(8),
-                outer: LedCount(12),
+                fans: FanCount::new(3).unwrap(),
+                inner: LedCount::clamped(8),
+                outer: LedCount::clamped(12),
             },
         );
         assert_eq!(zone.leds().len(), 60);
         assert_eq!(Topology::Single.led_count(), Some(1));
-    }
-
-    /// Checks that a strip whose length is not set has no LEDs and no count, and a set one
-    /// has its count.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn unset_strip_has_no_count() {
-        let unset = StripLength::unset(LedCount(1024));
-        assert_eq!(Topology::Strip(unset).led_count(), None);
-        assert_eq!(
-            Zone::new("H".to_owned(), Topology::Strip(unset)).leds(),
-            &[]
-        );
-        let set = unset.with_count(LedCount(27)).unwrap();
-        assert_eq!(Topology::Strip(set).led_count(), Some(27));
-        let zero = unset.with_count(LedCount(0)).unwrap();
-        assert_eq!(zero.count(), Some(LedCount(0)));
-    }
-
-    /// Checks that a strip takes its header's maximum and refuses one LED more.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn strip_stops_at_its_header_maximum() {
-        let unset = StripLength::unset(LedCount(1024));
-        assert_eq!(
-            unset.with_count(LedCount(1024)).map(StripLength::count),
-            Ok(Some(LedCount(1024)))
-        );
-        assert_eq!(
-            unset.with_count(LedCount(1025)),
-            Err(ProtoError::TooManyLeds {
-                count: LedCount(1025),
-                max: LedCount(1024)
-            })
-        );
     }
 
     /// Checks that a device counts the LEDs of every zone, and has no count while a strip's
@@ -616,7 +421,9 @@ mod tests {
     fn status_follows_control_and_strip_lengths() {
         let mut board = unset_board();
         assert_eq!(board.status(), Status::NeedsSetup);
-        board.set_strip_counts(&[LedCount(3), LedCount(0)]).unwrap();
+        board
+            .set_strip_counts(&[LedCount::clamped(3), LedCount::clamped(0)])
+            .unwrap();
         assert_eq!(board.status(), Status::Ready);
         board.control = Control::Unsupported;
         assert_eq!(board.status(), Status::Unsupported);
@@ -633,7 +440,7 @@ mod tests {
     fn strip_counts_size_each_strip_in_order() {
         let mut board = unset_board();
         board
-            .set_strip_counts(&[LedCount(3), LedCount(17)])
+            .set_strip_counts(&[LedCount::clamped(3), LedCount::clamped(17)])
             .unwrap();
         let sizes: Vec<usize> = board.zones().iter().map(|zone| zone.leds().len()).collect();
         assert_eq!(sizes, vec![3, 17, 1]);
@@ -650,10 +457,10 @@ mod tests {
         let mut board = unset_board();
         let before = board.clone();
         assert_eq!(
-            board.set_strip_counts(&[LedCount(3), LedCount(21)]),
+            board.set_strip_counts(&[LedCount::clamped(3), LedCount::clamped(21)]),
             Err(ProtoError::TooManyLeds {
-                count: LedCount(21),
-                max: LedCount(20)
+                count: LedCount::clamped(21),
+                max: LedCount::clamped(20)
             })
         );
         assert_eq!(board, before);
@@ -668,7 +475,7 @@ mod tests {
     fn strip_counts_must_match_the_strips() {
         let mut board = unset_board();
         assert_eq!(
-            board.set_strip_counts(&[LedCount(3)]),
+            board.set_strip_counts(&[LedCount::clamped(3)]),
             Err(ProtoError::StripCountMismatch {
                 expected: 2,
                 got: 1
@@ -698,7 +505,7 @@ mod tests {
     #[test]
     fn list_refuses_a_duplicate_id() {
         let error = DeviceList::new(vec![device(1, 4), device(2, 4), device(1, 5)]);
-        assert_eq!(error, Err(ProtoError::DuplicateDevice(DeviceId(1))));
+        assert_eq!(error, Err(ProtoError::DuplicateDevice(DeviceId::new(1))));
     }
 
     /// Checks that a list finds a device by id and not a missing one.
@@ -709,25 +516,10 @@ mod tests {
     #[test]
     fn list_finds_devices_by_id() {
         let list = DeviceList::new(vec![device(7, 4), device(9, 5)]).unwrap();
-        assert_eq!(list.get(DeviceId(9)).and_then(Device::led_count), Some(5));
-        assert!(list.get(DeviceId(8)).is_none());
-    }
-
-    /// Checks that [`Effect::ALL`] holds every effect exactly once, at its own position.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn all_effects_are_listed_once() {
-        let position = |effect: Effect| match effect {
-            Effect::Static => 0,
-            Effect::Breathing => 1,
-            Effect::Rainbow => 2,
-            Effect::Wave => 3,
-        };
-        for (index, effect) in Effect::ALL.into_iter().enumerate() {
-            assert_eq!(position(effect), index);
-        }
+        assert_eq!(
+            list.get(DeviceId::new(9)).and_then(Device::led_count),
+            Some(5)
+        );
+        assert!(list.get(DeviceId::new(8)).is_none());
     }
 }

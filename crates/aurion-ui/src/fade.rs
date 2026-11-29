@@ -13,6 +13,7 @@ use std::time::Duration;
 use gpui_kit::base::animation::ease_out_cubic;
 use gpui_kit::{ElementId, Rgba};
 
+use crate::colour;
 use crate::selection::Selection;
 
 /// How long a hover, focus or selection colour change takes.
@@ -148,31 +149,13 @@ impl Fades {
     }
 }
 
-/// Returns a colour channel from sRGB to linear light.
-fn linear(channel: f32) -> f32 {
-    if channel <= 0.040_45 {
-        channel / 12.92
-    } else {
-        ((channel + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// Returns a colour channel from linear light to sRGB.
-fn encoded(channel: f32) -> f32 {
-    if channel <= 0.003_130_8 {
-        channel * 12.92
-    } else {
-        1.055_f32.mul_add(channel.powf(1. / 2.4), -0.055)
-    }
-}
-
 /// Returns the colour `level` of the way from `low` to `high`, mixed in linear light so the
 /// middle neither darkens nor turns a hue.
 pub(crate) fn mix(low: Rgba, high: Rgba, level: f32) -> Rgba {
     let level = level.clamp(0., 1.);
     let channel = |from: f32, to: f32| {
-        let from = linear(from);
-        encoded((linear(to) - from).mul_add(level, from))
+        let from = colour::linear(from);
+        colour::encoded((colour::linear(to) - from).mul_add(level, from))
     };
     Rgba {
         r: channel(low.r, high.r),

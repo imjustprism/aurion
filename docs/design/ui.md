@@ -336,6 +336,9 @@ path, Show details and Reduce LED animation. Bodies:
   draw is a dashed placeholder with its name and the badge saying why. A device that needs LED
   counts shows the count form (one number input per header, with its printed label as a count
   badge; Up, Down and the wheel step within the header's range).
+- **Effects** (Ctrl+2 or the Effects tab): every effect as one 48 px row: a live 20-LED strip,
+  its name over one line on what it looks like, and a count badge of its options. Clicking a row
+  opens the effect's tab.
 - **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
   use it, one line on what it looks like, and Apply to all devices.
 - **Layout**: the dot-grid canvas with draggable device blocks and one line on what to do.
@@ -345,11 +348,16 @@ path, Show details and Reduce LED animation. Bodies:
 
 A segmented control (Lighting | Details) in the 30 px header.
 
-- **Lighting**: Effect (one row per effect with its static strip), Colour (the hue ring, nine
-  swatches, the hex input; dimmed with one line when the effect makes its own colours),
-  Brightness (value and slider), and, while a device is selected, Apply to (a select: This
-  device or All devices; choosing All devices gives every ready device this device's lighting
-  and sends later changes to all). At 1180 x 760 the whole dock shows without scrolling.
+- **Lighting**: Effect (one row per effect with its static strip, in a list that scrolls past
+  six rows), then the chosen effect's parameters, drawn from its descriptors alone (6.1):
+  Colour when it takes one (a 128 px hue ring, nine swatches, the hex input, and under them the
+  second colour's swatches with its label when it takes two), Options (one 26 px row per step
+  or direction parameter: its label in a 64 px column, then a slider with its value or a
+  segmented control), Brightness (value and slider), and, while a device is selected, Apply to
+  (a select: This device or All devices; choosing All devices gives every ready device this
+  device's lighting and sends later changes to all). An effect that takes no colour shows no
+  Colour section. At 1180 x 760 an effect with up to three options shows without scrolling;
+  the dock scrolls past that.
 - **Not ready**: the status badge and one line saying what to do.
 - **Details**: key-value rows, and Set LED counts for a ready device with strips.
 
@@ -388,6 +396,25 @@ states: run with `--kit`.
 | Popover | `popover` | radius 8, 1 px border, panel fill, no shadow, no motion | select and menu |
 | Empty state | `empty` | one line and one quiet button, left-aligned | no devices, unsupported devices, a device that is not ready |
 | State colours | `ink` | `lit` reports hover to a fade and returns its level; `icon_ink` and `label_ink` mix dim to bright | every row, navigation item, icon button, tab and segment |
+
+### 6.1 Effects and parameters
+
+Effects are data in `aurion-core` (`EffectKind`, `EffectParams`, `ParamSpec`) and pure
+functions in `aurion-engine`; every preview in the app (the stage, the effect strips in the
+lists, the Effects page and an effect's tab) is evaluated by the engine, never by maths of the
+UI's own. Each effect lists its parameters as descriptors: which parameter, its label in this
+effect (a comet's size is its Tail), and its default. The parameter decides the control:
+
+| Parameter | Control |
+| --- | --- |
+| Colour | the hue ring, the presets and the hex input |
+| Colour 2 | a second row of presets under its label (To, Gap, Second) |
+| Speed, Size, Density | a slider of steps 1 to 10 with the step at the right |
+| Direction | a segmented control, Forward or Reverse |
+
+Switching effects keeps the values both effects take and starts the rest at the new effect's
+defaults. Adding an effect is one `EffectKind` variant with its descriptors and one engine
+function; the dock and the pages need no change.
 
 ---
 

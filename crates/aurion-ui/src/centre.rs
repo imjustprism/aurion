@@ -32,6 +32,7 @@ fn label(doc: Doc, cx: &App, screen: &Lights) -> (String, IconName) {
             || ("Device".to_owned(), IconName::LayoutGrid),
             |device| (model::friendly_name(device), kind_icon(device.kind)),
         ),
+        Doc::Effects => ("Effects".to_owned(), IconName::Sun),
         Doc::Effect(effect) => (effect.name().to_owned(), IconName::Sun),
         Doc::Layout => ("Layout".to_owned(), IconName::PanelsTopLeft),
         Doc::Settings => ("Settings".to_owned(), IconName::Settings),
@@ -109,7 +110,7 @@ fn tab(screen: &Lights, index: usize, doc: Doc, cx: &Context<'_, Lights>) -> imp
                 };
                 this.select(row, win, cx);
             }
-            Doc::Effect(_) | Doc::Layout | Doc::Settings => this.open_doc(doc, cx),
+            Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => this.open_doc(doc, cx),
         }))
         .child(
             div()
@@ -193,7 +194,7 @@ fn breadcrumb(screen: &Lights, cx: &App) -> String {
     match (doc, zone) {
         (_, Some(zone)) => format!("{title} \u{203a} {zone}"),
         (Doc::Effect(_), None) => format!("Effects \u{203a} {title}"),
-        (Doc::Lights(_) | Doc::Layout | Doc::Settings, None) => title,
+        (Doc::Lights(_) | Doc::Effects | Doc::Layout | Doc::Settings, None) => title,
     }
 }
 
@@ -260,6 +261,7 @@ pub(crate) fn centre(
 ) -> impl IntoElement {
     let body: AnyElement = match screen.tabs.active() {
         Doc::Lights(pick) => pages::stage::stage(screen, pick, window, cx),
+        Doc::Effects => pages::effects::list(screen, cx),
         Doc::Effect(effect) => pages::effects::doc(screen, effect, cx),
         Doc::Layout => pages::layout::doc(screen, cx),
         Doc::Settings => pages::settings::doc(screen, cx),

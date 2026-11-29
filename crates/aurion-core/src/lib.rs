@@ -5,9 +5,11 @@
 
 use std::fmt;
 
+pub mod device;
 pub mod effect;
 pub mod place;
 
+pub use device::{CountError, DeviceId, FanCount, FanIndex, Place, Ring, StripLength, Topology};
 pub use effect::{
     Brightness, Density, Direction, EffectKind, EffectParams, Lighting, ParamError, ParamId,
     ParamRange, ParamSpec, ParamValue, RunAcross, Size, Speed,

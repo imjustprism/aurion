@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 aurion-core.workspace = true
+aurion-engine.workspace = true
 aurion-proto.workspace = true
 gpui-kit = "=0.11.0"
 thiserror.workspace = true

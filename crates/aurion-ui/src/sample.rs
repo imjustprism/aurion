@@ -4,10 +4,10 @@
 //! motherboard's strips have no length until the user enters one, and the graphics card, which
 //! Aurion has no support for yet, has no lighting. The status bar says the devices are samples.
 
-use aurion_core::{ProductId, Rgb8, VendorId};
+use aurion_core::{EffectKind, EffectParams, ProductId, Rgb8, VendorId};
 use aurion_proto::{
-    Brightness, Control, Device, DeviceId, DeviceKind, DeviceList, Effect, FanCount, Hardware,
-    LedCount, Lighting, ProtoError, StripLength, Topology, Zone,
+    Control, Device, DeviceId, DeviceKind, DeviceList, FanCount, Hardware, LedCount, Lighting,
+    ProtoError, StripLength, Topology, Zone,
 };
 
 /// Fans on each port of the sample Lian Li hub.
@@ -15,14 +15,14 @@ const HUB_FANS_PER_PORT: u8 = 3;
 /// Ports on the Lian Li UNI HUB SL-Infinity (`lianli_ene6k77::PORTS`).
 const HUB_PORTS: u8 = 4;
 /// LEDs on an SL-Infinity fan's inner ring (`lianli_ene6k77::INNER_LEDS`).
-const FAN_INNER_LEDS: LedCount = LedCount(8);
+const FAN_INNER_LEDS: LedCount = LedCount::clamped(8);
 /// LEDs on an SL-Infinity fan's outer ring (`lianli_ene6k77::OUTER_LEDS`).
-const FAN_OUTER_LEDS: LedCount = LedCount(12);
+const FAN_OUTER_LEDS: LedCount = LedCount::clamped(12);
 /// ARGB headers on the Gigabyte X870E AORUS ELITE that the owner's board exposes.
 const BOARD_HEADERS: u8 = 3;
 /// The most LEDs one IT5711 ARGB header drives: the top LED-count bucket in
 /// `docs/protocols/gigabyte-it5711.md` (`CC 34`, bucket 4 = up to 1024).
-const HEADER_MAX_LEDS: LedCount = LedCount(1024);
+const HEADER_MAX_LEDS: LedCount = LedCount::clamped(1024);
 
 /// Returns the sample device list: a fan hub, a motherboard and a graphics card.
 ///
@@ -33,24 +33,34 @@ pub(crate) fn devices() -> Result<DeviceList, ProtoError> {
     DeviceList::new(vec![fan_hub(), motherboard(), graphics_card()])
 }
 
+/// The colour the sample devices start in: `#FF7A00`.
+const SAMPLE_COLOUR: Rgb8 = Rgb8::new(255, 122, 0);
+
+/// Returns `effect` with its defaults in [`SAMPLE_COLOUR`].
+fn sample_lighting(effect: EffectKind) -> Lighting {
+    Lighting {
+        params: EffectParams {
+            colour: SAMPLE_COLOUR,
+            ..EffectParams::for_effect(effect)
+        },
+        ..Lighting::of(effect)
+    }
+}
+
 /// Returns the Lian Li hub: four ports of three chained fans, all turning a rainbow.
 fn fan_hub() -> Device {
     let topology = Topology::Fans {
-        fans: FanCount(HUB_FANS_PER_PORT),
+        fans: FanCount::clamped(HUB_FANS_PER_PORT),
         inner: FAN_INNER_LEDS,
         outer: FAN_OUTER_LEDS,
     };
     (1..=HUB_PORTS).fold(
         Device::new(
-            DeviceId(1),
+            DeviceId::new(1),
             "UNI HUB SL-Infinity".to_owned(),
             "Lian Li".to_owned(),
             DeviceKind::FanHub,
-            Control::Driven(Lighting {
-                effect: Effect::Rainbow,
-                colour: Rgb8::new(255, 122, 0),
-                brightness: Brightness::FULL,
-            }),
+            Control::Driven(sample_lighting(EffectKind::Rainbow)),
         )
         .with_hardware(Hardware {
             controller: "ENE 6K77".to_owned(),
@@ -65,15 +75,11 @@ fn fan_hub() -> Device {
 fn motherboard() -> Device {
     (1..=BOARD_HEADERS).fold(
         Device::new(
-            DeviceId(2),
+            DeviceId::new(2),
             "X870E AORUS ELITE".to_owned(),
             "Gigabyte".to_owned(),
             DeviceKind::Motherboard,
-            Control::Driven(Lighting {
-                effect: Effect::Wave,
-                colour: Rgb8::new(255, 122, 0),
-                brightness: Brightness::FULL,
-            }),
+            Control::Driven(sample_lighting(EffectKind::Wave)),
         )
         .with_hardware(Hardware {
             controller: "ITE IT5711".to_owned(),
@@ -96,7 +102,7 @@ fn motherboard() -> Device {
 /// Express, not USB, so it has no USB identity.
 fn graphics_card() -> Device {
     Device::new(
-        DeviceId(3),
+        DeviceId::new(3),
         "NITRO+ RX 9070 XT".to_owned(),
         "Sapphire".to_owned(),
         DeviceKind::Graphics,
@@ -119,16 +125,16 @@ mod tests {
     #[test]
     fn samples_match_the_owner_hardware() {
         let list = devices().unwrap();
-        let hub = list.get(DeviceId(1)).unwrap();
+        let hub = list.get(DeviceId::new(1)).unwrap();
         assert_eq!(hub.zones().len(), 4);
         assert_eq!(hub.led_count(), Some(240));
         assert_eq!(hub.status(), Status::Ready);
-        let board = list.get(DeviceId(2)).unwrap();
+        let board = list.get(DeviceId::new(2)).unwrap();
         assert_eq!(board.zones().len(), 3);
         assert_eq!(board.led_count(), None);
         assert_eq!(board.status(), Status::NeedsSetup);
         assert_eq!(board.zones()[2].label(), Some("D_LED3"));
-        let card = list.get(DeviceId(3)).unwrap();
+        let card = list.get(DeviceId::new(3)).unwrap();
         assert_eq!(card.status(), Status::Unsupported);
         assert_eq!(card.led_count(), Some(1));
     }

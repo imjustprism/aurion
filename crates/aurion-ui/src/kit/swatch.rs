@@ -11,10 +11,10 @@ use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
 
-/// Returns a 16 px swatch of `colour` named `name`, focused through `focus`, ringed in the text
-/// colour with a 1 px gap when `chosen`; the caller adds what it does.
+/// Returns a 16 px swatch keyed `id` of `colour` named `name`, focused through `focus`, ringed in
+/// the text colour with a 1 px gap when `chosen`; the caller adds what it does.
 pub(crate) fn swatch(
-    (name, colour): (&'static str, Hsla),
+    (id, name, colour): (ElementId, &'static str, Hsla),
     focus: &FocusHandle,
     chosen: Selection,
     cx: &App,
@@ -24,7 +24,7 @@ pub(crate) fn swatch(
     } else {
         gpui_kit::transparent_black().into()
     };
-    Button::new(ElementId::Name(name.into()))
+    Button::new(id)
         .accessibility_label(name)
         .track_focus(focus)
         .tooltip(Tip::new(name).build())

@@ -84,6 +84,13 @@ pub(crate) fn wheel(hue: u32) -> Rgb8 {
     }
 }
 
+/// Returns the fully saturated colour `hue` of the way around the wheel: red at 0, then
+/// yellow, green, cyan, blue and magenta at each sixth.
+#[must_use]
+pub fn hue(hue: Turn) -> Rgb8 {
+    wheel(u32::from(hue.0))
+}
+
 /// The odd constant `SplitMix64` adds per step: 2^64 over the golden ratio (Steele, Lea and
 /// Flood, "Fast splittable pseudorandom number generators", OOPSLA 2014).
 const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;

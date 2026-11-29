@@ -165,7 +165,7 @@ fn fold_row(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 /// corner, named in a tooltip, selecting it when clicked.
 fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let row = Row::Device(device.id());
-    let key = ElementId::NamedInteger("rail-device".into(), u64::from(device.id().0));
+    let key = ElementId::NamedInteger("rail-device".into(), u64::from(device.id().get()));
     let tip = Tip::new(model::friendly_name(device));
     let button = rail_row(
         (&key, kind_icon(device.kind), tip, Caption::Beside),

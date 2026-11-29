@@ -50,7 +50,7 @@ pub(crate) fn parse_count(text: &str, max: LedCount) -> Result<LedCount, NumberE
         return Err(NumberError::NotANumber);
     }
     match digits.parse::<u16>() {
-        Ok(count) if count <= max.0 => Ok(LedCount(count)),
+        Ok(count) if count <= max.value() => Ok(LedCount::clamped(count)),
         Ok(_) | Err(_) => Err(NumberError::AboveMax { max }),
     }
 }
@@ -58,9 +58,9 @@ pub(crate) fn parse_count(text: &str, max: LedCount) -> Result<LedCount, NumberE
 /// Returns the count one step `direction` from what `text` says, held from 0 to `max`; text
 /// that is not a count steps from 0.
 pub(crate) fn stepped(text: &str, direction: Direction, max: LedCount) -> LedCount {
-    let from = parse_count(text, max).map_or(0, |count| count.0);
-    LedCount(match direction {
-        Direction::Up => from.saturating_add(1).min(max.0),
+    let from = parse_count(text, max).map_or(0, LedCount::value);
+    LedCount::clamped(match direction {
+        Direction::Up => from.saturating_add(1).min(max.value()),
         Direction::Down => from.saturating_sub(1),
     })
 }
@@ -143,10 +143,10 @@ mod tests {
     /// When the check fails.
     #[test]
     fn counts_in_range_are_taken() {
-        let max = LedCount(1024);
-        assert_eq!(parse_count("0", max), Ok(LedCount(0)));
-        assert_eq!(parse_count(" 27 ", max), Ok(LedCount(27)));
-        assert_eq!(parse_count("1024", max), Ok(LedCount(1024)));
+        let max = LedCount::clamped(1024);
+        assert_eq!(parse_count("0", max), Ok(LedCount::clamped(0)));
+        assert_eq!(parse_count(" 27 ", max), Ok(LedCount::clamped(27)));
+        assert_eq!(parse_count("1024", max), Ok(LedCount::clamped(1024)));
     }
 
     /// Checks that each kind of bad entry is refused with its reason.
@@ -156,7 +156,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn bad_counts_are_refused() {
-        let max = LedCount(1024);
+        let max = LedCount::clamped(1024);
         let above = Err(NumberError::AboveMax { max });
         assert_eq!(parse_count("1025", max), above);
         assert_eq!(parse_count("70000", max), above);
@@ -174,11 +174,11 @@ mod tests {
     /// When the check fails.
     #[test]
     fn steps_hold_in_range() {
-        let max = LedCount(60);
-        assert_eq!(stepped("27", Direction::Up, max), LedCount(28));
-        assert_eq!(stepped("27", Direction::Down, max), LedCount(26));
-        assert_eq!(stepped("60", Direction::Up, max), LedCount(60));
-        assert_eq!(stepped("0", Direction::Down, max), LedCount(0));
-        assert_eq!(stepped("ten", Direction::Up, max), LedCount(1));
+        let max = LedCount::clamped(60);
+        assert_eq!(stepped("27", Direction::Up, max), LedCount::clamped(28));
+        assert_eq!(stepped("27", Direction::Down, max), LedCount::clamped(26));
+        assert_eq!(stepped("60", Direction::Up, max), LedCount::clamped(60));
+        assert_eq!(stepped("0", Direction::Down, max), LedCount::clamped(0));
+        assert_eq!(stepped("ten", Direction::Up, max), LedCount::clamped(1));
     }
 }
