@@ -12,7 +12,10 @@ publish = false
 aurion-core = { path = "crates/aurion-core" }
 aurion-hal = { path = "crates/aurion-hal" }
 aurion-drivers = { path = "crates/aurion-drivers" }
+aurion-engine = { path = "crates/aurion-engine" }
 aurion-proto = { path = "crates/aurion-proto" }
+# Derives each enum's list of variants, so no list is written by hand.
+strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"
 windows = "0.62"
 

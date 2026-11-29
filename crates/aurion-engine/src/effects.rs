@@ -1,0 +1,454 @@
+//! One small pure function per effect. Shares and phases are integers in `0..=WHOLE`, so a
+//! render is the same on every machine.
+
+use aurion_core::{Direction, EffectParams, Millis, Rgb8, Speed};
+
+use crate::light::{blend, hash, wheel};
+use crate::{Spot, WHOLE};
+
+/// How long one breath takes at the middle speed, in milliseconds.
+const BREATH_MS: u64 = 4000;
+/// How long the rainbow takes to turn once at the middle speed, in milliseconds.
+const RAINBOW_MS: u64 = 6000;
+/// How long the wave band takes to travel its run once at the middle speed, in milliseconds.
+const WAVE_MS: u64 = 2400;
+/// How long the colour cycle takes to go round the wheel at the middle speed, in milliseconds.
+const CYCLE_MS: u64 = 8000;
+/// How long the comet takes to run its course once at the middle speed, in milliseconds.
+const COMET_MS: u64 = 2000;
+/// How long one sparkle lasts at the middle speed, in milliseconds.
+const TWINKLE_MS: u64 = 1500;
+/// How long the chase takes to step one block and gap at the middle speed, in milliseconds.
+const CHASE_MS: u64 = 1600;
+/// How long the aurora's first band takes to drift its run at the middle speed, in
+/// milliseconds.
+const AURORA_MS: u64 = 16_000;
+/// How long the aurora's second band takes to drift back, in milliseconds; not a multiple of
+/// the first, so the two rarely line up the same way.
+const AURORA_BACK_MS: u64 = 23_000;
+/// The dimmest a breath gets, a sixteenth of the colour's light, so the LEDs never quite go out.
+const BREATH_FLOOR: u32 = WHOLE / 16;
+/// The light outside the wave band, an eighth of the colour's.
+const WAVE_FLOOR: u32 = WHOLE / 8;
+/// The share of LEDs that sparkle at each density step, in percent.
+const TWINKLE_PERCENT_PER_STEP: u64 = 4;
+
+/// Returns `part * of / WHOLE`, for shares in `0..=WHOLE`.
+fn scale(part: u32, of: u32) -> u32 {
+    u32::try_from(u64::from(part) * u64::from(of) / u64::from(WHOLE)).unwrap_or(WHOLE)
+}
+
+/// Returns how far time `at` is through a cycle of `base_ms` at the middle speed, run at
+/// `speed`, as a share in `0..WHOLE`.
+fn phase(at: Millis, speed: Speed, base_ms: u64) -> u32 {
+    let cycle = (u128::from(base_ms) * u128::from(Speed::MIDDLE.get())).max(1);
+    let ticks = u128::from(at.0) * u128::from(speed.get());
+    u32::try_from((ticks % cycle) * u128::from(WHOLE) / cycle).unwrap_or(0)
+}
+
+/// Returns a triangle over one cycle: 0 at the ends, `WHOLE` in the middle.
+fn triangle(step: u32) -> u32 {
+    let step = step % WHOLE;
+    if step < WHOLE / 2 {
+        step * 2
+    } else {
+        (WHOLE - step) * 2
+    }
+}
+
+/// Returns the share `spot` sits along its run, from the end `direction` starts at.
+fn directed(spot: Spot, direction: Direction) -> u32 {
+    let along = u32::from(spot.along.0);
+    match direction {
+        Direction::Forward => along,
+        Direction::Backward => u32::from(u16::MAX) - along,
+    }
+}
+
+/// Returns the size parameter as a share of the run: `step` twentieths, so 5 is a quarter.
+fn twentieths(step: u8) -> u32 {
+    u32::from(step) * WHOLE / 20
+}
+
+/// Breathing: the colour rising and falling over [`BREATH_MS`], eased so it lingers near dark.
+pub(crate) fn breathing(params: &EffectParams, at: Millis) -> Rgb8 {
+    let level = triangle(phase(at, params.speed, BREATH_MS));
+    let eased = scale(level, level);
+    let share = BREATH_FLOOR + scale(eased, WHOLE - BREATH_FLOOR);
+    blend(Rgb8::BLACK, params.colour, share)
+}
+
+/// Rainbow: the hues spread along the run, `size` fifths of the wheel end to end, turning
+/// forward over [`RAINBOW_MS`].
+pub(crate) fn rainbow(params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    let spread = u64::from(directed(spot, params.direction)) * u64::from(params.size.get()) / 5;
+    let spread = u32::try_from(spread % u64::from(WHOLE)).unwrap_or(0);
+    wheel((spread + WHOLE - phase(at, params.speed, RAINBOW_MS)) % WHOLE)
+}
+
+/// Wave: a bright band `size` twentieths wide travelling the run over [`WAVE_MS`], the rest at
+/// [`WAVE_FLOOR`].
+pub(crate) fn wave(params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    let offset =
+        (directed(spot, params.direction) + WHOLE - phase(at, params.speed, WAVE_MS)) % WHOLE;
+    let distance = offset.min(WHOLE - offset);
+    let half = twentieths(params.size.get()) / 2;
+    let level = if distance < half {
+        u32::try_from(u64::from(half - distance) * u64::from(WHOLE) / u64::from(half)).unwrap_or(0)
+    } else {
+        0
+    };
+    blend(
+        Rgb8::BLACK,
+        params.colour,
+        WAVE_FLOOR + scale(level.min(WHOLE), WHOLE - WAVE_FLOOR),
+    )
+}
+
+/// Colour cycle: every LED the same hue, going round the wheel over [`CYCLE_MS`].
+pub(crate) fn colour_cycle(params: &EffectParams, at: Millis) -> Rgb8 {
+    wheel(phase(at, params.speed, CYCLE_MS))
+}
+
+/// Gradient: the first colour at the start of the run blending to the second at its end.
+pub(crate) fn gradient(params: &EffectParams, spot: Spot) -> Rgb8 {
+    blend(
+        params.colour,
+        params.colour2,
+        directed(spot, params.direction),
+    )
+}
+
+/// Comet: a head running the run over [`COMET_MS`], trailing a tail `size` twentieths long
+/// whose light falls off with the square of the distance behind.
+pub(crate) fn comet(params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    let head = phase(at, params.speed, COMET_MS);
+    let behind = (head + WHOLE - directed(spot, params.direction)) % WHOLE;
+    let tail = twentieths(params.size.get()).max(1);
+    let level = if behind < tail {
+        u32::try_from(u64::from(tail - behind) * u64::from(WHOLE) / u64::from(tail)).unwrap_or(0)
+    } else {
+        0
+    };
+    blend(Rgb8::BLACK, params.colour, scale(level, level))
+}
+
+/// Twinkle: sparkles of [`TWINKLE_MS`], lit by a hash of the LED's seed and the time.
+///
+/// Time is cut into sparkles offset per LED by its seed; in each, an LED lights when the hash
+/// of its seed and the sparkle's number falls under the density, then fades with the square of
+/// the time left.
+pub(crate) fn twinkle(params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    let cycle = (u128::from(TWINKLE_MS) * u128::from(Speed::MIDDLE.get())).max(1);
+    let ticks = u128::from(at.0) * u128::from(params.speed.get()) * u128::from(WHOLE) / cycle
+        + u128::from(spot.seed & 0xFFFF);
+    let sparkle = u64::try_from(ticks / u128::from(WHOLE)).unwrap_or(0);
+    let left = WHOLE - u32::try_from(ticks % u128::from(WHOLE)).unwrap_or(0);
+    let lit = hash((u64::from(spot.seed) << 32) ^ sparkle) % 100
+        < u64::from(params.density.get()) * TWINKLE_PERCENT_PER_STEP;
+    if lit {
+        blend(Rgb8::BLACK, params.colour, scale(left, left))
+    } else {
+        Rgb8::BLACK
+    }
+}
+
+/// Chase: blocks `size` fortieths long in the first colour, with gaps as long in the second,
+/// stepping one block and gap along over [`CHASE_MS`].
+pub(crate) fn chase(params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    let block = (u32::from(params.size.get()) * WHOLE / 40).max(1);
+    let pattern = block * 2;
+    let shift = scale(phase(at, params.speed, CHASE_MS), pattern);
+    let offset = (directed(spot, params.direction) % pattern + pattern - shift % pattern) % pattern;
+    if offset < block {
+        params.colour
+    } else {
+        params.colour2
+    }
+}
+
+/// Aurora: two triangle bands of different lengths drifting opposite ways over [`AURORA_MS`]
+/// and [`AURORA_BACK_MS`], averaged and eased, blending from the second colour to the first.
+pub(crate) fn aurora(params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    let along = u64::from(spot.along.0);
+    let across = u32::from(spot.across.0) / 2;
+    let bands = u64::from(params.size.get());
+    let wrap = |value: u64| u32::try_from(value % u64::from(WHOLE)).unwrap_or(0);
+    let first = triangle(wrap(along * bands / 4) + across + phase(at, params.speed, AURORA_MS));
+    let second =
+        triangle(wrap(along * bands / 7) + WHOLE - phase(at, params.speed, AURORA_BACK_MS));
+    let level = u32::midpoint(first, second);
+    let eased = scale(scale(level, level), 3 * WHOLE - 2 * level);
+    blend(params.colour2, params.colour, eased)
+}
+
+#[cfg(test)]
+mod tests {
+    use aurion_core::{
+        Brightness, Density, Direction, EffectKind, EffectParams, Lighting, Millis, Rgb8,
+        RunAcross, Size, Speed,
+    };
+
+    use aurion_core::VariantArray as _;
+
+    use crate::{Spot, Turn, colour, effect_colour};
+
+    /// The main colour of every test: its channels all differ, so a swap shows.
+    const MAIN: Rgb8 = Rgb8::new(200, 100, 40);
+    /// The second colour of every test, with channels in another order than [`MAIN`]'s.
+    const SECOND: Rgb8 = Rgb8::new(30, 160, 90);
+    /// LED 3 of a 12-LED ring: a quarter of the way along.
+    const QUARTER: Turn = Turn(16_384);
+
+    /// Returns the parameters of every test: the two colours, the middle steps, forward.
+    fn params() -> EffectParams {
+        EffectParams {
+            colour: MAIN,
+            colour2: SECOND,
+            ..EffectParams::BASE
+        }
+    }
+
+    /// Returns the parameters of every test running the other way.
+    fn reversed() -> EffectParams {
+        EffectParams {
+            direction: Direction::Backward,
+            ..params()
+        }
+    }
+
+    /// Returns `effect` with `params` at time `ms` for the LED `along` its run.
+    fn at(effect: EffectKind, params: &EffectParams, ms: u64, along: Turn) -> Rgb8 {
+        let spot = Spot {
+            along,
+            across: Turn(0),
+            seed: 0,
+        };
+        effect_colour(effect, params, Millis(ms), spot)
+    }
+
+    /// Checks solid: the colour, whenever and wherever, and halved by half brightness.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn solid_holds_its_colour() {
+        assert_eq!(at(EffectKind::Solid, &params(), 0, Turn(0)), MAIN);
+        assert_eq!(at(EffectKind::Solid, &params(), 98_765, QUARTER), MAIN);
+        let lighting = Lighting {
+            effect: EffectKind::Solid,
+            params: params(),
+            brightness: Brightness::new(50).unwrap(),
+            run: RunAcross::EachDevice,
+        };
+        let spot = Spot {
+            along: QUARTER,
+            across: Turn(0),
+            seed: 0,
+        };
+        assert_eq!(colour(&lighting, Millis(0), spot), Rgb8::new(100, 50, 20));
+    }
+
+    /// Checks breathing: a quarter of the colour at the start of a breath, full in the middle,
+    /// between at a quarter, and twice as fast at speed 10.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn breathing_rises_and_falls() {
+        let effect = EffectKind::Breathing;
+        assert_eq!(at(effect, &params(), 0, QUARTER), Rgb8::new(50, 25, 10));
+        assert_eq!(at(effect, &params(), 1000, QUARTER), Rgb8::new(109, 54, 22));
+        assert_eq!(at(effect, &params(), 2000, QUARTER), MAIN);
+        let fast = EffectParams {
+            speed: Speed::new(10).unwrap(),
+            ..params()
+        };
+        assert_eq!(at(effect, &fast, 1000, QUARTER), MAIN);
+    }
+
+    /// Checks the rainbow: green-yellow a quarter along at the start, turning towards red as
+    /// time runs, the other way when reversed, and twice the spread at size 10.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn rainbow_spreads_and_turns() {
+        let effect = EffectKind::Rainbow;
+        assert_eq!(at(effect, &params(), 0, QUARTER), Rgb8::new(127, 255, 0));
+        assert_eq!(at(effect, &params(), 1000, QUARTER), Rgb8::new(255, 128, 0));
+        assert_eq!(
+            at(effect, &reversed(), 1000, QUARTER),
+            Rgb8::new(0, 128, 255)
+        );
+        let wide = EffectParams {
+            size: Size::new(10).unwrap(),
+            ..params()
+        };
+        assert_eq!(at(effect, &wide, 0, QUARTER), Rgb8::new(0, 255, 255));
+    }
+
+    /// Checks the wave: full at its band, an eighth of the light outside it, the band reaching
+    /// a quarter of the way along after 600 ms, and not when reversed.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn wave_band_travels() {
+        let effect = EffectKind::Wave;
+        assert_eq!(at(effect, &params(), 0, Turn(0)), MAIN);
+        assert_eq!(at(effect, &params(), 0, QUARTER), Rgb8::new(71, 35, 14));
+        assert_eq!(at(effect, &params(), 600, QUARTER), MAIN);
+        assert_eq!(at(effect, &reversed(), 600, QUARTER), Rgb8::new(71, 35, 14));
+    }
+
+    /// Checks the colour cycle: red at the start, then orange, then nearly back round through
+    /// magenta, the same at every place.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn colour_cycle_turns_every_led_together() {
+        let effect = EffectKind::ColourCycle;
+        assert_eq!(at(effect, &params(), 0, QUARTER), Rgb8::new(255, 0, 0));
+        assert_eq!(at(effect, &params(), 1000, Turn(0)), Rgb8::new(255, 192, 0));
+        assert_eq!(at(effect, &params(), 1000, QUARTER), Rgb8::new(255, 192, 0));
+        assert_eq!(at(effect, &params(), 7000, QUARTER), Rgb8::new(255, 0, 191));
+    }
+
+    /// Checks the gradient: the first colour at the start, the second at the end, a blend in
+    /// linear light half way, and the ends swapped when reversed.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn gradient_blends_end_to_end() {
+        let effect = EffectKind::Gradient;
+        assert_eq!(at(effect, &params(), 0, Turn(0)), MAIN);
+        assert_eq!(at(effect, &params(), 0, Turn(u16::MAX)), SECOND);
+        assert_eq!(
+            at(effect, &params(), 5000, Turn(32_768)),
+            Rgb8::new(143, 133, 70)
+        );
+        assert_eq!(at(effect, &reversed(), 0, Turn(0)), SECOND);
+    }
+
+    /// Checks the comet: its head a quarter along at 500 ms, dimmer just behind it, faint far
+    /// behind, and dark ahead of it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn comet_head_leads_a_fading_tail() {
+        let effect = EffectKind::Comet;
+        let comet = EffectParams {
+            size: Size::new(3).unwrap(),
+            ..params()
+        };
+        assert_eq!(at(effect, &comet, 500, QUARTER), MAIN);
+        assert_eq!(at(effect, &comet, 550, QUARTER), Rgb8::new(167, 83, 33));
+        assert_eq!(at(effect, &comet, 700, QUARTER), Rgb8::new(67, 33, 13));
+        assert_eq!(at(effect, &comet, 400, QUARTER), Rgb8::BLACK);
+    }
+
+    /// Checks twinkle with written-out seeds: one LED lit at the start and fading by 700 ms,
+    /// another dark at the start and lit at 700 ms, and none lit at density 1 where one was.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn twinkle_sparkles_from_seed_and_time() {
+        let sparkle = |seed: u32, ms: u64, params: &EffectParams| {
+            let spot = Spot {
+                along: Turn(0),
+                across: Turn(0),
+                seed,
+            };
+            effect_colour(EffectKind::Twinkle, params, Millis(ms), spot)
+        };
+        assert_eq!(sparkle(487_265_508, 0, &params()), Rgb8::new(184, 92, 37));
+        assert_eq!(sparkle(487_265_508, 700, &params()), Rgb8::new(90, 45, 18));
+        assert_eq!(sparkle(3_177_489_881, 0, &params()), Rgb8::BLACK);
+        assert_eq!(
+            sparkle(3_177_489_881, 700, &params()),
+            Rgb8::new(177, 89, 35)
+        );
+        let sparse = EffectParams {
+            density: Density::new(1).unwrap(),
+            ..params()
+        };
+        assert_eq!(sparkle(487_265_508, 0, &sparse), Rgb8::BLACK);
+    }
+
+    /// Checks the chase: a block of the first colour at the start, the gap's colour after it,
+    /// and the two swapped a quarter step later.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn chase_steps_blocks_along() {
+        let effect = EffectKind::Chase;
+        assert_eq!(at(effect, &params(), 0, Turn(0)), MAIN);
+        assert_eq!(at(effect, &params(), 0, Turn(9000)), SECOND);
+        assert_eq!(at(effect, &params(), 400, Turn(0)), SECOND);
+        assert_eq!(at(effect, &params(), 400, Turn(9000)), MAIN);
+    }
+
+    /// Checks the aurora: the second colour at the start of the run, blends of the two along
+    /// it and as time drifts, and another blend further across the layout.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn aurora_drifts_between_its_colours() {
+        let effect = EffectKind::Aurora;
+        assert_eq!(at(effect, &params(), 0, Turn(0)), SECOND);
+        assert_eq!(at(effect, &params(), 0, QUARTER), Rgb8::new(141, 134, 70));
+        assert_eq!(
+            at(effect, &params(), 4000, QUARTER),
+            Rgb8::new(131, 138, 74)
+        );
+        let across = Spot {
+            along: QUARTER,
+            across: Turn(u16::MAX),
+            seed: 0,
+        };
+        assert_eq!(
+            effect_colour(effect, &params(), Millis(0), across),
+            Rgb8::new(113, 144, 78)
+        );
+    }
+
+    /// Checks that every effect gives the same colour for the same inputs, over a thousand
+    /// LEDs and times up to the clock's last millisecond, and never panics.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_effect_is_deterministic() {
+        for effect in EffectKind::VARIANTS.iter().copied() {
+            for step in 0..1000_u16 {
+                let spot = Spot {
+                    along: Turn(step.wrapping_mul(65)),
+                    across: Turn(step.wrapping_mul(31)),
+                    seed: u32::from(step).wrapping_mul(2_654_435_761),
+                };
+                for ms in [0, 17, 123_456, u64::MAX] {
+                    let first = effect_colour(effect, &params(), Millis(ms), spot);
+                    assert_eq!(first, effect_colour(effect, &params(), Millis(ms), spot));
+                }
+            }
+        }
+    }
+}

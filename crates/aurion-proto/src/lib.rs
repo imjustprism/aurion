@@ -7,23 +7,12 @@
 
 use std::collections::HashSet;
 
+pub use aurion_core::{Brightness, LedCount};
 use aurion_core::{ProductId, Rgb8, VendorId};
 
 /// Identifies one device for as long as the service runs; unique within a [`DeviceList`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeviceId(pub u32);
-
-/// A number of LEDs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LedCount(pub u16);
-
-impl LedCount {
-    /// Returns the count as a `usize`, for sizing buffers.
-    #[must_use]
-    pub fn get(self) -> usize {
-        usize::from(self.0)
-    }
-}
 
 /// A number of fans chained on one zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -232,31 +221,6 @@ impl Effect {
             Self::Static => false,
             Self::Breathing | Self::Rainbow | Self::Wave => true,
         }
-    }
-}
-
-/// A brightness as a whole percentage, `0..=100`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Brightness(u8);
-
-impl Brightness {
-    /// Full brightness.
-    pub const FULL: Self = Self(100);
-
-    /// Returns the brightness `percent`, or `None` when it is above 100.
-    #[must_use]
-    pub const fn new(percent: u8) -> Option<Self> {
-        if percent <= 100 {
-            Some(Self(percent))
-        } else {
-            None
-        }
-    }
-
-    /// Returns the brightness as a percentage, `0..=100`.
-    #[must_use]
-    pub const fn percent(self) -> u8 {
-        self.0
     }
 }
 
@@ -747,18 +711,6 @@ mod tests {
         let list = DeviceList::new(vec![device(7, 4), device(9, 5)]).unwrap();
         assert_eq!(list.get(DeviceId(9)).and_then(Device::led_count), Some(5));
         assert!(list.get(DeviceId(8)).is_none());
-    }
-
-    /// Checks that a brightness above 100 percent is refused and 100 is kept.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn brightness_stops_at_full() {
-        assert_eq!(Brightness::new(101), None);
-        assert_eq!(Brightness::new(100), Some(Brightness::FULL));
-        assert_eq!(Brightness::new(0).map(Brightness::percent), Some(0));
     }
 
     /// Checks that [`Effect::ALL`] holds every effect exactly once, at its own position.

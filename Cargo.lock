@@ -474,6 +474,10 @@ dependencies = [
 [[package]]
 name = "aurion-core"
 version = "0.0.1"
+dependencies = [
+ "strum",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "aurion-drivers"
@@ -481,6 +485,13 @@ version = "0.0.1"
 dependencies = [
  "aurion-core",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "aurion-engine"
+version = "0.0.1"
+dependencies = [
+ "aurion-core",
 ]
 
 [[package]]

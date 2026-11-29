@@ -1,9 +1,20 @@
-//! Shared types for Aurion: device ids, colours and HID report kinds.
+//! Shared types for Aurion: device ids, colours, HID report kinds, LED places and effects as data.
 //!
 //! Every value with a domain meaning has its own newtype, so a vendor id can
 //! never be passed where a product id or a usage page is expected.
 
 use std::fmt;
+
+pub mod effect;
+pub mod place;
+
+pub use effect::{
+    Brightness, Density, Direction, EffectKind, EffectParams, Lighting, ParamError, ParamId,
+    ParamRange, ParamSpec, ParamValue, RunAcross, Size, Speed,
+};
+pub use place::{Along, LedCount, LedIndex, LedPos, Millis, RoomPoint};
+/// Lists an enum's variants in declaration order, derived so no list is written by hand.
+pub use strum::VariantArray;
 
 /// Declares a `Copy` newtype over an unsigned integer that prints as fixed-width hex.
 macro_rules! hex_id {

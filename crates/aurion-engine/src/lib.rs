@@ -1,0 +1,237 @@
+//! Aurion's effect engine: the colour of one LED as a pure function of the time it is given,
+//! where the LED sits and the lighting's parameters.
+//!
+//! Nothing here reads a clock, sleeps, allocates or touches a device. A caller reads the time
+//! once per frame, works out each LED's [`Spot`] with [`spot`] and asks [`colour`] for it.
+//!
+//! # Examples
+//!
+//! ```
+//! use aurion_core::{Along, EffectKind, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8};
+//! use aurion_engine::{colour, spot};
+//!
+//! let led = LedPos {
+//!     along: Along::new(LedIndex(0), LedCount(12)).unwrap(),
+//!     serial: LedIndex(0),
+//!     room: None,
+//! };
+//! let lighting = Lighting::of(EffectKind::Solid);
+//! let at = spot(led, lighting.run, None);
+//! assert_eq!(colour(&lighting, Millis(0), at), Rgb8::new(255, 122, 26));
+//! ```
+
+mod effects;
+mod light;
+
+use aurion_core::{
+    Along, EffectKind, EffectParams, LedPos, Lighting, Millis, Rgb8, RoomPoint, RunAcross,
+};
+
+pub use light::{dim, mix};
+
+/// A whole turn or run, in the steps of 1/65,536 a [`Turn`] counts.
+const WHOLE: u32 = 65_536;
+
+/// A share of a whole cycle or run, in steps of 1/65,536: 0 is the start, `u16::MAX` just short of
+/// the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Turn(pub u16);
+
+impl Turn {
+    /// Returns `part` of `whole`, held below one; zero when `whole` is not above zero.
+    fn share(part: i64, whole: i64) -> Self {
+        if whole <= 0 {
+            return Self(0);
+        }
+        let scaled = part.clamp(0, whole) * i64::from(u16::MAX) / whole;
+        Self(u16::try_from(scaled).unwrap_or(u16::MAX))
+    }
+
+    /// Returns where LED `along` sits on its run: its index over the run's length.
+    fn along(along: Along) -> Self {
+        let share = u32::from(along.index().0) * WHOLE / u32::from(along.count().0).max(1);
+        Self(u16::try_from(share).unwrap_or(u16::MAX))
+    }
+}
+
+/// Where an LED is, as an effect sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Spot {
+    /// How far along the effect's run the LED sits: its ring or strip, or the layout's width.
+    pub along: Turn,
+    /// How far across the run it sits: the layout's height, or zero along a device.
+    pub across: Turn,
+    /// A number fixed for the LED and unrelated to its neighbours', for sparkles.
+    pub seed: u32,
+}
+
+/// The box every LED of a layout sits in, which the whole-layout run is measured across.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RoomSpan {
+    /// The top-left corner.
+    min: RoomPoint,
+    /// The bottom-right corner.
+    max: RoomPoint,
+}
+
+impl RoomSpan {
+    /// Returns the box around `points`, or `None` when there are none.
+    pub fn of<I: IntoIterator<Item = RoomPoint>>(points: I) -> Option<Self> {
+        points.into_iter().fold(None, |span, point| {
+            let Some(Self { min, max }) = span else {
+                return Some(Self {
+                    min: point,
+                    max: point,
+                });
+            };
+            Some(Self {
+                min: RoomPoint::new(min.x.min(point.x), min.y.min(point.y)),
+                max: RoomPoint::new(max.x.max(point.x), max.y.max(point.y)),
+            })
+        })
+    }
+
+    /// Returns how far across and down the box `point` sits.
+    fn place(self, point: RoomPoint) -> (Turn, Turn) {
+        let part = |value: i32, low: i32, high: i32| {
+            Turn::share(
+                i64::from(value) - i64::from(low),
+                i64::from(high) - i64::from(low),
+            )
+        };
+        (
+            part(point.x, self.min.x, self.max.x),
+            part(point.y, self.min.y, self.max.y),
+        )
+    }
+}
+
+/// Returns LED `led` as an effect sees it under `run`.
+///
+/// Under [`RunAcross::EachDevice`] it sits along its own ring or strip; under
+/// [`RunAcross::WholeLayout`] across `span`, the box of the whole layout. An LED with no place in the layout, or a layout with no
+/// span, runs along its device.
+#[must_use]
+pub fn spot(led: LedPos, run: RunAcross, span: Option<RoomSpan>) -> Spot {
+    let room = led.room.unwrap_or_default();
+    let bits = u64::from(led.serial.0)
+        ^ (u64::from(room.x.cast_unsigned()) << 16)
+        ^ (u64::from(room.y.cast_unsigned()) << 40);
+    let seed = u32::try_from(light::hash(bits) >> 32).unwrap_or(0);
+    match (run, led.room, span) {
+        (RunAcross::WholeLayout, Some(point), Some(span)) => {
+            let (along, across) = span.place(point);
+            Spot {
+                along,
+                across,
+                seed,
+            }
+        }
+        (RunAcross::EachDevice | RunAcross::WholeLayout, _, _) => Spot {
+            along: Turn::along(led.along),
+            across: Turn(0),
+            seed,
+        },
+    }
+}
+
+/// Returns the colour `effect` with `params` gives the LED at `spot` at time `at`, before
+/// brightness.
+#[must_use]
+pub fn effect_colour(effect: EffectKind, params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
+    match effect {
+        EffectKind::Solid => params.colour,
+        EffectKind::Breathing => effects::breathing(params, at),
+        EffectKind::Rainbow => effects::rainbow(params, at, spot),
+        EffectKind::Wave => effects::wave(params, at, spot),
+        EffectKind::ColourCycle => effects::colour_cycle(params, at),
+        EffectKind::Gradient => effects::gradient(params, spot),
+        EffectKind::Comet => effects::comet(params, at, spot),
+        EffectKind::Twinkle => effects::twinkle(params, at, spot),
+        EffectKind::Chase => effects::chase(params, at, spot),
+        EffectKind::Aurora => effects::aurora(params, at, spot),
+    }
+}
+
+/// Returns the colour `lighting` gives the LED at `spot` at time `at`, at its brightness.
+#[must_use]
+pub fn colour(lighting: &Lighting, at: Millis, spot: Spot) -> Rgb8 {
+    dim(
+        effect_colour(lighting.effect, &lighting.params, at, spot),
+        lighting.brightness,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aurion_core::{LedCount, LedIndex};
+
+    /// Returns LED `index` of a 12-LED ring, LED `serial` of its device, at `room`.
+    ///
+    /// # Panics
+    ///
+    /// When `index` is not below 12.
+    fn led(index: u16, serial: u16, room: Option<RoomPoint>) -> LedPos {
+        LedPos {
+            along: Along::new(LedIndex(index), LedCount(12)).unwrap(),
+            serial: LedIndex(serial),
+            room,
+        }
+    }
+
+    /// Checks that along a device an LED sits by its index over its run, whatever the run
+    /// setting when it has no place in the layout.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn along_a_device_leds_sit_by_index() {
+        let quarter = spot(led(3, 3, None), RunAcross::EachDevice, None);
+        assert_eq!((quarter.along, quarter.across), (Turn(16_384), Turn(0)));
+        let unplaced = spot(led(6, 6, None), RunAcross::WholeLayout, None);
+        assert_eq!(unplaced.along, Turn(32_768));
+    }
+
+    /// Checks that across the layout an LED sits by its point in the layout's box, x along and
+    /// y across, from 0 at the left and top to the last step at the right and bottom.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn across_the_layout_leds_sit_by_point() {
+        let points = [
+            RoomPoint::new(40, 100),
+            RoomPoint::new(240, 20),
+            RoomPoint::new(140, 60),
+        ];
+        let span = RoomSpan::of(points);
+        let at = |point: RoomPoint| {
+            let spot = spot(led(0, 0, Some(point)), RunAcross::WholeLayout, span);
+            (spot.along, spot.across)
+        };
+        assert_eq!(at(points[0]), (Turn(0), Turn(u16::MAX)));
+        assert_eq!(at(points[1]), (Turn(u16::MAX), Turn(0)));
+        assert_eq!(at(points[2]), (Turn(32_767), Turn(32_767)));
+        assert_eq!(RoomSpan::of([]), None);
+    }
+
+    /// Checks that LEDs at one index on two rings get different seeds, and one LED always the
+    /// same.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn seeds_tell_leds_apart() {
+        let first = spot(led(2, 2, None), RunAcross::EachDevice, None).seed;
+        let second = spot(led(2, 22, None), RunAcross::EachDevice, None).seed;
+        assert_ne!(first, second);
+        assert_eq!(
+            first,
+            spot(led(2, 2, None), RunAcross::EachDevice, None).seed
+        );
+    }
+}
