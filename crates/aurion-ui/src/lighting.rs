@@ -2,7 +2,7 @@
 //! parameters and brightness on the selection or on every device.
 
 use aurion_core::{Density, EffectKind, ParamId, ParamValue, Rgb8, RunAcross, Size, Speed};
-use aurion_proto::{Brightness, Lighting, Status};
+use aurion_proto::{Brightness, Command, Lighting, Target};
 use gpui_kit::{Context, KeyDownEvent, Window};
 
 use crate::app::{ApplyTo, Lights};
@@ -71,10 +71,10 @@ impl Lights {
 
     /// Returns where the Lighting dock's changes go: the selection, or every device when a
     /// device is selected and [`ApplyTo::AllDevices`] is chosen.
-    pub(crate) const fn target(&self) -> Pick {
+    pub(crate) const fn target(&self) -> Target {
         match (self.pick(), self.apply_to) {
-            (Pick::Device(_), ApplyTo::AllDevices) | (Pick::All, _) => Pick::All,
-            (Pick::Device(id), ApplyTo::ThisDevice) => Pick::Device(id),
+            (Pick::Device(_), ApplyTo::AllDevices) | (Pick::All, _) => Target::AllDevices,
+            (Pick::Device(id), ApplyTo::ThisDevice) => Target::Device(id),
         }
     }
 
@@ -127,27 +127,10 @@ impl Lights {
         self.hex_entry = Entry::Fine;
     }
 
-    /// Changes the lighting of `target` with `edit`: one device, or every ready device for
-    /// `All lights`. The stage shows it next frame.
-    fn edit(&self, target: Pick, cx: &mut Context<'_, Self>, edit: impl Fn(&mut Lighting)) {
-        self.model.update(cx, |list, _| {
-            for device in list.devices_mut() {
-                let chosen = match target {
-                    Pick::All => device.status() == Status::Ready,
-                    Pick::Device(id) => device.id() == id,
-                };
-                if let Some(lighting) = device.lighting_mut().filter(|_| chosen) {
-                    edit(lighting);
-                }
-            }
-        });
-        cx.notify();
-    }
-
-    /// Returns `lighting` switched to `effect`, keeping the parameters both effects take.
-    fn switch(lighting: &mut Lighting, effect: EffectKind) {
-        lighting.params = lighting.params.switched(lighting.effect, effect);
-        lighting.effect = effect;
+    /// Applies the selected row's lighting `command` to [`Self::target`], recording a refusal
+    /// for the status bar.
+    fn send(&mut self, command: &Command, cx: &mut Context<'_, Self>) {
+        self.refusal = self.apply(command, cx).err();
     }
 
     /// Applies `effect` to the selected row, and shows its parameters on the controls.
@@ -157,39 +140,40 @@ impl Lights {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.edit(self.target(), cx, |lighting| Self::switch(lighting, effect));
+        let target = self.target();
+        self.send(&Command::SetEffect { target, effect }, cx);
         self.sync_controls(window, cx);
     }
 
     /// Applies `effect` to every device that is ready to light.
-    pub(crate) fn apply_effect_to_all(&self, effect: EffectKind, cx: &mut Context<'_, Self>) {
-        self.edit(Pick::All, cx, |lighting| Self::switch(lighting, effect));
+    pub(crate) fn apply_effect_to_all(&mut self, effect: EffectKind, cx: &mut Context<'_, Self>) {
+        let target = Target::AllDevices;
+        self.send(&Command::SetEffect { target, effect }, cx);
     }
 
     /// Applies the selected device's whole lighting to every device that is ready to light.
-    pub(crate) fn apply_to_all(&self, cx: &mut Context<'_, Self>) {
-        let Pick::Device(id) = self.pick() else {
-            return;
-        };
-        let Some(lighting) = self
-            .model
-            .read(cx)
-            .get(id)
-            .and_then(aurion_proto::Device::lighting)
-        else {
-            return;
-        };
-        self.edit(Pick::All, cx, |each| *each = lighting);
+    pub(crate) fn apply_to_all(&mut self, cx: &mut Context<'_, Self>) {
+        if let Pick::Device(from) = self.pick() {
+            self.send(&Command::ApplyToAll { from }, cx);
+        }
     }
 
-    /// Sets parameter `id` of the selected row to `value`; a value of the wrong type for `id`
-    /// changes nothing.
-    pub(crate) fn set_param(&self, id: ParamId, value: ParamValue, cx: &mut Context<'_, Self>) {
-        self.edit(self.target(), cx, |lighting| {
-            if let Ok(params) = lighting.params.with(id, value) {
-                lighting.params = params;
-            }
-        });
+    /// Sets parameter `param` of the selected row to `value`.
+    pub(crate) fn set_param(
+        &mut self,
+        param: ParamId,
+        value: ParamValue,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let target = self.target();
+        self.send(
+            &Command::SetParam {
+                target,
+                param,
+                value,
+            },
+            cx,
+        );
     }
 
     /// Applies `colour` to the selected row and shows it in the hex input.
@@ -212,13 +196,15 @@ impl Lights {
     }
 
     /// Runs the selected row's effect along each device or across the whole layout.
-    pub(crate) fn set_run(&self, run: RunAcross, cx: &mut Context<'_, Self>) {
-        self.edit(self.target(), cx, |lighting| lighting.run = run);
+    pub(crate) fn set_run(&mut self, run: RunAcross, cx: &mut Context<'_, Self>) {
+        let target = self.target();
+        self.send(&Command::SetRunAcross { target, run }, cx);
     }
 
     /// Applies `level` to the selected row.
-    pub(crate) fn set_brightness(&self, level: Brightness, cx: &mut Context<'_, Self>) {
-        self.edit(self.target(), cx, |lighting| lighting.brightness = level);
+    pub(crate) fn set_brightness(&mut self, brightness: Brightness, cx: &mut Context<'_, Self>) {
+        let target = self.target();
+        self.send(&Command::SetBrightness { target, brightness }, cx);
     }
 
     /// Applies the colour typed in the hex input, or marks the entry when it is not one.
@@ -236,7 +222,7 @@ impl Lights {
 
     /// Handles Shift with Left or Right on the slider: moves brightness by ten.
     pub(crate) fn on_brightness_key(
-        &self,
+        &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<'_, Self>,

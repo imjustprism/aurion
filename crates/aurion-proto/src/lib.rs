@@ -7,6 +7,10 @@
 
 use std::collections::HashSet;
 
+mod command;
+
+pub use command::{Command, CommandError, Target};
+
 use aurion_core::layout::{self, RoomSize};
 pub use aurion_core::{Brightness, DeviceId, FanCount, LedCount, Lighting, StripLength, Topology};
 use aurion_core::{CountError, ProductId, Rgb8, RoomPoint, VendorId};

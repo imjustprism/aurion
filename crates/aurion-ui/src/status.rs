@@ -1,5 +1,6 @@
-//! The status bar: the dock toggles and where the devices come from on the left; the frame
-//! rate while something moves, the LED total and the version on the right.
+//! The status bar: the dock toggles, where the devices come from and the last change the model
+//! refused on the left; the frame rate while something moves, the LED total and the version on
+//! the right.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -79,6 +80,12 @@ pub(crate) fn bar(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
                 .tooltip(Tip::new("Sample devices: nothing reaches your PC's lights yet").build())
                 .child(badge(Badge::Info, "Sample", Dot::Shown, cx)),
         )
+        .children(screen.refusal.map(|refusal| {
+            Face::Small
+                .apply(div(), cx)
+                .text_color(pal(cx).red)
+                .child(format!("Not changed: {refusal}."))
+        }))
         .child(div().flex_1())
         .children(fps)
         .child(data(leds))

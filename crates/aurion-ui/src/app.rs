@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use aurion_core::{Rgb8, RoomPoint};
-use aurion_proto::{Device, DeviceId, DeviceList, ProtoError, Status};
+use aurion_proto::{Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status};
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -249,6 +249,8 @@ pub(crate) struct Lights {
     pub(crate) apply_to: ApplyTo,
     /// The selects' states.
     pub(crate) selects: Selects,
+    /// The last command the model refused, shown in the status bar until one is taken.
+    pub(crate) refusal: Option<CommandError>,
     /// The device whose menu is open, and where.
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
     /// The sliders, hex input, window visibility and appearance subscriptions, held for the
@@ -393,6 +395,7 @@ impl Lights {
                 effect: SelectState::new(cx.focus_handle().tab_stop(true)),
             },
             menu: None,
+            refusal: None,
             _subscriptions: subscriptions,
         };
         screen.select(Row::All, window, cx);
@@ -592,6 +595,21 @@ impl Lights {
         }
     }
 
+    /// Applies `command` to the model, the one way any view changes it, and repaints.
+    ///
+    /// # Errors
+    ///
+    /// The model's [`CommandError`] when it refuses the command, which then changes nothing.
+    pub(crate) fn apply(
+        &self,
+        command: &Command,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), CommandError> {
+        let applied = self.model.update(cx, |list, _| list.apply(command));
+        cx.notify();
+        applied
+    }
+
     /// Opens the LED count form for device `id`, holding its current counts.
     pub(crate) fn open_setup(
         &mut self,
@@ -615,19 +633,20 @@ impl Lights {
             return;
         };
         let id = form.device();
-        let saved = self
-            .model
-            .update(cx, |list, _| list.set_strip_counts(id, &counts));
+        let saved = self.apply(&Command::SetStripCounts { device: id, counts }, cx);
         match saved {
             Ok(()) => {
                 self.setup = None;
                 self.sync_controls(window, cx);
             }
-            Err(ProtoError::UnknownDevice(_)) => self.setup = None,
+            Err(CommandError::UnknownDevice(_) | CommandError::NotDrivable(_)) => {
+                self.setup = None;
+            }
             Err(
-                ProtoError::TooManyLeds { .. }
-                | ProtoError::StripCountMismatch { .. }
-                | ProtoError::DuplicateDevice(_),
+                CommandError::TooManyLeds { .. }
+                | CommandError::StripCountMismatch { .. }
+                | CommandError::CountsNotSet(_)
+                | CommandError::Param(_),
             ) => {
                 if let Some(open) = self.setup.as_mut() {
                     open.refuse_all();
@@ -676,11 +695,11 @@ impl Lights {
             drag.from_place.x.saturating_add(units(moved.x)),
             drag.from_place.y.saturating_add(units(moved.y)),
         );
-        let placed = self.model.update(cx, |list, _| list.set_place(drag.id, at));
-        if placed.is_err() {
+        let device = drag.id;
+        if let Err(refusal) = self.apply(&Command::SetLayoutPosition { device, at }, cx) {
             self.drag = None;
+            self.refusal = Some(refusal);
         }
-        cx.notify();
     }
 
     /// Handles the app's shortcuts: Ctrl with 1 to 4 shows a navigation tab, and Ctrl+B

@@ -430,6 +430,17 @@ Switching effects keeps the values both effects take and starts the rest at the 
 defaults. Adding an effect is one `EffectKind` variant with its descriptors and one engine
 function; the dock and the pages need no change.
 
+### 6.2 Commands
+
+Every change a view makes to the device model is one `aurion_proto::Command` sent through
+`Lights::apply`, which runs `DeviceList::apply`: set the effect, a parameter, the brightness or
+what the effect runs across on one device or every ready device (`Target`), set a device's strip
+counts, move it in the layout, or give every ready device one device's lighting. A refused
+command changes nothing and names why (`CommandError`: unknown device, not drivable, counts not
+set, a value of the wrong type, a count out of range, the wrong number of counts); the Lighting
+dock's refusals show once in the status bar as one red line, until a command is taken. No view
+writes the model any other way. A service and an assistant will send the same commands.
+
 ---
 
 ## 7. Never do
