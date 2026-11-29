@@ -341,7 +341,14 @@ path, Show details and Reduce LED animation. Bodies:
   opens the effect's tab.
 - **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
   use it, one line on what it looks like, and Apply to all devices.
-- **Layout**: the dot-grid canvas with draggable device blocks and one line on what to do.
+- **Layout**: the layout space (560 x 400 units, one unit a pixel) on the dot-grid canvas, each
+  device drawn live at its place from `aurion_core::layout` (fans as columns, strips and single
+  lights as rows under them), with its name and, when it does not light, its status badge.
+  Dragging moves the device in whole units; the model keeps the whole box inside the space on
+  every move, and a device with no place (a new one, or every device when the list is replaced)
+  gets the first free one, 40 units clear of the others. The line under the canvas says what
+  to do and whether the current effect runs across the whole layout, so the lights show the
+  result while a device is dragged.
 - **Settings**: Appearance (theme select), General (reduce LED animation), About (facts).
 
 ### 5.4 Right dock
@@ -353,7 +360,8 @@ A segmented control (Lighting | Details) in the 30 px header.
   Colour when it takes one (a 128 px hue ring, nine swatches, the hex input, and under them the
   second colour's swatches with its label when it takes two), Options (one 26 px row per step
   or direction parameter: its label in a 64 px column, then a slider with its value or a
-  segmented control), Brightness (value and slider), and, while a device is selected, Apply to
+  segmented control; then Run across, Each device or Whole layout, for an effect where an LED's
+place changes its colour), Brightness (value and slider), and, while a device is selected, Apply to
   (a select: This device or All devices; choosing All devices gives every ready device this
   device's lighting and sends later changes to all). An effect that takes no colour shows no
   Colour section. At 1180 x 760 an effect with up to three options shows without scrolling;
@@ -411,6 +419,12 @@ effect (a comet's size is its Tail), and its default. The parameter decides the 
 | Colour 2 | a second row of presets under its label (To, Gap, Second) |
 | Speed, Size, Density | a slider of steps 1 to 10 with the step at the right |
 | Direction | a segmented control, Forward or Reverse |
+
+**Run across.** Each lighting runs along each device (each ring and strip from its own first
+LED) or across the whole layout: then an LED sits at its device's place plus its offset in the
+device's box, measured across the box around every ready device. Rainbow, Wave, Gradient,
+Comet, Chase and Aurora change with it; Solid, Breathing, Colour cycle and Twinkle do not, and
+show no control for it.
 
 Switching effects keeps the values both effects take and starts the rest at the new effect's
 defaults. Adding an effect is one `EffectKind` variant with its descriptors and one engine

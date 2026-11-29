@@ -7,6 +7,7 @@ use std::fmt;
 
 pub mod device;
 pub mod effect;
+pub mod layout;
 pub mod place;
 
 pub use device::{CountError, DeviceId, FanCount, FanIndex, Place, Ring, StripLength, Topology};

@@ -331,12 +331,8 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex_col()
         .gap(theme::SPACE_2)
         .children(list.devices().iter().map(|device| {
-            let at = screen
-                .positions
-                .get(&device.id())
-                .copied()
-                .unwrap_or_default();
-            let place = format!("{:.0}, {:.0}", f32::from(at.x), f32::from(at.y));
+            let at = device.place().unwrap_or_default();
+            let place = format!("{}, {}", at.x, at.y);
             let content = |level| {
                 row_content()
                     .child(row_icon(kind_icon(device.kind), level, cx))

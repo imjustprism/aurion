@@ -7,8 +7,9 @@
 
 use std::collections::HashSet;
 
+use aurion_core::layout::{self, RoomSize};
 pub use aurion_core::{Brightness, DeviceId, FanCount, LedCount, Lighting, StripLength, Topology};
-use aurion_core::{CountError, ProductId, Rgb8, VendorId};
+use aurion_core::{CountError, ProductId, Rgb8, RoomPoint, VendorId};
 
 /// One independently addressed part of a device, with the current colour of each LED.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,6 +135,9 @@ pub struct Device {
     zones: Vec<Zone>,
     /// Its bus identity, when it is a USB device the service has matched.
     pub hardware: Option<Hardware>,
+    /// Where its box's top-left corner sits in the layout space; `None` until it has a place,
+    /// and in a [`DeviceList`] always set and inside the space.
+    place: Option<RoomPoint>,
 }
 
 impl Device {
@@ -154,6 +158,7 @@ impl Device {
             control,
             zones: Vec::new(),
             hardware: None,
+            place: None,
         }
     }
 
@@ -169,6 +174,26 @@ impl Device {
     pub fn with_zone(mut self, zone: Zone) -> Self {
         self.zones.push(zone);
         self
+    }
+
+    /// Returns the device with its place in the layout set to `at`; a [`DeviceList`] keeps it
+    /// inside the space.
+    #[must_use]
+    pub const fn with_place(mut self, at: RoomPoint) -> Self {
+        self.place = Some(at);
+        self
+    }
+
+    /// Returns where the device's box sits in the layout space, once it has a place.
+    #[must_use]
+    pub const fn place(&self) -> Option<RoomPoint> {
+        self.place
+    }
+
+    /// Returns the box the device's zones take in the layout space.
+    #[must_use]
+    pub fn footprint(&self) -> RoomSize {
+        layout::footprint(self.zones.iter().map(Zone::topology))
     }
 
     /// Returns the device's id.
@@ -275,6 +300,9 @@ pub enum ProtoError {
     /// Two devices share one id.
     #[error("device id {0:?} appears more than once")]
     DuplicateDevice(DeviceId),
+    /// No device has this id.
+    #[error("no device has id {0:?}")]
+    UnknownDevice(DeviceId),
     /// A strip was given more LEDs than its header can drive.
     #[error("{count:?} LEDs is more than the header's {max:?}")]
     TooManyLeds {
@@ -305,13 +333,75 @@ impl DeviceList {
     ///
     /// # Errors
     ///
+    /// Every device ends up with a place inside the layout space: one given is kept inside it,
+    /// and one without a place gets the first free one.
+    ///
+    /// # Errors
+    ///
     /// [`ProtoError::DuplicateDevice`] when two devices share an id.
     pub fn new(devices: Vec<Device>) -> Result<Self, ProtoError> {
         let mut seen = HashSet::with_capacity(devices.len());
         if let Some(device) = devices.iter().find(|device| !seen.insert(device.id)) {
             return Err(ProtoError::DuplicateDevice(device.id));
         }
-        Ok(Self { devices })
+        let mut list = Self { devices };
+        list.place_all();
+        Ok(list)
+    }
+
+    /// Keeps every place inside the layout space, and gives each device without one the first
+    /// free place, in list order.
+    fn place_all(&mut self) {
+        let mut taken: Vec<(RoomPoint, RoomSize)> = self
+            .devices
+            .iter()
+            .filter_map(|device| {
+                let size = device.footprint();
+                device.place.map(|at| (layout::clamp(at, size), size))
+            })
+            .collect();
+        for device in &mut self.devices {
+            let size = device.footprint();
+            let at = device.place.map_or_else(
+                || {
+                    let free = layout::free_place(size, &taken);
+                    taken.push((free, size));
+                    free
+                },
+                |at| layout::clamp(at, size),
+            );
+            device.place = Some(at);
+        }
+    }
+
+    /// Moves device `id` to `at`, kept inside the layout space.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
+    pub fn set_place(&mut self, id: DeviceId, at: RoomPoint) -> Result<(), ProtoError> {
+        let device = self.get_mut(id).ok_or(ProtoError::UnknownDevice(id))?;
+        device.place = Some(layout::clamp(at, device.footprint()));
+        Ok(())
+    }
+
+    /// Sets the strip lengths of device `id` as [`Device::set_strip_counts`] does, then keeps
+    /// its grown or shrunk box inside the layout space.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::UnknownDevice`] when the list has no device `id`, and the errors of
+    /// [`Device::set_strip_counts`].
+    pub fn set_strip_counts(
+        &mut self,
+        id: DeviceId,
+        counts: &[LedCount],
+    ) -> Result<(), ProtoError> {
+        let device = self.get_mut(id).ok_or(ProtoError::UnknownDevice(id))?;
+        device.set_strip_counts(counts)?;
+        let size = device.footprint();
+        device.place = device.place.map(|at| layout::clamp(at, size));
+        Ok(())
     }
 
     /// Returns the devices in order.
@@ -521,5 +611,82 @@ mod tests {
             Some(5)
         );
         assert!(list.get(DeviceId::new(8)).is_none());
+    }
+
+    /// Returns a device with id `id` and one strip of 10 LEDs: a 160 by 14 box.
+    ///
+    /// # Panics
+    ///
+    /// Never: 10 LEDs fit a 1024 header.
+    fn strip_device(id: u32) -> Device {
+        device(id, 10)
+    }
+
+    /// Checks that a list places every device: four devices, given none, each get a place
+    /// inside the space clear of the others, top to bottom then the next column.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_fourth_device_gets_a_free_place() {
+        let list = DeviceList::new((1..=4).map(strip_device).collect()).unwrap();
+        let places: Vec<Option<RoomPoint>> = list.devices().iter().map(Device::place).collect();
+        assert_eq!(
+            places,
+            vec![
+                Some(RoomPoint::new(0, 0)),
+                Some(RoomPoint::new(0, 80)),
+                Some(RoomPoint::new(0, 160)),
+                Some(RoomPoint::new(0, 240)),
+            ]
+        );
+    }
+
+    /// Checks that a device arriving later gets a free place, not the corner another holds.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_late_device_lands_clear_of_the_others() {
+        let placed = strip_device(1).with_place(RoomPoint::new(0, 0));
+        let list = DeviceList::new(vec![placed, strip_device(2)]).unwrap();
+        assert_eq!(
+            list.get(DeviceId::new(2)).and_then(Device::place),
+            Some(RoomPoint::new(0, 80))
+        );
+    }
+
+    /// Checks that a move past the right and bottom edges stops with the box inside the space,
+    /// one past the top-left stops at the corner, and an unknown device is refused.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn places_stay_inside_the_space() {
+        let mut list = DeviceList::new(vec![strip_device(1)]).unwrap();
+        let id = DeviceId::new(1);
+        list.set_place(id, RoomPoint::new(5000, 5000)).unwrap();
+        assert_eq!(
+            list.get(id).and_then(Device::place),
+            Some(RoomPoint::new(400, 386))
+        );
+        list.set_place(id, RoomPoint::new(-7, -9)).unwrap();
+        assert_eq!(
+            list.get(id).and_then(Device::place),
+            Some(RoomPoint::new(0, 0))
+        );
+        let far = strip_device(2).with_place(RoomPoint::new(999, 999));
+        let kept = DeviceList::new(vec![far]).unwrap();
+        assert_eq!(
+            kept.get(DeviceId::new(2)).and_then(Device::place),
+            Some(RoomPoint::new(400, 386))
+        );
+        assert_eq!(
+            list.set_place(DeviceId::new(9), RoomPoint::new(1, 1)),
+            Err(ProtoError::UnknownDevice(DeviceId::new(9)))
+        );
     }
 }

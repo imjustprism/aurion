@@ -1,7 +1,7 @@
 //! The Lighting dock's state changes: what the selected row shows, and setting its effect,
 //! parameters and brightness on the selection or on every device.
 
-use aurion_core::{Density, EffectKind, ParamId, ParamValue, Rgb8, Size, Speed};
+use aurion_core::{Density, EffectKind, ParamId, ParamValue, Rgb8, RunAcross, Size, Speed};
 use aurion_proto::{Brightness, Lighting, Status};
 use gpui_kit::{Context, KeyDownEvent, Window};
 
@@ -92,6 +92,7 @@ impl Lights {
                     params: of(lighting).map(|lit| lit.params),
                     colour: of(lighting).map(|lit| lit.params.colour),
                     brightness: of(lighting).map(|lit| lit.brightness),
+                    run: of(lighting).map(|lit| lit.run),
                     mean: lighting.map(|lighting| lighting.brightness),
                 }
             }
@@ -208,6 +209,11 @@ impl Lights {
     /// Applies the fully saturated colour at `hue` turns around the wheel, red at 0.
     pub(crate) fn set_hue(&mut self, hue: f32, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.apply_colour(colour::from_hue(hue), window, cx);
+    }
+
+    /// Runs the selected row's effect along each device or across the whole layout.
+    pub(crate) fn set_run(&self, run: RunAcross, cx: &mut Context<'_, Self>) {
+        self.edit(self.target(), cx, |lighting| lighting.run = run);
     }
 
     /// Applies `level` to the selected row.

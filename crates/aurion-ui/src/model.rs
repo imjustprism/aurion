@@ -1,7 +1,7 @@
 //! What the table and inspector say about the devices: plain names, summary lines, the values
 //! the driven devices share, and which row the keyboard moves to. Pure functions of the model.
 
-use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8};
+use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross};
 use aurion_proto::{
     Brightness, Device, DeviceId, DeviceKind, DeviceList, Lighting, Status, Topology, Zone,
 };
@@ -59,6 +59,8 @@ pub(crate) struct Together {
     pub(crate) colour: Shared<Rgb8>,
     /// Their brightness.
     pub(crate) brightness: Shared<Brightness>,
+    /// What their effect runs along.
+    pub(crate) run: Shared<RunAcross>,
     /// Their average brightness, rounded down, where the slider sits when they differ.
     pub(crate) mean: Option<Brightness>,
 }
@@ -85,6 +87,7 @@ pub(crate) fn together(list: &DeviceList) -> Together {
         params: Shared::of(driven(list).map(|lighting| lighting.params)),
         colour: Shared::of(driven(list).map(|lighting| lighting.params.colour)),
         brightness: Shared::of(driven(list).map(|lighting| lighting.brightness)),
+        run: Shared::of(driven(list).map(|lighting| lighting.run)),
         mean,
     }
 }

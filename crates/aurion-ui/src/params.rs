@@ -4,7 +4,7 @@
 //! direction a segmented control. The main colour has the ring, in [`crate::right`].
 
 use aurion_core::{
-    Direction, EffectKind, EffectParams, ParamId, ParamRange, ParamSpec, ParamValue,
+    Direction, EffectKind, EffectParams, ParamId, ParamRange, ParamSpec, ParamValue, RunAcross,
     VariantArray as _,
 };
 use gpui_kit::{
@@ -18,6 +18,7 @@ use crate::kit::segmented::segmented;
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::lighting::LEVELS;
+use crate::model::Shared;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
@@ -131,14 +132,36 @@ fn direction(
     row(spec.label, control, cx)
 }
 
+/// Returns the segmented row that runs the effect along each device or across the whole
+/// layout, with `chosen` raised; nothing is raised while the devices differ.
+fn run_across(chosen: Shared<RunAcross>, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let options: Vec<(&'static str, Shared<RunAcross>)> = RunAcross::VARIANTS
+        .iter()
+        .map(|run| (run.name(), Shared::Same(*run)))
+        .collect();
+    let control = segmented(
+        "run-across",
+        &options,
+        chosen,
+        |this, run, _, cx| {
+            if let Shared::Same(run) = run {
+                this.set_run(run, cx);
+            }
+        },
+        (screen, cx),
+    );
+    row("Run across", control, cx)
+}
+
 /// Returns the option rows of `effect` with `params`: every step and direction parameter it
-/// declares, in its order; `None` when it declares none.
+/// declares, in its order, then what it runs across when where an LED sits changes it; `None`
+/// when it has none.
 pub(crate) fn options(
     (screen, effect, params): (&Lights, EffectKind, &EffectParams),
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Option<AnyElement> {
-    let rows: Vec<Div> = effect
+    let mut rows: Vec<Div> = effect
         .params()
         .iter()
         .filter_map(|spec| match (spec.id.range(), params.get(spec.id)) {
@@ -152,6 +175,9 @@ pub(crate) fn options(
             (ParamRange::Colour | ParamRange::Direction, _) => None,
         })
         .collect();
+    if effect.spatial() {
+        rows.push(run_across(screen.shown(cx).run, screen, cx));
+    }
     (!rows.is_empty()).then(|| {
         div()
             .flex()

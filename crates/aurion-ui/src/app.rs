@@ -3,13 +3,13 @@
 //! The window is a docked workspace: the titlebar, the left dock with the navigation tabs and
 //! the devices tree, the centre with its tabs, the right "Lighting" dock and the status bar.
 //! This view owns the in-memory model, the workspace's tabs and tree, the docks, the state of
-//! the lighting controls, the layout positions and the preview clock.
+//! the lighting controls, the layout drag and the preview clock.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use aurion_core::Rgb8;
-use aurion_proto::{DeviceId, DeviceList, ProtoError, Status};
+use aurion_core::{Rgb8, RoomPoint};
+use aurion_proto::{Device, DeviceId, DeviceList, ProtoError, Status};
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -25,6 +25,7 @@ use crate::kit::input::Entry;
 use crate::kit::select::SelectState;
 use crate::lighting::{LEVELS, level, percent};
 use crate::model::{self, Accent, Pick};
+use crate::pages::layout::units;
 use crate::palette::{self, Palette, Theme, pal};
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
@@ -168,8 +169,8 @@ pub(crate) struct Drag {
     id: DeviceId,
     /// Where the pointer was when the drag began, in window pixels.
     from_pointer: Point<Pixels>,
-    /// Where the device was when the drag began, in canvas pixels.
-    from_position: Point<Pixels>,
+    /// Where the device was when the drag began, in layout units.
+    from_place: RoomPoint,
 }
 
 /// The focus handles of the controls that take keys.
@@ -224,8 +225,6 @@ pub(crate) struct Lights {
     pub(crate) hex_entry: Entry,
     /// The LED count form, while it is shown.
     pub(crate) setup: Option<SetupForm>,
-    /// Where each device sits on the layout canvas, top-left corner in canvas pixels.
-    pub(crate) positions: std::collections::HashMap<DeviceId, Point<Pixels>>,
     /// The device being dragged on the layout canvas.
     drag: Option<Drag>,
     /// The device last dragged, drawn above the others.
@@ -269,30 +268,12 @@ pub(crate) fn devices(start: Start) -> Result<DeviceList, ProtoError> {
     }
 }
 
-/// Returns where each device of `list` starts on the layout canvas: stacked down the left.
-pub(crate) fn default_positions(
-    list: &DeviceList,
-) -> std::collections::HashMap<DeviceId, Point<Pixels>> {
-    list.devices()
-        .iter()
-        .zip(0_u16..)
-        .map(|(device, row)| {
-            let top =
-                crate::pages::layout::FIRST_TOP + crate::pages::layout::SPACING * f32::from(row);
-            (
-                device.id(),
-                Point::new(crate::pages::layout::FIRST_LEFT, top),
-            )
-        })
-        .collect()
-}
-
 /// Returns the devices of `list` that start expanded in the tree: those with several zones.
 fn expanded_at_start(list: &DeviceList) -> HashSet<DeviceId> {
     list.devices()
         .iter()
         .filter(|device| device.zones().len() > 1)
-        .map(aurion_proto::Device::id)
+        .map(Device::id)
         .collect()
 }
 
@@ -377,7 +358,6 @@ impl Lights {
             width: px(width),
         };
         let mut screen = Self {
-            positions: default_positions(&list),
             expanded: expanded_at_start(&list),
             model: cx.new(|_| list),
             nav: Nav::Devices,
@@ -473,7 +453,6 @@ impl Lights {
         let Ok(list) = sample::devices() else {
             return;
         };
-        self.positions = default_positions(&list);
         self.expanded = expanded_at_start(&list);
         self.model.update(cx, |model, _| *model = list);
         self.select(Row::All, window, cx);
@@ -540,7 +519,7 @@ impl Lights {
                 .read(cx)
                 .get(id)
                 .filter(|device| device.status() == Status::NeedsSetup)
-                .map(aurion_proto::Device::id),
+                .map(Device::id),
         };
         self.setup = pending.map(|id| SetupForm::new(self, id, window, cx));
         self.sync_controls(window, cx);
@@ -636,21 +615,24 @@ impl Lights {
             return;
         };
         let id = form.device();
-        let saved = self.model.update(cx, |list, _| {
-            list.get_mut(id)
-                .map(|device| device.set_strip_counts(&counts))
-        });
+        let saved = self
+            .model
+            .update(cx, |list, _| list.set_strip_counts(id, &counts));
         match saved {
-            Some(Ok(())) => {
+            Ok(()) => {
                 self.setup = None;
                 self.sync_controls(window, cx);
             }
-            Some(Err(_)) => {
+            Err(ProtoError::UnknownDevice(_)) => self.setup = None,
+            Err(
+                ProtoError::TooManyLeds { .. }
+                | ProtoError::StripCountMismatch { .. }
+                | ProtoError::DuplicateDevice(_),
+            ) => {
                 if let Some(open) = self.setup.as_mut() {
                     open.refuse_all();
                 }
             }
-            None => self.setup = None,
         }
         cx.notify();
     }
@@ -671,29 +653,33 @@ impl Lights {
         pointer: Point<Pixels>,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(from_position) = self.positions.get(&id).copied() else {
+        let Some(from_place) = self.model.read(cx).get(id).and_then(Device::place) else {
             return;
         };
         self.top = Some(id);
         self.drag = Some(Drag {
             id,
             from_pointer: pointer,
-            from_position,
+            from_place,
         });
         cx.notify();
     }
 
-    /// Moves the dragged device with the pointer, now at `pointer`, keeping it on the canvas.
+    /// Moves the dragged device with the pointer, now at `pointer`; the model keeps it inside
+    /// the layout space.
     fn move_drag(&mut self, pointer: Point<Pixels>, cx: &mut Context<'_, Self>) {
         let Some(drag) = self.drag else {
             return;
         };
-        let moved = drag.from_position + (pointer - drag.from_pointer);
-        let kept = Point::new(
-            moved.x.max(Pixels::ZERO).round(),
-            moved.y.max(Pixels::ZERO).round(),
+        let moved = pointer - drag.from_pointer;
+        let at = RoomPoint::new(
+            drag.from_place.x.saturating_add(units(moved.x)),
+            drag.from_place.y.saturating_add(units(moved.y)),
         );
-        self.positions.insert(drag.id, kept);
+        let placed = self.model.update(cx, |list, _| list.set_place(drag.id, at));
+        if placed.is_err() {
+            self.drag = None;
+        }
         cx.notify();
     }
 
@@ -782,8 +768,9 @@ impl Lights {
         let at = now.saturating_duration_since(self.epoch);
         self.clock = at;
         self.model.update(cx, |list, _| {
+            let span = render::span(list);
             list.devices_mut()
-                .for_each(|device| render::render(device, render::millis(at)));
+                .for_each(|device| render::render(device, render::millis(at), span));
         });
         if !crate::workspace::moving(self.model.read(cx), self.tabs.active())
             || !window.is_visible()
@@ -854,25 +841,5 @@ impl Render for Lights {
             window.request_animation_frame();
         }
         root
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Checks that devices start stacked down the canvas, one spacing apart.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn devices_start_stacked() {
-        let list = sample::devices().unwrap();
-        let positions = default_positions(&list);
-        let first = positions[&DeviceId::new(1)];
-        let third = positions[&DeviceId::new(3)];
-        assert_eq!(first.x, third.x);
-        assert_eq!(third.y - first.y, crate::pages::layout::SPACING * 2.);
     }
 }
