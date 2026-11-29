@@ -12,6 +12,7 @@ publish = false
 aurion-core = { path = "crates/aurion-core" }
 aurion-hal = { path = "crates/aurion-hal" }
 aurion-drivers = { path = "crates/aurion-drivers" }
+aurion-proto = { path = "crates/aurion-proto" }
 thiserror = "2"
 windows = "0.62"
 

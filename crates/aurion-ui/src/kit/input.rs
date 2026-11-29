@@ -1,0 +1,184 @@
+//! The text input and the number input: a 26 px field fill inside a hairline that turns the
+//! strong border colour while focused and red when its entry was refused.
+
+use aurion_proto::LedCount;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::{
+    Context, Div, Entity, Focusable as _, InteractiveElement as _, KeyDownEvent,
+    ParentElement as _, Pixels, ScrollEvent, Stateful, Styled, TextAlign, Window, div, px,
+};
+
+use crate::app::Lights;
+use crate::palette::pal;
+use crate::theme::{self, Face};
+use crate::workspace::Direction;
+
+/// Whether an input's entry is one it can take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Entry {
+    /// The entry is acceptable, or not checked yet.
+    Fine,
+    /// The entry cannot be used; a line near the field says what to enter.
+    Refused,
+}
+
+/// Why a number input's text is not a number it takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NumberError {
+    /// Nothing was entered.
+    Empty,
+    /// The text is not a whole number written in digits.
+    NotANumber,
+    /// The number is past the most the field takes.
+    AboveMax {
+        /// The most it takes.
+        max: LedCount,
+    },
+}
+
+/// Returns the LED count `text` says, from 0 to `max`; spaces around it are allowed.
+///
+/// # Errors
+///
+/// Which of [`NumberError`] the text is.
+pub(crate) fn parse_count(text: &str, max: LedCount) -> Result<LedCount, NumberError> {
+    let digits = text.trim();
+    if digits.is_empty() {
+        return Err(NumberError::Empty);
+    }
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(NumberError::NotANumber);
+    }
+    match digits.parse::<u16>() {
+        Ok(count) if count <= max.0 => Ok(LedCount(count)),
+        Ok(_) | Err(_) => Err(NumberError::AboveMax { max }),
+    }
+}
+
+/// Returns the count one step `direction` from what `text` says, held from 0 to `max`; text
+/// that is not a count steps from 0.
+pub(crate) fn stepped(text: &str, direction: Direction, max: LedCount) -> LedCount {
+    let from = parse_count(text, max).map_or(0, |count| count.0);
+    LedCount(match direction {
+        Direction::Up => from.saturating_add(1).min(max.0),
+        Direction::Down => from.saturating_sub(1),
+    })
+}
+
+/// Returns the input over `state`, `width` wide, red-edged when `entry` was refused.
+pub(crate) fn text_input(
+    (state, entry): (&Entity<InputState>, Entry),
+    width: Pixels,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Stateful<Div> {
+    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    let input = Face::Data
+        .apply(Input::new(state), cx)
+        .appearance(true)
+        .bordered(false);
+    let input = <Input as Styled>::h_full(input)
+        .py(px(0.))
+        .px(theme::SPACE_8)
+        .bg(pal(cx).field)
+        .rounded(theme::RADIUS)
+        .text_color(pal(cx).text)
+        .text_align(TextAlign::Left);
+    div()
+        .id(("field", state.entity_id()))
+        .w(width)
+        .h(theme::FIELD)
+        .flex_shrink_0()
+        .rounded(theme::RADIUS)
+        .border(theme::HAIRLINE)
+        .bg(pal(cx).field)
+        .border_color(match (entry, focused) {
+            (Entry::Refused, _) => pal(cx).red,
+            (Entry::Fine, true) => pal(cx).border_strong,
+            (Entry::Fine, false) => pal(cx).border,
+        })
+        .child(input)
+}
+
+/// Returns a number input over `state`: a text input whose Up and Down keys and scroll wheel
+/// call `step` with the direction.
+pub(crate) fn number_input(
+    field: (&Entity<InputState>, Entry),
+    width: Pixels,
+    step: impl Fn(&mut Lights, Direction, &mut Window, &mut Context<'_, Lights>) + Copy + 'static,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Stateful<Div> {
+    text_input(field, width, window, cx)
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, win, cx| {
+            let direction = match event.keystroke.key.as_str() {
+                "up" => Direction::Up,
+                "down" => Direction::Down,
+                _ => return,
+            };
+            step(this, direction, win, cx);
+            cx.stop_propagation();
+        }))
+        .on_scroll(cx.listener(move |this, event: &ScrollEvent, win, cx| {
+            let rise = event.delta.pixel_delta(theme::ROW).y;
+            if rise != px(0.) {
+                let direction = if rise > px(0.) {
+                    Direction::Up
+                } else {
+                    Direction::Down
+                };
+                step(this, direction, win, cx);
+            }
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks that whole numbers from 0 to the maximum are taken, with spaces.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn counts_in_range_are_taken() {
+        let max = LedCount(1024);
+        assert_eq!(parse_count("0", max), Ok(LedCount(0)));
+        assert_eq!(parse_count(" 27 ", max), Ok(LedCount(27)));
+        assert_eq!(parse_count("1024", max), Ok(LedCount(1024)));
+    }
+
+    /// Checks that each kind of bad entry is refused with its reason.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn bad_counts_are_refused() {
+        let max = LedCount(1024);
+        let above = Err(NumberError::AboveMax { max });
+        assert_eq!(parse_count("1025", max), above);
+        assert_eq!(parse_count("70000", max), above);
+        assert_eq!(parse_count("-1", max), Err(NumberError::NotANumber));
+        assert_eq!(parse_count("+5", max), Err(NumberError::NotANumber));
+        assert_eq!(parse_count("2.5", max), Err(NumberError::NotANumber));
+        assert_eq!(parse_count("ten", max), Err(NumberError::NotANumber));
+        assert_eq!(parse_count("  ", max), Err(NumberError::Empty));
+    }
+
+    /// Checks that stepping moves by one and holds at both ends, and steps bad text from 0.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn steps_hold_in_range() {
+        let max = LedCount(60);
+        assert_eq!(stepped("27", Direction::Up, max), LedCount(28));
+        assert_eq!(stepped("27", Direction::Down, max), LedCount(26));
+        assert_eq!(stepped("60", Direction::Up, max), LedCount(60));
+        assert_eq!(stepped("0", Direction::Down, max), LedCount(0));
+        assert_eq!(stepped("ten", Direction::Up, max), LedCount(1));
+    }
+}

@@ -4,6 +4,9 @@
 
 [graph]
 all-features = true
+# Aurion ships for Windows and Linux on x64 (rules: portability); other targets'
+# dependencies (macOS, iOS, wasm) are not built and not checked.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [output]
 feature-depth = 1
@@ -27,6 +30,12 @@ allow = [
   "Unicode-3.0",
   "Zlib",
   "0BSD",
+  # notify (file watching in gpui-component) and tiny-keccak (build-time hashing under
+  # gpui's Linux backend): public-domain dedication, no conditions.
+  "CC0-1.0",
+  # option-ext, through rust-embed in gpui-kit's icon assets: file-level copyleft,
+  # used unmodified as a dependency, so it puts no condition on Aurion's own code.
+  "MPL-2.0",
 ]
 confidence-threshold = 0.8
 unused-allowed-license = "allow"

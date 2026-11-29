@@ -1,0 +1,288 @@
+//! Timed transitions of our own: the hover, focus and selection colour fade of icons, labels
+//! and rows, and the left dock's open and close.
+//!
+//! GPUI's `with_animation`, its springs and gpui-base's motion all stand still while the app's
+//! reduce-motion flag is set, and the app sets it so popovers and tooltips do not slide. These
+//! fades read the frame time the root view passes down instead, so they run regardless, and
+//! a fade that has ended asks for no more frames.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::time::Duration;
+
+use gpui_kit::base::animation::ease_out_cubic;
+use gpui_kit::{ElementId, Rgba};
+
+use crate::selection::Selection;
+
+/// How long a hover, focus or selection colour change takes.
+pub(crate) const COLOUR_FADE: Duration = Duration::from_millis(140);
+/// How long the left dock takes to open from its rail or close to it.
+pub(crate) const DOCK_FADE: Duration = Duration::from_millis(160);
+
+/// The end of the 0 to 1 range a fade heads for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum End {
+    /// 0: dim, or the dock's rail.
+    Low,
+    /// 1: bright, or the dock at its full width.
+    High,
+}
+
+impl End {
+    /// Returns the level of this end.
+    const fn level(self) -> f32 {
+        match self {
+            Self::Low => 0.,
+            Self::High => 1.,
+        }
+    }
+}
+
+impl From<Selection> for End {
+    fn from(chosen: Selection) -> Self {
+        match chosen {
+            Selection::Selected => Self::High,
+            Selection::Unselected => Self::Low,
+        }
+    }
+}
+
+/// One transition between the two ends, eased out, which can turn back part way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fade {
+    /// The end it heads for.
+    toward: End,
+    /// The level it started from.
+    from: f32,
+    /// When it started, as time since the preview clock's start; `None` once settled.
+    since: Option<Duration>,
+}
+
+impl Fade {
+    /// Returns a fade resting at `end`.
+    pub(crate) const fn settled(end: End) -> Self {
+        Self {
+            toward: end,
+            from: end.level(),
+            since: None,
+        }
+    }
+
+    /// Returns its level at `now` for a transition `length` long, from 0 to 1.
+    pub(crate) fn level(self, now: Duration, length: Duration) -> f32 {
+        let end = self.toward.level();
+        let Some(since) = self.since else {
+            return end;
+        };
+        let part = now.saturating_sub(since).as_secs_f32() / length.as_secs_f32().max(f32::EPSILON);
+        (end - self.from).mul_add(ease_out_cubic(part), self.from)
+    }
+
+    /// Returns whether it is still moving at `now`.
+    pub(crate) fn moving(self, now: Duration, length: Duration) -> bool {
+        self.since
+            .is_some_and(|since| now.saturating_sub(since) < length)
+    }
+
+    /// Turns it toward `end` at `now`, from wherever it is; nothing changes if it already
+    /// heads there.
+    pub(crate) fn turn(&mut self, end: End, now: Duration, length: Duration) {
+        if self.toward != end {
+            self.from = self.level(now, length);
+            self.toward = end;
+            self.since = Some(now);
+        }
+    }
+}
+
+/// The colour fades of the controls on screen, keyed by element id, with whether each is
+/// hovered.
+///
+/// Held behind a [`RefCell`] so the views, which borrow the root view shared, can
+/// turn them while they render; an entry is made once per control and never per frame.
+#[derive(Debug, Default)]
+pub(crate) struct Fades {
+    /// Each control's hover and fade.
+    each: RefCell<HashMap<ElementId, (End, Fade)>>,
+    /// Whether any fade still moved in the frame being rendered.
+    moving: Cell<bool>,
+}
+
+impl Fades {
+    /// Records whether the pointer is over the control `key`.
+    pub(crate) fn hover(&self, key: &ElementId, over: End) {
+        if let Ok(mut each) = self.each.try_borrow_mut()
+            && let Some((hover, _)) = each.get_mut(key)
+        {
+            *hover = over;
+        }
+    }
+
+    /// Returns how bright control `key` is at `now`, from 0 to 1: it heads for bright while
+    /// it is hovered or `chosen` is [`End::High`], and starts there unfaded.
+    pub(crate) fn level(&self, key: &ElementId, chosen: End, now: Duration) -> f32 {
+        let Ok(mut each) = self.each.try_borrow_mut() else {
+            return chosen.level();
+        };
+        let (hover, fade) = match each.get_mut(key) {
+            Some(entry) => entry,
+            None => each
+                .entry(key.clone())
+                .or_insert_with(|| (End::Low, Fade::settled(chosen))),
+        };
+        let want = match hover {
+            End::High => End::High,
+            End::Low => chosen,
+        };
+        fade.turn(want, now, COLOUR_FADE);
+        if fade.moving(now, COLOUR_FADE) {
+            self.moving.set(true);
+        }
+        fade.level(now, COLOUR_FADE)
+    }
+
+    /// Returns whether any fade moved since the last call, and starts the next frame's count.
+    pub(crate) fn take_moving(&self) -> bool {
+        self.moving.replace(false)
+    }
+}
+
+/// Returns a colour channel from sRGB to linear light.
+fn linear(channel: f32) -> f32 {
+    if channel <= 0.040_45 {
+        channel / 12.92
+    } else {
+        ((channel + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Returns a colour channel from linear light to sRGB.
+fn encoded(channel: f32) -> f32 {
+    if channel <= 0.003_130_8 {
+        channel * 12.92
+    } else {
+        1.055_f32.mul_add(channel.powf(1. / 2.4), -0.055)
+    }
+}
+
+/// Returns the colour `level` of the way from `low` to `high`, mixed in linear light so the
+/// middle neither darkens nor turns a hue.
+pub(crate) fn mix(low: Rgba, high: Rgba, level: f32) -> Rgba {
+    let level = level.clamp(0., 1.);
+    let channel = |from: f32, to: f32| {
+        let from = linear(from);
+        encoded((linear(to) - from).mul_add(level, from))
+    };
+    Rgba {
+        r: channel(low.r, high.r),
+        g: channel(low.g, high.g),
+        b: channel(low.b, high.b),
+        a: (high.a - low.a).mul_add(level, low.a),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns `ms` milliseconds.
+    const fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    /// Checks that a fade eases out, turns back from where it is, and then stops.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_fade_eases_and_turns_back() {
+        let mut fade = Fade::settled(End::Low);
+        assert_eq!(fade.level(ms(0), COLOUR_FADE), 0.);
+        assert!(!fade.moving(ms(0), COLOUR_FADE));
+        fade.turn(End::High, ms(1000), COLOUR_FADE);
+        assert!((fade.level(ms(1070), COLOUR_FADE) - 0.875).abs() < 1e-6);
+        fade.turn(End::Low, ms(1070), COLOUR_FADE);
+        assert!((fade.level(ms(1140), COLOUR_FADE) - 0.109_375).abs() < 1e-6);
+        assert!(fade.moving(ms(1209), COLOUR_FADE));
+        assert!(!fade.moving(ms(1210), COLOUR_FADE));
+        assert_eq!(fade.level(ms(1300), COLOUR_FADE), 0.);
+    }
+
+    /// Checks that turning toward the end a fade already heads for changes nothing.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn turning_the_same_way_keeps_the_start() {
+        let mut fade = Fade::settled(End::Low);
+        fade.turn(End::High, ms(0), DOCK_FADE);
+        fade.turn(End::High, ms(80), DOCK_FADE);
+        assert!((fade.level(ms(80), DOCK_FADE) - 0.875).abs() < 1e-6);
+    }
+
+    /// Checks that a control starts at its chosen end, heads for bright while hovered, and
+    /// counts as moving only while it fades.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn hover_brightens_a_control() {
+        let fades = Fades::default();
+        let key = ElementId::Name("row".into());
+        assert_eq!(fades.level(&key, End::High, ms(0)), 1.);
+        assert_eq!(fades.level(&key, End::Low, ms(0)), 1.);
+        assert!(fades.take_moving());
+        assert!((fades.level(&key, End::Low, ms(70)) - 0.125).abs() < 1e-6);
+        assert_eq!(fades.level(&key, End::Low, ms(200)), 0.);
+        assert!(fades.take_moving());
+        assert_eq!(fades.level(&key, End::Low, ms(300)), 0.);
+        assert!(!fades.take_moving());
+        fades.hover(&key, End::High);
+        assert_eq!(fades.level(&key, End::Low, ms(370)), 0.);
+        assert!((fades.level(&key, End::Low, ms(440)) - 0.875).abs() < 1e-6);
+    }
+
+    /// Checks that colours mix in linear light: black and white meet at sRGB 0.735, not 0.5.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn colours_mix_in_linear_light() {
+        let black = Rgba {
+            r: 0.,
+            g: 0.,
+            b: 0.,
+            a: 1.,
+        };
+        let white = Rgba {
+            r: 1.,
+            g: 1.,
+            b: 1.,
+            a: 1.,
+        };
+        let middle = mix(black, white, 0.5);
+        assert!((middle.r - 0.735_357).abs() < 1e-4);
+        assert!((middle.b - 0.735_357).abs() < 1e-4);
+        assert_eq!(mix(black, white, 0.).r, 0.);
+        assert!((mix(black, white, 1.).g - 1.).abs() < 1e-5);
+        let grey = Rgba {
+            r: 143. / 255.,
+            g: 143. / 255.,
+            b: 143. / 255.,
+            a: 1.,
+        };
+        let light = Rgba {
+            r: 237. / 255.,
+            g: 237. / 255.,
+            b: 237. / 255.,
+            a: 1.,
+        };
+        assert!((mix(grey, light, 0.875).g - 227.938 / 255.).abs() < 1e-4);
+        assert!((mix(Rgba { a: 0., ..white }, white, 0.25).a - 0.25).abs() < 1e-6);
+    }
+}

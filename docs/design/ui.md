@@ -1,0 +1,454 @@
+# Aurion UI: design direction and build spec
+
+Updated 2026-11-29 several times at the owner's request. In order: sidebar navigation in place of
+the table and inspector; an own palette ("Aurum"); a Zed-style docked workspace (left dock, centre
+tabs, right Lighting dock, status bar); no glow at all, flat LEDs and outline fans; themes as
+data, with a Vercel-like Dark default, a Light theme and user TOML themes; a left dock that folds
+to an icon rail, with timed hover fades of our own; no marker bars or nav fills, thinner and
+crisper icons; and a component kit with a denser layout. Sections 1 to 3 are kept as written and
+describe the first direction; sections 4 to 8 describe the build as it is now and govern.
+
+Status: direction chosen by the owner on 2026-11-29. This document replaces the first brief
+("Aurion Ink", violet-to-teal aurora, hero banner, card grid). Treat everything built from that
+brief as disposable. The reference the owner picked is the look of the opencode.ai console page:
+neutral near-black, hairline rules, a mono face doing the branding, square corners, flat dense
+rows, almost no colour. Aurion takes that language, not that page: no logo, wordmark, layout or
+copy of theirs is reused.
+
+How to read this: section 3 is the direction to keep in your head, sections 4 to 6 are the spec,
+section 7 is the list a reviewer checks the build against, section 8 is the order to build in.
+Where a GPUI or gpui-component capability was not verified, it says so, and section 9 collects
+those points.
+
+---
+
+## 1. Critique of the current build
+
+Reviewed: `target/ui-shots/devices.png`, `target/ui-shots/detail.png`, and
+`crates/aurion-ui/src/` (theme, titlebar, sidebar, banner, device_card, detail, controls,
+led_preview, app).
+
+First impression, two seconds: the eye lands on the "Your setup" banner and its violet button,
+not on the lights. The screen reads as a SaaS dashboard template that happens to contain LED
+drawings. Every pattern below is one a reader has seen on a hundred generated pages, which is
+why the whole reads as generated even though each piece is tidy.
+
+| # | Pattern in the build | Where | Why it reads as generated |
+|---|---|---|---|
+| 1 | Violet accent on blue-violet tinted black, plus a violet-to-teal gradient | `theme.rs` (`VIOLET`, `TEAL`, `aurora()`), logo square, nav indicator, banner wash | The single most recognised tell. The palette says nothing about lights or hardware; it is the default one. |
+| 2 | Hero banner: big "Your setup", a summary line, one primary button | `banner.rs::hero` | A landing-page pattern inside a tool. It spends 100 px of height on a sentence, and the same sentence is also in the titlebar chip and on the cards. |
+| 3 | Everything is a rounded card, in a grid | `device_card.rs`, the sidebar "Preview data" box, the zone box, the preview box in the panel | Uniform cards with picture, title, subtitle, pill, meta. The graphics card gets a 156 px stage to show one bar. Cards are nested in a rounded panel that is nested in the window: three radii (8, 12, 16) stacked. |
+| 4 | Status pills everywhere | card pill, panel pill, titlebar chip, sidebar dot | "Connected" in green is stated three times although it is the normal state. Tinted-fill pill with a coloured dot is the stock badge. Effect choices are also pills. |
+| 5 | Glow | `led_preview.rs` (`BoxShadow`, `GLOW_BLUR`), banner gradient wash | Blurred halos and a gradient wash are the "make it pop" defaults. They also smear the one thing the user came to judge: the LED colour. |
+| 6 | Sidebar with four destinations, three of them empty | `sidebar.rs`, `app.rs` | Effects, Layout and Settings show promise copy ("Your effect library will live here: build, layer and save lighting…"). Navigation to nothing is fake breadth. The active row has a gradient bar on its left edge, itself a named tell, and each row has a generic icon (a CPU for "Devices"). |
+| 7 | Floating rounded content panel inset in the window | `app.rs` shell | The "app inside a rounded sheet" shell. It costs margin on every side and adds a fourth nesting level. |
+| 8 | Invented data and dead controls | `sample.rs`, `detail.rs`, `devices.rs` | The motherboard draws 72 orange LEDs from an assumed 24 per header. The graphics card accepts changes that "only show in the preview". "Set up" is a button whose tooltip says "Available soon". Each change raises a toast, "Colour applied to the preview". This breaks the repository's own rule: never claim more than the hardware shows. |
+| 9 | One voice of type | all screens | Segoe UI at 12 to 15 px, regular or semibold, everywhere; the only large type is the banner. Size, weight and spacing step evenly, so nothing leads. |
+| 10 | Low density | Devices screen | A 1180 x 760 window shows three devices and about a dozen facts. A tool for a rig should show the whole rig at once with room to spare. |
+| 11 | Filler copy | banner, pills, placeholders | "Your setup", "Review setup", "Driver coming", "…will live here". Words that fill a slot instead of saying a fact. |
+
+What works and is kept:
+
+- Plain device names with the model as a second line ("Lian Li fan hub", "UNI HUB SL-Infinity").
+- The preview follows the real topology: two rings per fan, a row per strip, one bar for a
+  single-colour device.
+- The needs-setup sentence explains what to do in the user's terms.
+- Every colour and size is a named token in one file; accessibility labels, focus handles and
+  keyboard activation are already wired. The rebuild keeps that discipline and swaps the values.
+
+Accessibility of the current build: text contrast was handled (muted text was lifted to 4.5:1).
+The misses are structural: status is carried by colour plus a word in a pill (fine) but the
+selected card differs from an unselected one mainly by a violet border, and the violet focus
+ring is the same colour as selection, so keyboard focus and selection cannot be told apart.
+
+---
+
+## 2. Research findings
+
+Method and limits. I searched for what designers identify as generated-looking UI and read the
+pages marked "read" below; items marked "search summary" were seen only as search-result
+summaries. I measured the owner's reference screenshot directly (pixel samples). For the
+hardware-control apps I found little first-hand design writing; what I could source is cited,
+and the paragraph headed "from general knowledge" is not verified this session.
+
+### 2.1 What reads as generated, and the stated fix
+
+- Kosta Canatselis, "Spot the slop: a UI designer's guide to fixing AI defaults" (read):
+  typography with no opinion (Inter plus system fallback); the decorative purple-to-blue
+  gradient; headlines that could describe any product; uniform padding, radius and card height;
+  only the happy path designed; motion that is absent or identical everywhere; everything
+  visible at once; the coloured line on a panel's left edge. Fixes: one face with personality
+  and one for body; colour used by function; break uniformity so the primary thing is larger or
+  heavier; design the empty, loading and error states.
+  https://world.hey.com/kostac/spot-the-slop-a-ui-designer-s-guide-to-fixing-ai-defaults-4c448c9c
+- Anthropic, "Prompting for frontend aesthetics" cookbook (read): names Inter, Roboto, Arial,
+  Open Sans, Lato, system fonts and Space Grotesk as converged-on defaults; purple gradients;
+  "timid, evenly distributed palettes"; predictable layouts; scattered micro-interactions.
+  Recommends one distinctive font used decisively, a cohesive theme with a dominant colour and
+  sharp accents, and layouts designed for the specific context.
+  https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics
+- Why purple (search summary): Tailwind's indigo defaults and years of gradient-on-dark shots
+  became the statistical middle that models reproduce.
+  https://dev.to/alanwest/why-every-ai-built-website-looks-the-same-blame-tailwinds-indigo-500-3h2p
+- Ban lists that agree on cards-by-default, pill badges, nested cards and three-card grids
+  (search summary): https://github.com/Laith0003/ux-skill/wiki/Anti-AI-slop-ban-list
+
+A caution that follows from the same sources: a neutral-black page with a white button and
+uppercase mono labels is also a recognisable style. It stops being a costume only if the
+structure is the product's own. So Aurion takes the reference's surface language and applies it
+to a layout no landing page has: a table of physical lights with the LEDs drawn in the rows.
+Uppercase mono is used where it labels a column, a section or a control, and never as an
+"eyebrow" line above a heading.
+
+### 2.2 What makes regarded tools feel designed
+
+- Linear, "How we redesigned the Linear UI" (read): the stated goals were to reduce visual
+  noise and "increase the hierarchy and density of navigation elements"; they limited blue in
+  the chrome for "a more neutral and timeless appearance", built themes from three variables
+  (base, accent, contrast), cut icons where they had multiplied, and aligned labels, icons and
+  buttons across the sidebar. Lesson for Aurion: neutral chrome, few icons, alignment and
+  density over decoration. https://linear.app/now/how-we-redesigned-the-linear-ui
+- Wooting, "Wootility v5: what you told us" (read): 6,378 responses, 4.5 of 5 overall; visual
+  design, ease of use and stability scored highest; feature explanation and discoverability
+  scored lowest, and Wooting's response is in-context guidance. Lesson: a hardware tool can be
+  dark and spare and still be liked, but it must say what a control does where the control is.
+  https://wooting.io/post/wootility-v5-what-you-told-us
+- SignalRGB, "Navigating SignalRGB" (read): the sidebar holds Discover, Shop, Library,
+  Lighting, Devices, Cooling, Macros, Monitoring and Settings, with a persistent effect player.
+  Lighting, devices and layout are three separate places. Lesson: the competitor is broad and
+  store-shaped; Aurion's advantage is one screen where you see every light and change it.
+  https://docs.signalrgb.com/quick-start/understanding-the-dashboard/
+- SignalRGB layouts (search summary of its docs): a layout is a canvas where each device is a
+  labelled box, new devices start stacked in the centre, and the documented workflow is to hide
+  everything and unhide devices one at a time. A user on the ROG forum asks for the Layouts
+  page to be "more easily managed". Lesson: a spatial canvas is the right tool for arranging
+  and a poor one for everyday control, so it is its own mode, not the home screen.
+  https://docs.signalrgb.com/guides/device-configuration/about-layouts/
+  https://rog-forum.asus.com/t5/downloads-for-software/software-signalrgb/td-p/921452
+- OpenRGB (search summary): described by users as lean and functional with a harder setup;
+  its interface is a stock widget toolkit. Lesson: plain is acceptable to this audience; the
+  gap to fill is clarity during setup, not polish for its own sake.
+  https://alternativeto.net/software/openrgb/about/
+- Zed (source read in the cargo registry, plus a secondhand note): GPUI's Windows default UI
+  font is Segoe UI (`gpui-pre-windows/src/direct_write.rs`); Zed itself ships IBM Plex Sans and
+  Lilex so that metrics are the same on every platform. Lesson: bundling the fonts is the
+  normal way to get a stable look in GPUI, and IBM Plex is proven in this renderer.
+  https://github.com/penso/arbor/pull/36
+
+From general knowledge, not verified this session: Ableton Live and Bitwig keep a flat,
+borderline-severe device panel where every pixel is a control or a reading; the Stream Deck
+app's main object is a picture of the hardware's key grid that you manipulate directly; Things
+and Raycast earn their feel from spacing discipline and a keyboard path, not ornament. The
+common thread with the sourced items: a clear primary object that mirrors the real thing,
+density, restraint, and one justified idea of identity. Logitech G HUB, NZXT CAM, Elgato Wave
+Link, Philips Hue and Nanoleaf were not studied; no claim is made about them.
+
+### 2.3 The reference, measured
+
+Pixel samples from the owner's screenshot (lossy WebP, so values are within a step or two):
+
+| Element in the reference | Sampled |
+|---|---|
+| Page background | `#0C0C0C` |
+| Outlined button fill | `#111111` |
+| Horizontal and vertical rules | `#1F1F1F` to `#242424` |
+| Table header fill | `#242424` |
+| Table outer border, small icon tiles | `#333333` to `#3B3B3B` |
+| Heading and solid button | `#FFFFFF` |
+| Table cell text | `#F7F7F7` |
+| Body text | about `#AFAFAF` |
+| Uppercase label, column header | about `#8A8A8A` to `#959595` |
+| Amber tag: text on fill | about `#988B6B` on `#25231D` |
+| Toggle, on | about `#4A649C`, white thumb |
+
+A second batch of twelve screenshots of the same site (pricing, limits table, teams, the nested
+console view, sign-in) added these:
+
+| Element in the reference | Sampled | Taken into Aurion as |
+|---|---|---|
+| Segmented-control tray | `#161616` | `TRAY` |
+| Selected segment, active nav item | `#1F1F1F` fill, text goes near-white; no accent colour | `SELECTED` |
+| Table header band | `#181818`, corners about 3 px, no rule under it | `BAND` |
+| Search field | `#242424` fill, no border, small icon, sans placeholder | `FIELD` |
+| Inline value chip ("$1,000") | `#2F2F2F` fill, 3 px corners | `CHIP` |
+| Plain panel / highlighted panel | `#131313` / `#1F1F1F`, no visible border | not used: Aurion has no panels-as-boxes |
+| Thin data bars, 4 px, on a `#1A1A1A` track | steel `#7497B9`, sand `#BFAE88` | the bar shape and track; see 4.1 for colour |
+| Other data hues (gauge chart) | lavender `#857CA6`, teal `#7EA6AF`, sage `#8AAE95`, clay `#BA937C` | reserved data palette |
+| Status chips | green text on `#163F26`; sand text on `#4A4124`; "Pending" as amber text alone | tags, for abnormal states only |
+| Sign-in page ground | `#080808` | not used; one ground, `#0C0C0C` |
+
+What the batch confirms: hairlines run the full width and height of the page as a visible grid;
+the active navigation item is a lighter fill, not a colour; every accent is desaturated and
+appears only inside data; buttons are white-solid or hairline-outlined with uppercase mono
+labels; lists are flat rows with right-aligned numbers. Three things in it are deliberately not
+taken. The pricing and provider **cards**: Aurion's rows carry the same content flat. The green
+**"Connected" chip**: in Aurion a working device is unmarked (principle 4), because on a rig
+where nearly everything is connected the chip would repeat on every row. The **bottom fade** on
+clipped lists and the **dotted texture**: the list scrolls instead, and the texture would cost
+a quad per dot on every repaint while an effect animates, so the Lights screen has none.
+
+Its typeface is reported by third-party write-ups to be Berkeley Mono, a paid font (not
+confirmed from the site's own CSS). Aurion uses an open-licence family instead; see 4.2.
+
+---
+
+## 3. Direction
+
+**In one paragraph.** Aurion is a lighting console, drawn like a technical sheet: a neutral
+near-black window divided by one-pixel rules into a table of your lights on the left and the
+controls for the selected light on the right. There are no cards, no gradients, no glow, no
+shadows and no brand colour; corners are square or two pixels. A mono face (IBM Plex Mono)
+carries the name, the labels and every number; a plain sans (IBM Plex Sans) carries names and
+sentences. The only strong colour on screen is the LEDs themselves, drawn as small flat squares
+in the layout the hardware really has, and an unlit or unknown LED is drawn as exactly that.
+Status is silent when things work and one small tag when they do not.
+
+**Principles.**
+
+1. **Colour is data.** Chrome is grey. A hue on screen is either an LED's colour or one of three
+   rare signals (amber: needs you; red: failed; blue: a switch is on, or keyboard focus).
+   Anything else coloured is a bug.
+2. **Draw the hardware, and only what is known.** Fans are two rings, strips are rows, a
+   single-colour card is one bar, in the device's real order and count. A count Aurion does not
+   know is shown as unknown, never guessed. A device Aurion cannot drive shows no controls.
+3. **Rules, not boxes.** Structure comes from alignment and hairlines between regions and rows.
+   Nothing floats, nothing nests, nothing has a shadow. If two things need separating, a
+   one-pixel line or 16 px of space does it.
+4. **Silence is the normal state.** A working device has no badge, no green, no toast. The
+   lights changing is the feedback. Words appear when the user must act or something broke, and
+   then they say what happened and what to do.
+5. **One screen for the job.** Seeing every light and changing it happens on one screen with one
+   mechanism: select a row, use the panel. A destination exists in the navigation only when it
+   works.
+
+---
+
+## 4. Tokens
+
+Every size, radius and space is a named constant in `crates/aurion-ui/src/theme.rs`; every
+colour is a field of the active `Palette` in `crates/aurion-ui/src/palette.rs`. A view file holds
+no hex value. Contrast ratios are WCAG 2.1 relative-luminance ratios, computed by a test.
+
+### 4.1 Colour: themes as data
+
+A theme is a `Palette`: a base (dark or light), a stage frame (edge to edge or inset) and twenty
+colours by role. The active palette is app state; every view reads it through `pal(cx)` and
+nothing else.
+
+| Role | Dark (default) | Light |
+| --- | --- | --- |
+| centre, stage | `#000000`, `#000000` | `#FFFFFF`, `#0A0A0A` |
+| panel, field | `#0A0A0A`, `#0A0A0A` | `#FAFAFA`, `#FFFFFF` |
+| elevated, selected | `#111111`, `#1A1A1A` | `#F2F2F2`, `#EBEBEB` |
+| border, border strong | `#1F1F1F`, `#2E2E2E` | `#EAEAEA`, `#D4D4D4` |
+| control | `#6B6B6B` | `#8F8F8F` |
+| text, text 2, text 3, off | `#EDEDED`, `#A1A1A1`, `#8F8F8F`, `#525252` | `#171717`, `#4D4D4D`, `#6B6B6B`, `#A8A8A8` |
+| ok, warn, red | `#3DD68C`, `#F5A623`, `#FF6166` | `#1F8A4C`, `#A35200`, `#CB2A2F` |
+| primary on primary | `#EDEDED` on `#0A0A0A` | `#171717` on `#FFFFFF` |
+
+- **The stage is dark in every theme.** In Light it sits inset by 12 px with a 1 px strong
+  border and radius 8. The stage's own colours (`LED_OFF #1A1A1A`, `STAGE_LINE #3A3A3A`) and the
+  Windows close-button red (`#C42B1C`) are constants, not theme fields.
+- **The accent is the selected lights' colour**, darkened toward black (Light) or lightened
+  toward white (Dark) in 32 steps until it reaches 3:1 on the centre fill (`palette::readable`).
+  Several colours give the text colour; no lit colour gives the palette's accent.
+- **Choosing a theme.** Settings > Appearance > Theme is a select: System, then Dark, Light, then
+  user themes. System follows the Windows setting live. The choice applies at once and is held
+  in memory until the service stores settings.
+- **User themes.** `.toml` files in a `themes` folder next to the executable, read at start:
+  `name`, `base` (`dark` or `light`) and any palette field as `"#RRGGBB"`; unset fields come from
+  the base. At most 32 files, 16 KiB each; a refused file is skipped and reported once on stderr
+  with its cause (too large, not UTF-8, not TOML, unknown field, bad colour, duplicate name).
+  `crates/aurion-ui/themes/slate.toml` is the example.
+- **Contrast.** A test iterates the built-in themes: every text role at least 4.5:1 and the
+  control colour and accent at least 3:1 on the centre, panel and field fills.
+
+### 4.2 Type
+
+IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhere.
+
+| Face | Family, weight, size/line | Colour | Use |
+| --- | --- | --- | --- |
+| Title | Sans 600, 15/20 | text | a stage message's heading |
+| Strong | Sans 500, 13/18 | text | the name in the titlebar |
+| Ui | Sans 400, 13/18 | text | rows, tabs, settings |
+| Label | Sans 500, 12.5/16 | text | button labels, sentence case |
+| Small | Sans 400, 12/16 | text 2 | breadcrumb, details, lines under controls |
+| Heading | Sans 500, 11/14 | text 3 | section headers, sentence case |
+| Badge | Sans 500, 11/14 | per badge | badges |
+| Key | Mono 400, 11/14 | text 2 | key caps, count badges |
+| Data | Mono 400, 12/16 | text 2 | hex, positions, fps, version |
+
+### 4.3 Size, space, shape, motion
+
+- **Heights.** Titlebar 32, tab bar and dock headers 30, toolbar 28, status bar 24; rows (list,
+  tree, menu, option) 26; key-value rows and section headers 24; compact buttons and icon
+  buttons 24; form buttons 28; inputs, select triggers and segmented controls 26; badges and key
+  caps 18.
+- **Icons.** Lucide, every one served with a 1.5 stroke: 18 px in the left navigation, 16 px in
+  rows, tabs, toolbars and the titlebar, 14 px in the status bar and inside buttons and selects.
+  Sizes are even so icons centre on whole pixels.
+- **Space.** 2, 4, 6, 8, 12, 24. At least 6 px between two controls; 12 px section padding and
+  gutters; 8 px dock insets.
+- **Radii.** 6 for buttons, icon buttons, inputs, selects, rows and tooltips; 4 for badges, key
+  caps, swatches and segments; 8 for menus, popovers and stage blocks.
+- **Lines.** Every border, divider and focus outline is 1 px. Focus is shown only for keyboard
+  focus, as a 1 px strong-border outline.
+- **Motion.** Two timed transitions of our own (`fade.rs`): the hover, focus and selection colour
+  fade, 140 ms ease-out (cubic) in linear light, and the left dock's open and close, 160 ms
+  ease-out. Each asks for frames only while it moves. Component motion (popover and tooltip
+  slides) is off app-wide.
+
+---
+
+## 5. Screens
+
+### 5.1 Window
+
+A 32 px titlebar (the mark in the accent, "Aurion", the window buttons), then three columns: the
+left dock, the centre, the right "Lighting" dock; a 24 px status bar under them. Docks resize by
+dragging their inner edge (left 200 to 420, right 260 to 460).
+
+### 5.2 Left dock
+
+- **Open (248 px).** A fold button, then Devices, Effects and Layout, a divider, the shown list,
+  and Settings pinned at the bottom. The Devices list is the tree: `Devices` header, All lights,
+  each device (chevron, type icon, name, its effect as a badge when ready, its live colour as a
+  dot) and, when open, its zones (name, header label, LED count badge, `—` while unset).
+- **Closed (48 px rail).** The same icons in the same places, 32 x 32 hit areas, names in
+  tooltips with their shortcuts; under the divider one button per device with its live colour
+  as a dot at the corner.
+- **Toggling.** The fold button, the status-bar toggle and Ctrl+B; the width fades over 160 ms
+  and the labels fade with it. Dragging the edge stays instant.
+- **States.** Icons and labels are dim by default (text 3, text 2) and fade to the text colour
+  while hovered, focused or selected; nothing else changes on navigation rows. A selected tree
+  row also keeps a faint elevated fill.
+- **Device menu.** Right-click a device row: Open, Set LED counts (devices with strips), Copy USB
+  id (devices with one).
+
+### 5.3 Centre
+
+Tabs with back and forward. The active tab is the centre fill and bright text; the others are on
+the panel fill and dim; tabs shrink to 96 px when the bar is full. The breadcrumb row holds the
+path, Show details and Reduce LED animation. Bodies:
+
+- **Stage** (All lights or one device): the selected lights drawn flat. A device Aurion cannot
+  draw is a dashed placeholder with its name and the badge saying why. A device that needs LED
+  counts shows the count form (one number input per header, with its printed label as a count
+  badge; Up, Down and the wheel step within the header's range).
+- **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
+  use it, one line on what it looks like, and Apply to all devices.
+- **Layout**: the dot-grid canvas with draggable device blocks and one line on what to do.
+- **Settings**: Appearance (theme select), General (reduce LED animation), About (facts).
+
+### 5.4 Right dock
+
+A segmented control (Lighting | Details) in the 30 px header.
+
+- **Lighting**: Effect (one row per effect with its static strip), Colour (the hue ring, nine
+  swatches, the hex input; dimmed with one line when the effect makes its own colours),
+  Brightness (value and slider), and, while a device is selected, Apply to (a select: This
+  device or All devices; choosing All devices gives every ready device this device's lighting
+  and sends later changes to all). At 1180 x 760 the whole dock shows without scrolling.
+- **Not ready**: the status badge and one line saying what to do.
+- **Details**: key-value rows, and Set LED counts for a ready device with strips.
+
+### 5.5 Keyboard
+
+Ctrl+1 to Ctrl+4 go to Devices, Effects, Layout, Settings; Ctrl+B folds the left dock. In the
+tree, Up and Down move the selection, Right and Left open and close a device. A select opens with
+Enter, Space, Up or Down; Up and Down move, Enter or Space choose, Escape and Tab close, and a
+letter jumps to the next option starting with it (letters typed within a second build one
+search). The swatches take the arrows; the slider takes the arrows and Home and End.
+
+---
+
+## 6. Components
+
+Every control comes from the kit, `crates/aurion-ui/src/kit/`, one module per component, styled
+only from the palette and the constants in 4.3. The review page shows every component in its
+states: run with `--kit`.
+
+| Component | Module | Sizes and look | Used in |
+| --- | --- | --- | --- |
+| Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost, danger ghost; optional 14 px leading icon; radius 6; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
+| Icon button | `icon_button` | 24 x 24, radius 6, ghost, icon 16 (14 in the status bar); cannot be built without its `Tip` | back, forward, Show details, Reduce LED animation, dock toggles |
+| Badge | `badge` | 18 tall, radius 4, 6 px sides, optional 6 px dot; neutral, warn, danger, info, count (mono); `for_status` maps a device status to one | effect name on a device row, LED counts, header labels, Needs setup and Not supported yet on the stage and in the Lighting dock, Sample in the status bar, uses of an effect |
+| Select | `select` | 26 trigger with value and chevron; a flat popover (radius 8, 1 px border, panel fill) of 26 px rows with a check on the chosen one; keyboard and type-ahead | theme, Apply to, the kit page's effect choice |
+| Menu | `menu` | the select's popover at the pointer, rows with a 14 px leading icon | device row context menu |
+| Tooltip | `tooltip` | panel fill, 1 px border, radius 6, Small face, optional key cap | every icon-only control, swatches, header labels, effect rows |
+| Key cap | `kbd` | 18 tall, Key face, 1 px strong border, radius 4 | tooltips of the navigation and the dock toggles |
+| Segmented control | `segmented` | 26 tall, field tray, chosen segment elevated, radius 4 segments | Lighting / Details |
+| Text and number input | `input` | 26 tall, field fill, 1 px border, strong border while focused, red when refused; the number input steps on Up, Down and the wheel; `parse_count` and `stepped` hold the typed range | hex colour, LED counts |
+| Switch | `switch` | 28 x 16, the accent when on | Reduce LED animation |
+| Slider | `slider` | 4 px track in the accent, 12 px thumb, 14 px while dragged | Brightness |
+| Swatch, colour dot | `swatch` | 16 px swatch, radius 4, text-colour ring with a 1 px gap when chosen; round dots 6 or 10 | presets; live colours in the tree and on the rail |
+| Section header, section, key-value row, divider | `section` | header 24 tall, Heading face, optional right action; section padding 12 by 10; key-value rows 24; 1 px border-colour divider | the Lighting dock, Details, Settings |
+| List and tree row, menu row | `row` | 26 tall, radius 6, icon 16, name, trailing slot; indent 16 with a guide | tree, effects, layout and settings lists, Lighting effect rows, menus |
+| Popover | `popover` | radius 8, 1 px border, panel fill, no shadow, no motion | select and menu |
+| Empty state | `empty` | one line and one quiet button, left-aligned | no devices, unsupported devices, a device that is not ready |
+| State colours | `ink` | `lit` reports hover to a fade and returns its level; `icon_ink` and `label_ink` mix dim to bright | every row, navigation item, icon button, tab and segment |
+
+---
+
+## 7. Never do
+
+A reviewer rejects the build if any of these appear.
+
+1. Any gradient on chrome, any shadow, glow, blur or translucent overlay.
+2. A colour, size, radius or space that is not in section 4; a hex value in a view file.
+3. A control drawn by hand where the kit has one.
+4. A coloured bar beside a row or navigation item; a fill on a navigation row.
+5. A focus ring on a mouse click; a focus ring other than the 1 px strong border.
+6. More than one badge on a row; a badge or message saying a device works.
+7. A navigation entry or control that does nothing.
+8. Helper text that repeats a label, or a sentence where a badge or a word does.
+9. LEDs that are not real: a guessed count, a placeholder colour, a preview for a device Aurion
+   cannot drive.
+10. A timed transition that keeps asking for frames after it ends, or decorative motion.
+11. Uppercase labels, emoji, exclamation marks, filler such as "Welcome".
+
+---
+
+## 8. Review shots
+
+`target/ui-shots/`, 1180 x 760, Dark unless named: `ws-all.png`, `ws-hub-solid.png`,
+`ws-hub-rainbow.png`, `ws-setup.png`, `ws-effects.png`, `ws-layout.png`, `ws-settings.png`,
+`ws-select.png` (theme select open), `ws-menu.png` (device menu open),
+`ws-sidebar-expanded.png`, `ws-sidebar-collapsed.png`, `ws-sidebar-hover-mid.png` (a hover
+fade mid-way), `ws-kit.png`; `ws-settings-light.png`, `ws-hub-solid-light.png`;
+`ws-hub-solid-slate.png`, `ws-sidebar-collapsed-slate.png`; and `icons-zoom.png` (icons at 400%,
+before and after the 1.5 stroke).
+
+---
+
+## 9. Not verified
+
+- **The reference's exact values and font.** Colours were sampled from a lossy screenshot; the
+  typeface (Berkeley Mono) is from third-party write-ups. Aurion's tokens are close, not copies.
+- **IBM Plex file names and weights.** The licence (OFL 1.1) was confirmed on the project page;
+  the exact static file names and that a Light weight of Plex Mono is in the release archive
+  are from memory. Confirm when downloading.
+- **gpui-component shapes.** Whether the slider thumb and the switch can be made rectangular
+  with radius 2 was not checked; the fallback is stated in section 6. The colour picker, select,
+  switch, slider, tooltip, tag, table and status-bar modules exist in 0.11.0 (seen in the
+  registry source); their styling hooks were not read.
+- **Later reference screenshots.** Values in the second table of 2.3 are from lossy WebP
+  samples: the most common pixel in a small region, possibly off by a step. The reference's
+  borderless input fill does not meet 3:1 as a boundary; the spec compensates with a required
+  value or placeholder and a hover outline.
+- **Letter-spacing.** Not found in `gpui-pre` 0.3.14's style code; the spec does not use it.
+- **Clickable items in the titlebar.** Tabs in the titlebar are assumed to receive clicks on
+  Windows, as Zed's titlebar buttons do; not tested in this build. If they do not, the tabs
+  move to the left end of a 28 px row under the titlebar with the same styling.
+- **Fan LED order and start angle.** Which physical LED is index 0 on each SL-Infinity ring is
+  not documented here; the drawing starts at 12 o'clock.
+- **Quad count cost.** One quad per LED (241 now) at 60 frames per second is assumed cheap in
+  GPUI; not measured. The repaint-only-while-moving rule bounds it either way.
+- **Hardware-control apps.** G HUB, NZXT CAM, Wave Link, Stream Deck, Hue and Nanoleaf were not
+  examined; Ableton, Bitwig, Things and Raycast are cited from general knowledge only.
+- **Hover fade at other scales.** The fade and icon crispness were checked at 100% scale only;
+  150% was not tried, since changing the Windows display scale is a system setting.
+- **Live System theme switching.** The window-appearance observer is wired; flipping the Windows
+  setting while the app runs was not tried.
+- **Window-button tooltips and dragging on Linux.** Not tried.

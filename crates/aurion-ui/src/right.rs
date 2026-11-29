@@ -1,0 +1,478 @@
+//! The right "Lighting" dock: the effect, colour and brightness controls for the tree's
+//! selection, and its facts on the Details tab. It always follows the tree's selection.
+
+use std::f32::consts::TAU;
+
+use aurion_core::Rgb8;
+use aurion_proto::{Effect, Status};
+use gpui_kit::{
+    AnyElement, Bounds, ClickEvent, Context, Div, ElementId, Entity, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    PathBuilder, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, fill, linear_color_stop, linear_gradient, point, px, size,
+};
+
+use crate::app::{ApplyTo, Lights, RightTab, Shown, Side};
+use crate::colour;
+use crate::kit::badge::{self, Dot, badge};
+use crate::kit::button::{Height, Variant, button};
+use crate::kit::empty::empty_state;
+use crate::kit::input::{Entry, text_input};
+use crate::kit::row::{list_row, row_content, row_name};
+use crate::kit::section::{divider, key_value, section};
+use crate::kit::segmented::segmented;
+use crate::kit::select::{Wiring, select};
+use crate::kit::slider::slider;
+use crate::kit::swatch::swatch;
+use crate::kit::tooltip::Tip;
+use crate::left::resizer;
+use crate::lists::{STRIP_COLOUR, effect_index, effect_strip};
+use crate::model::{self, Pick, Shared};
+use crate::palette::{self, pal};
+use crate::selection::Selection;
+use crate::theme::{self, Face};
+
+/// The colour ring's diameter.
+const RING: f32 = 152.;
+/// The ring's thickness.
+const RING_WIDTH: f32 = 16.;
+/// The diameter of the disc in the ring's middle showing the current colour.
+const DISC: f32 = 60.;
+/// How many segments the ring is built from.
+const SEGMENTS: u16 = 120;
+/// How far each segment reaches into the next, in turns, so no seam shows.
+const SEGMENT_OVERLAP: f32 = 0.001;
+
+/// Returns the turns around the ring that `pointer` points at, when it is on the ring of
+/// `outer` and `inner` radius around `centre`, with a few pixels of slack; red is at the top
+/// and hue grows clockwise.
+pub(crate) fn hue_at(
+    centre: Point<Pixels>,
+    outer: f32,
+    inner: f32,
+    pointer: Point<Pixels>,
+) -> Option<f32> {
+    let dx = f32::from(pointer.x - centre.x);
+    let dy = f32::from(pointer.y - centre.y);
+    let distance = dx.hypot(dy);
+    (distance >= inner - 4. && distance <= outer + 4.).then(|| (dx.atan2(-dy) / TAU).rem_euclid(1.))
+}
+
+/// Returns the point `radius` from `centre` at `turns` around, clockwise from the top.
+fn on_circle(centre: Point<Pixels>, radius: f32, turns: f32) -> Point<Pixels> {
+    let angle = turns * TAU;
+    centre + point(px(radius * angle.sin()), px(-radius * angle.cos()))
+}
+
+/// Paints the hue ring around `centre` as thin segments, each a two-stop gradient between the
+/// hues at its ends, at `alpha`; GPUI gradients take two stops, so the colour wheel is many.
+fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, alpha: f32, window: &mut Window) {
+    let step = 1. / f32::from(SEGMENTS);
+    for index in 0..SEGMENTS {
+        let start = f32::from(index) * step;
+        let end = start + step + SEGMENT_OVERLAP;
+        let mut path = PathBuilder::fill();
+        path.move_to(on_circle(centre, outer, start));
+        path.line_to(on_circle(centre, outer, end));
+        path.line_to(on_circle(centre, inner, end));
+        path.line_to(on_circle(centre, inner, start));
+        path.close();
+        let Ok(path) = path.build() else {
+            continue;
+        };
+        let from = colour::to_hsla(colour::from_hue(start)).alpha(alpha);
+        let to = colour::to_hsla(colour::from_hue(end)).alpha(alpha);
+        let angle = (start + step / 2.).mul_add(360., 90.);
+        window.paint_path(
+            path,
+            linear_gradient(
+                angle,
+                linear_color_stop(from, 0.),
+                linear_color_stop(to, 1.),
+            ),
+        );
+    }
+}
+
+/// Returns the colour ring with the current colour in its middle; clicking or dragging on the
+/// ring sets the hue through `entity`. It is dimmed and inert when `live` is unselected.
+fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElement {
+    let middle = colour::to_hsla(current);
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let centre = bounds.center();
+            let (outer, inner) = (RING / 2., RING / 2. - RING_WIDTH);
+            let alpha = if live.is_selected() { 1. } else { 0.25 };
+            paint_ring(centre, outer, inner, alpha, window);
+            let disc = Bounds::centered_at(centre, size(px(DISC), px(DISC)));
+            window.paint_quad(fill(disc, middle.alpha(alpha)).corner_radii(px(DISC / 2.)));
+            if !live.is_selected() {
+                return;
+            }
+            let down = entity.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if let (true, Some(hue)) =
+                    (phase.bubble(), hue_at(centre, outer, inner, event.position))
+                {
+                    down.update(cx, |this, cx| this.set_hue(hue, window, cx));
+                }
+            });
+            let drag = entity;
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                let pressed = event.pressed_button == Some(MouseButton::Left);
+                if let (true, true, Some(hue)) = (
+                    phase.bubble(),
+                    pressed,
+                    hue_at(centre, outer, inner, event.position),
+                ) {
+                    drag.update(cx, |this, cx| this.set_hue(hue, window, cx));
+                }
+            });
+        },
+    )
+    .size(px(RING))
+    .flex_shrink_0()
+    .cursor_pointer()
+}
+
+/// Returns the effect list: one row per effect, the chosen one bright and filled.
+fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let shown = screen.shown(cx);
+    let colour = match shown.colour {
+        Shared::Same(colour) => colour,
+        Shared::None | Shared::Mixed => STRIP_COLOUR,
+    };
+    let rows = Effect::ALL.map(|effect| {
+        let chosen = Selection::of(&shown.effect, &Shared::Same(effect));
+        let id = ElementId::NamedInteger("effect-option".into(), effect_index(effect));
+        let content = |level| {
+            row_content()
+                .child(row_name(effect.name(), level, cx))
+                .child(effect_strip(effect, colour))
+        };
+        list_row((&id, 0), chosen, content, screen, cx)
+            .mx(px(0.))
+            .tooltip(Tip::new(model::effect_hint(effect)).build())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.apply_effect(effect, cx)))
+    });
+    let mixed = (shown.effect == Shared::Mixed).then(|| {
+        Face::Small
+            .apply(div(), cx)
+            .child("Devices use different effects.")
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_2)
+        .children(rows)
+        .children(mixed)
+}
+
+/// Returns the colour section's content: the ring, the presets and the hex input; or the
+/// ring dimmed when the effect makes its own colours.
+fn colours(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
+    let shown = screen.shown(cx);
+    let own = matches!(shown.effect, Shared::Same(effect) if !effect.uses_colour());
+    let current = match shown.colour {
+        Shared::Same(colour) => colour,
+        Shared::None | Shared::Mixed => palette::rgb8(pal(cx).text),
+    };
+    let live = if own {
+        Selection::Unselected
+    } else {
+        Selection::Selected
+    };
+    let body = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .child(ring(cx.entity(), current, live));
+    if own {
+        return body.child(
+            Face::Small
+                .apply(div(), cx)
+                .child("This effect makes its own colours."),
+        );
+    }
+    let swatches =
+        theme::led_presets()
+            .into_iter()
+            .zip(&screen.focus.swatches)
+            .map(|((name, colour), focus)| {
+                let chosen = Selection::of(&shown.colour, &Shared::Same(colour));
+                swatch((name, colour::to_hsla(colour)), focus, chosen, cx).on_click(cx.listener(
+                    move |this, _: &ClickEvent, win, cx| this.apply_colour(colour, win, cx),
+                ))
+            });
+    let error = (screen.hex_entry == Entry::Refused).then(|| {
+        Face::Small
+            .apply(div(), cx)
+            .text_color(pal(cx).red)
+            .child("Six hex digits, such as #FF7A1A.")
+    });
+    body.child(
+        div()
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .gap(theme::SPACE_2)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+                this.on_swatch_key(event, win, cx);
+            }))
+            .children(swatches),
+    )
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::SPACE_8)
+            .child(Face::Small.apply(div(), cx).child("Hex"))
+            .child(text_input(
+                (&screen.hex, screen.hex_entry),
+                theme::HEX_INPUT_WIDTH,
+                window,
+                cx,
+            )),
+    )
+    .children(error)
+}
+
+/// Returns the brightness value shown beside its header.
+fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    let value: SharedString = match screen.shown(cx).brightness {
+        Shared::Same(level) => format!("{}%", level.percent()).into(),
+        Shared::Mixed => "Mixed".into(),
+        Shared::None => "\u{2014}".into(),
+    };
+    Face::Data
+        .apply(div(), cx)
+        .text_color(pal(cx).text)
+        .child(value)
+        .into_any_element()
+}
+
+/// The options of the "Apply to" select, in its order.
+pub(crate) const APPLY_TO: [(&str, ApplyTo); 2] = [
+    ("This device", ApplyTo::ThisDevice),
+    ("All devices", ApplyTo::AllDevices),
+];
+
+/// Returns the Lighting tab for the selected row, or one line when it cannot be set here.
+fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
+    let status = match screen.pick() {
+        Pick::All => Status::Ready,
+        Pick::Device(id) => screen
+            .model
+            .read(cx)
+            .get(id)
+            .map_or(Status::Ready, aurion_proto::Device::status),
+    };
+    if let Some((kind, words)) = badge::for_status(status) {
+        let line = match status {
+            Status::NeedsSetup => "Enter its LED counts on the stage first.",
+            Status::Ready | Status::Unsupported => "Aurion can't set its lights yet.",
+        };
+        return div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(theme::SPACE_8)
+            .p(theme::SPACE_12)
+            .child(badge(kind, words, Dot::Hidden, cx))
+            .child(empty_state(line, None, cx));
+    }
+    let slider = div()
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+            this.on_brightness_key(event, win, cx);
+        }))
+        .child(slider(
+            &screen.brightness,
+            &screen.focus.brightness,
+            screen.accent,
+            window,
+            cx,
+        ));
+    let apply = matches!(screen.pick(), Pick::Device(_)).then(|| {
+        let labels = APPLY_TO
+            .map(|(label, _)| SharedString::from(label))
+            .to_vec();
+        let chosen = APPLY_TO
+            .iter()
+            .position(|(_, target)| *target == screen.apply_to)
+            .unwrap_or(0);
+        let wiring = Wiring {
+            state: |this| &mut this.selects.apply,
+            pick: Lights::set_apply_to,
+        };
+        let select = select(
+            "apply-to",
+            (labels, chosen),
+            (&screen.selects.apply, wiring),
+            screen,
+            cx,
+        );
+        div()
+            .child(divider(cx))
+            .child(section("Apply to", None, select, cx))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(section("Effect", None, effects(screen, cx), cx))
+        .child(divider(cx))
+        .child(section("Colour", None, colours(screen, window, cx), cx))
+        .child(divider(cx))
+        .child(section(
+            "Brightness",
+            Some(brightness_value(screen, cx)),
+            slider,
+            cx,
+        ))
+        .children(apply)
+}
+
+/// Returns the Details tab: the facts the service reports about the selected row.
+fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let list = screen.model.read(cx);
+    let device = match screen.pick() {
+        Pick::All => None,
+        Pick::Device(id) => list.get(id),
+    };
+    let recount = device
+        .filter(|device| {
+            device.status() == Status::Ready
+                && device
+                    .zones()
+                    .iter()
+                    .any(|zone| matches!(zone.topology(), aurion_proto::Topology::Strip(_)))
+        })
+        .map(|device| {
+            let id = device.id();
+            button(
+                "change-counts",
+                "Set LED counts",
+                (Variant::Secondary, Height::Compact),
+                None,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                this.open_setup(id, win, cx);
+            }))
+        });
+    let rows: Vec<Div> = match device {
+        None => vec![
+            key_value("Devices", list.devices().len().to_string(), cx),
+            key_value("LEDs", model::known_leds(list).to_string(), cx),
+        ],
+        Some(device) => {
+            let leds = device
+                .led_count()
+                .map_or_else(|| "Not set".to_owned(), |count| count.to_string());
+            let mut rows = Vec::new();
+            rows.push(key_value("Maker", device.vendor.clone(), cx));
+            rows.push(key_value("Model", device.name.clone(), cx));
+            if let Some(hardware) = device.hardware.as_ref() {
+                rows.push(key_value("Controller", hardware.controller.clone(), cx));
+                rows.push(key_value(
+                    "USB id",
+                    format!("{}:{}", hardware.vendor, hardware.product),
+                    cx,
+                ));
+            }
+            rows.push(key_value("Zones", device.zones().len().to_string(), cx));
+            rows.push(key_value("LEDs", leds, cx));
+            rows
+        }
+    };
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(theme::SPACE_8)
+        .p(theme::SPACE_12)
+        .child(div().w_full().children(rows))
+        .children(recount)
+}
+
+/// Returns the dock's header: the Lighting and Details control.
+fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let tabs = [
+        ("Lighting", RightTab::Lighting),
+        ("Details", RightTab::Details),
+    ];
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .h(theme::TAB_BAR)
+        .px(theme::SPACE_12)
+        .border_b(theme::HAIRLINE)
+        .border_color(pal(cx).border)
+        .child(segmented(
+            "right-tab",
+            &tabs,
+            screen.right_tab,
+            |this, tab, _, cx| this.show_right_tab(tab, cx),
+            (screen, cx),
+        ))
+}
+
+/// Returns the right dock, or `None` while it is hidden.
+pub(crate) fn dock(
+    screen: &Lights,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Option<[AnyElement; 2]> {
+    if screen.right.shown == Shown::Closed {
+        return None;
+    }
+    let body = match screen.right_tab {
+        RightTab::Lighting => lighting(screen, window, cx),
+        RightTab::Details => details(screen, cx),
+    };
+    let panel = div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .w(screen.right.width)
+        .h_full()
+        .bg(pal(cx).panel)
+        .child(header(screen, cx))
+        .child(
+            div()
+                .id("right-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(body),
+        );
+    Some([
+        resizer(Side::Right, cx).into_any_element(),
+        panel.into_any_element(),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks where the ring answers: red straight up, a quarter turn to the right, half a
+    /// turn down; nothing in the hole or outside the ring.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_ring_maps_points_to_hues() {
+        let centre = point(px(100.), px(100.));
+        let at = |x: f32, y: f32| hue_at(centre, 90., 70., point(px(x), px(y)));
+        let close = |got: Option<f32>, want: f32| got.is_some_and(|got| (got - want).abs() < 1e-4);
+        assert!(close(at(100., 20.), 0.));
+        assert!(close(at(180., 100.), 0.25));
+        assert!(close(at(100., 180.), 0.5));
+        assert_eq!(at(100., 100.), None);
+        assert_eq!(at(100., 2.), None);
+    }
+}

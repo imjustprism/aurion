@@ -1,0 +1,65 @@
+//! Section headers, key and value rows, and the divider between sections.
+
+use gpui_kit::{
+    AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+};
+
+use crate::palette::pal;
+use crate::theme::{self, Face};
+
+/// Returns a 24 px section header: `title` on the left, `action` on the right when given.
+pub(crate) fn section_header(title: &'static str, action: Option<AnyElement>, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .h(theme::LINE)
+        .child(Face::Heading.apply(div(), cx).child(title))
+        .children(action)
+}
+
+/// Returns a section: its header, then `content`, with the section padding.
+pub(crate) fn section(
+    title: &'static str,
+    action: Option<AnyElement>,
+    content: impl IntoElement,
+    cx: &App,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_6)
+        .px(theme::SPACE_12)
+        .py(theme::SPACE_8 + theme::SPACE_2)
+        .child(section_header(title, action, cx))
+        .child(content)
+}
+
+/// Returns one key and value row: `name`, then `value` at the right.
+pub(crate) fn key_value(name: &'static str, value: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::SPACE_12)
+        .h(theme::LINE)
+        .child(Face::Small.apply(div(), cx).flex_shrink_0().child(name))
+        .child(
+            Face::Small
+                .apply(div(), cx)
+                .text_color(pal(cx).text)
+                .min_w_0()
+                .truncate()
+                .child(value.into()),
+        )
+}
+
+/// Returns a 1 px divider across its parent in the border colour.
+pub(crate) fn divider(cx: &App) -> Div {
+    div()
+        .w_full()
+        .h(theme::HAIRLINE)
+        .flex_shrink_0()
+        .bg(pal(cx).border)
+}

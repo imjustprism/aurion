@@ -1,0 +1,23 @@
+[package]
+name = "aurion-ui"
+description = "The Aurion desktop app: a GPUI view over the service's device model."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "aurion"
+path = "src/main.rs"
+
+[dependencies]
+aurion-core.workspace = true
+aurion-proto.workspace = true
+gpui-kit = "=0.11.0"
+thiserror.workspace = true
+# User theme files are TOML. toml 0.8 is already in the lock file through the GPUI tree, so
+# this adds no new crate to the build.
+toml = "0.8"
+
+[lints]
+workspace = true
