@@ -1,0 +1,4 @@
+# Link with the LLD that ships in every Rust toolchain instead of MSVC's
+# link.exe: much faster links, same MSVC and Windows SDK libraries.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"

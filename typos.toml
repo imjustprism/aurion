@@ -1,0 +1,12 @@
+# typos (https://github.com/crate-ci/typos): spelling in code, docs, comments.
+[files]
+extend-exclude = ["target/", "Cargo.lock"]
+
+[default]
+# hex byte strings ("e0 10 60 01") and hex literals are data, not words
+extend-ignore-re = ["(?i)\\b[0-9a-f]{2}( [0-9a-f]{2}){2,}\\b", "(?i)\\b0x[0-9a-f]+\\b"]
+
+[default.extend-words]
+# Lian Li hubs send colours in R, B, G order
+rbg = "rbg"
+RBG = "RBG"

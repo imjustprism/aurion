@@ -1,0 +1,16 @@
+[package]
+name = "aurion-probe"
+description = "M0 hardware spike: list HID devices, query and drive the first targets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aurion-core.workspace = true
+aurion-hal.workspace = true
+aurion-drivers.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

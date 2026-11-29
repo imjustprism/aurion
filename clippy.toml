@@ -1,0 +1,32 @@
+# clippy configuration (lint levels live in Cargo.toml [workspace.lints]).
+
+# Documentation discipline applies to private items too.
+check-private-items = true
+
+# Tests may unwrap, index and print; library and binary code never does.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+
+# Small, readable functions: few parameters, plain control flow.
+too-many-arguments-threshold = 5
+cognitive-complexity-threshold = 15
+type-complexity-threshold = 200
+max-fn-params-bools = 0
+max-struct-bools = 1
+excessive-nesting-threshold = 5
+
+# Words doc_markdown must not ask us to backtick (".." keeps clippy's list).
+doc-valid-idents = ["GPUI", "SignalRGB", "OpenRGB", "WinRing0", "PawnIO", "SMBus", "ARGB", "DirectX", "WinUSB", ".."]
+
+# Time is read and slept on only in aurion-hal's pacing module, so effects
+# stay pure functions of the time they are given and device pacing lives in
+# one place.
+disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "read the clock through aurion_hal::pacing and pass it down" },
+  { path = "std::time::SystemTime::now", reason = "read the clock through aurion_hal::pacing and pass it down" },
+  { path = "std::thread::sleep", reason = "pace devices through aurion_hal::pacing, which enforces each driver's minimum report gap" },
+]

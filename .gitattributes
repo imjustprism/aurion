@@ -1,0 +1,18 @@
+# LF in the repository and in every checkout, so a Windows clone never
+# produces CRLF churn in diffs.
+* text=auto eol=lf
+
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+
+*.exe binary
+*.dll binary
+*.bin binary
+*.png binary
+*.ico binary
+*.pcapng binary

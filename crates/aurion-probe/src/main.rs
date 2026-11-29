@@ -1,0 +1,333 @@
+//! M0 hardware spike: lists HID interfaces, reads the first targets' state and sets a static colour.
+//!
+//! `aurion-probe list` prints every HID interface with its ids, usage and
+//! report lengths. `aurion-probe fusion-info` asks the Gigabyte IT5711 for its
+//! info report. `aurion-probe fusion-static R G B` shows one colour on every
+//! IT5711 ARGB header in direct mode. `aurion-probe lianli-static R G B
+//! [--commands output]` shows one colour on every Lian Li SL-Infinity fan.
+//! Both stay in volatile state only.
+
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+use aurion_core::{ProductId, ReportKind, Rgb8, Usage, UsagePage, VendorId};
+use aurion_drivers::{gigabyte_it57xx as fusion, lianli_ene6k77 as lianli};
+use aurion_hal::pacing::{Pacer, settle};
+use aurion_hal::{HidDevice, HidError, HidInfo};
+use thiserror::Error;
+
+/// The usage line printed for a command line Aurion does not understand.
+const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | lianli-static R G B [--commands output]>";
+
+/// LEDs `fusion-static` lights on each IT5711 header.
+const FUSION_LEDS: usize = 64;
+
+/// Why a probe command failed.
+#[derive(Debug, Error)]
+enum ProbeError {
+    /// The command line named no known command or had bad arguments.
+    #[error("{USAGE_TEXT}")]
+    Usage,
+    /// A colour channel was not a number from 0 to 255.
+    #[error("colour channel {0:?} is not a number from 0 to 255")]
+    BadChannel(String),
+    /// A HID call failed.
+    #[error(transparent)]
+    Hid(#[from] HidError),
+    /// Writing to stdout failed.
+    #[error("writing output failed: {0}")]
+    Output(#[from] io::Error),
+    /// The device was not found.
+    #[error("no {0} interface found")]
+    NotFound(&'static str),
+    /// The device's reply did not parse.
+    #[error(transparent)]
+    Info(#[from] fusion::InfoError),
+    /// The IT5711's direct colours could not be encoded.
+    #[error(transparent)]
+    Direct(#[from] fusion::DirectError),
+}
+
+/// A HID interface Aurion has a driver for.
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    /// Name shown to the user.
+    name: &'static str,
+    /// USB vendor id.
+    vendor: VendorId,
+    /// USB product id.
+    product: ProductId,
+    /// Usage page of the control collection.
+    usage_page: UsagePage,
+    /// Usage of the control collection.
+    usage: Usage,
+}
+
+impl Target {
+    /// Returns whether `info` is this target's control interface.
+    fn matches(&self, info: &HidInfo) -> bool {
+        (info.vendor, info.product, info.usage_page, info.usage)
+            == (self.vendor, self.product, self.usage_page, self.usage)
+    }
+
+    /// Opens this target's control interface.
+    ///
+    /// # Errors
+    ///
+    /// [`ProbeError::NotFound`] when no interface matches, else the HID error.
+    fn open(&self) -> Result<HidDevice, ProbeError> {
+        let info = aurion_hal::enumerate()?
+            .devices
+            .into_iter()
+            .find(|d| self.matches(d))
+            .ok_or(ProbeError::NotFound(self.name))?;
+        Ok(HidDevice::open(info)?)
+    }
+}
+
+/// The Lian Li UNI HUB SL-Infinity's control interface.
+const LIANLI: Target = Target {
+    name: "Lian Li SL-Infinity control",
+    vendor: lianli::VENDOR,
+    product: lianli::SL_INFINITY,
+    usage_page: lianli::USAGE_PAGE,
+    usage: lianli::USAGE,
+};
+
+/// The Gigabyte IT5711's control interface.
+const FUSION: Target = Target {
+    name: "Gigabyte IT5711 control",
+    vendor: fusion::VENDOR,
+    product: fusion::IT5711,
+    usage_page: fusion::USAGE_PAGE,
+    usage: fusion::USAGE,
+};
+
+/// Prints every HID interface, then the ones that refused a query.
+///
+/// # Errors
+///
+/// [`ProbeError`] when listing fails or stdout cannot be written.
+fn list(out: &mut impl Write) -> Result<(), ProbeError> {
+    let found = aurion_hal::enumerate()?;
+    writeln!(out, "# vid:pid  page:usage  in/out/feature  product")?;
+    for d in &found.devices {
+        let l = d.lengths;
+        let name = d.product_name.as_deref().unwrap_or("-");
+        let tag = [LIANLI, FUSION]
+            .into_iter()
+            .find(|t| t.matches(d))
+            .map_or("", |t| t.name);
+        writeln!(
+            out,
+            "{}:{}  {}:{}  {}/{}/{}  {name}  {tag}",
+            d.vendor, d.product, d.usage_page, d.usage, l.input, l.output, l.feature,
+        )?;
+    }
+    writeln!(
+        out,
+        "# {} interfaces, {} refused a query",
+        found.devices.len(),
+        found.refused.len()
+    )?;
+    Ok(())
+}
+
+/// Sends the IT5711 info request and prints the parsed reply.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the controller is missing, a transfer fails or the reply does not parse.
+fn fusion_info(out: &mut impl Write) -> Result<(), ProbeError> {
+    let mut device = FUSION.open()?;
+    device.write(ReportKind::Feature, &fusion::info_request())?;
+    let reply = device.read_feature(fusion::REPORT_ID)?;
+    let parsed = fusion::parse_info(&reply)?;
+    writeln!(out, "{parsed:#x?}")?;
+    for (strip, word) in parsed.calibration.iter().enumerate() {
+        let order = fusion::ColourOrder::from_calibration(*word);
+        writeln!(out, "calibration {strip}: {:#010x} -> {order:?}", word.0)?;
+    }
+    Ok(())
+}
+
+/// Parses one colour channel from the command line.
+///
+/// # Errors
+///
+/// [`ProbeError::Usage`] when it is missing, [`ProbeError::BadChannel`] when it is not 0 to 255.
+fn channel(arg: Option<&String>) -> Result<u8, ProbeError> {
+    let text = arg.ok_or(ProbeError::Usage)?;
+    text.parse()
+        .map_err(|_| ProbeError::BadChannel(text.clone()))
+}
+
+/// Parses the `R G B` colour at the start of `args`.
+///
+/// # Errors
+///
+/// [`ProbeError::Usage`] when a channel is missing, [`ProbeError::BadChannel`] when one is not 0 to 255.
+fn colour(args: &[String]) -> Result<Rgb8, ProbeError> {
+    Ok(Rgb8::new(
+        channel(args.first())?,
+        channel(args.get(1))?,
+        channel(args.get(2))?,
+    ))
+}
+
+/// Waits out `pacer`, then sends `report` to `device` as a feature report.
+///
+/// # Errors
+///
+/// [`HidError`] when the write fails.
+fn send_feature(device: &mut HidDevice, pacer: &mut Pacer, report: &[u8]) -> Result<(), HidError> {
+    pacer.wait();
+    device.write(ReportKind::Feature, report)
+}
+
+/// Sends `request` to the IT5711, then returns the feature report it answers with.
+///
+/// # Errors
+///
+/// [`HidError`] when the write or the read fails.
+fn fusion_query(
+    device: &mut HidDevice,
+    pacer: &mut Pacer,
+    request: &[u8],
+) -> Result<Vec<u8>, HidError> {
+    send_feature(device, pacer, request)?;
+    device.read_feature(fusion::REPORT_ID)
+}
+
+/// Shows `args`' colour on the first [`FUSION_LEDS`] LEDs of every IT5711 header in direct mode.
+///
+/// Reads the info and calibration replies, turns `LampArray`, beat mode and
+/// the built-in effects off, sets every header's LED-count bucket, waits
+/// [`fusion::EFFECT_SWITCH_SETTLE`], then sends each header's direct colours
+/// in the order its own calibration word gives. A header whose word is
+/// unreadable is skipped, never guessed, and one apply packet
+/// ([`fusion::apply_direct`]) ends the update. Reports are
+/// [`fusion::MIN_REPORT_GAP`] apart; nothing is saved to flash.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the arguments are bad, the controller is missing, a
+/// transfer fails or a reply does not parse.
+fn fusion_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
+    let colour = colour(args)?;
+    let bucket = fusion::LedBucket::for_leds(FUSION_LEDS)
+        .ok_or(fusion::DirectError::TooManyLeds { count: FUSION_LEDS })?;
+    let mut device = FUSION.open()?;
+    let mut pacer = Pacer::new(fusion::MIN_REPORT_GAP);
+    let info_reply = fusion_query(&mut device, &mut pacer, &fusion::info_request())?;
+    let info = fusion::parse_info(&info_reply)?;
+    let strips_reply = fusion_query(&mut device, &mut pacer, &fusion::calibration_request())?;
+    let strips = fusion::parse_calibration(&info, &strips_reply)?;
+    if info.support_flags & fusion::SUPPORTS_LAMP_ARRAY != 0 {
+        send_feature(&mut device, &mut pacer, &fusion::lamp_array_off())?;
+    }
+    send_feature(&mut device, &mut pacer, &fusion::beat_off())?;
+    send_feature(&mut device, &mut pacer, &fusion::led_counts([bucket; 4]))?;
+    let effects_off = fusion::builtin_effects_off(&fusion::Header::ALL);
+    send_feature(&mut device, &mut pacer, &effects_off)?;
+    settle(fusion::EFFECT_SWITCH_SETTLE);
+    let colours = [colour; FUSION_LEDS];
+    let mut reports = Vec::with_capacity(FUSION_LEDS.div_ceil(fusion::LEDS_PER_PACKET));
+    for header in fusion::Header::ALL {
+        let Some(order) = strips.order(header.strip()) else {
+            writeln!(out, "{header:?}: calibration unreadable, skipped")?;
+            continue;
+        };
+        fusion::direct_colours(header, &colours, order, &mut reports)?;
+        for report in &reports {
+            send_feature(&mut device, &mut pacer, report)?;
+        }
+        writeln!(
+            out,
+            "{header:?}: sent {colour:?} to {FUSION_LEDS} LEDs in {} reports",
+            reports.len()
+        )?;
+    }
+    send_feature(&mut device, &mut pacer, &fusion::apply_direct())?;
+    Ok(())
+}
+
+/// Shows `args`' colour on every fan of the SL-Infinity as a static effect.
+///
+/// Takes lighting from the motherboard, then for each port and ring sends the
+/// ring's colours as an output report and the static-apply command, with
+/// [`lianli::MIN_REPORT_GAP`] between reports. Nothing is saved to the hub.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the arguments are bad, the hub is missing or a write fails.
+fn lianli_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
+    let colour = colour(args)?;
+    let commands = match args.get(3..).unwrap_or_default() {
+        [] => ReportKind::Feature,
+        [flag, kind] if flag == "--commands" && kind == "output" => ReportKind::Output,
+        _ => return Err(ProbeError::Usage),
+    };
+    let mut device = LIANLI.open()?;
+    let mut pacer = Pacer::new(lianli::MIN_REPORT_GAP);
+    let mut packet = Vec::with_capacity(device.info().lengths.output);
+    let mut send = |kind, bytes: &[u8]| {
+        pacer.wait();
+        device.write(kind, bytes)
+    };
+    send(
+        commands,
+        &lianli::lighting_source(lianli::LightingSource::Software),
+    )?;
+    let fan = lianli::FanColors {
+        inner: [colour; lianli::INNER_LEDS],
+        outer: [colour; lianli::OUTER_LEDS],
+    };
+    let frame = lianli::PortFrame {
+        fans: [fan; lianli::FANS_PER_PORT],
+    };
+    for port in lianli::Port::ALL {
+        for ring in lianli::Ring::ALL {
+            lianli::ring_colours(port, ring, &frame, &mut packet);
+            send(ReportKind::Output, &packet)?;
+            send(commands, &lianli::apply_static(port, ring))?;
+        }
+    }
+    writeln!(
+        out,
+        "sent {colour:?} to 4 ports, commands as {commands} reports"
+    )?;
+    Ok(())
+}
+
+/// Runs the command named on the command line.
+///
+/// # Errors
+///
+/// [`ProbeError::Usage`] for an unknown command, else the command's own error.
+fn run() -> Result<(), ProbeError> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut out = io::stdout().lock();
+    match args.split_first() {
+        Some((command, [])) if command == "list" => list(&mut out),
+        Some((command, [])) if command == "fusion-info" => fusion_info(&mut out),
+        Some((command, rest @ [_, _, _])) if command == "fusion-static" => {
+            fusion_static(rest, &mut out)
+        }
+        Some((command, rest)) if command == "lianli-static" => lianli_static(rest, &mut out),
+        _ => Err(ProbeError::Usage),
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let mut err = io::stderr().lock();
+            if writeln!(err, "aurion-probe: {error}").is_err() {
+                return ExitCode::from(2);
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
