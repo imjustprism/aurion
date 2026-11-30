@@ -49,7 +49,20 @@ impl Turn {
 
     /// Returns where LED `along` sits on its run: its index over the run's length.
     fn along(along: Along) -> Self {
-        let share = u32::from(along.index().0) * WHOLE / u32::from(along.count().value()).max(1);
+        Self::of_index(along.index().0, along.count().value())
+    }
+
+    /// Returns where LED `along` sits on its run run backward: as the LED as far from the end
+    /// sits forward.
+    fn mirrored(along: Along) -> Self {
+        let count = along.count().value();
+        let last = count.saturating_sub(1);
+        Self::of_index(last.saturating_sub(along.index().0), count)
+    }
+
+    /// Returns LED `index` of a run of `count` as a share: the index over the count.
+    fn of_index(index: u16, count: u16) -> Self {
+        let share = u32::from(index) * WHOLE / u32::from(count).max(1);
         Self(u16::try_from(share).unwrap_or(u16::MAX))
     }
 }
@@ -61,6 +74,10 @@ pub struct Spot {
     pub along: Turn,
     /// How far across the run it sits: the layout's height, or zero along a device.
     pub across: Turn,
+    /// Where it sits along the run run backward: along a device, where the LED as far from
+    /// the run's end sits forward, so a reversed effect is the forward one mirrored LED by
+    /// LED; across the layout, `u16::MAX - along`.
+    pub mirror: Turn,
     /// A number fixed for the LED and unrelated to its neighbours', for sparkles.
     pub seed: u32,
     /// What `along` and `across` measure: one ring or strip of a device, or the whole layout;
@@ -128,6 +145,7 @@ pub fn spot(led: LedPos, run: RunAcross, span: Option<RoomSpan>) -> Spot {
             Spot {
                 along,
                 across,
+                mirror: Turn(u16::MAX - along.0),
                 seed,
                 run: RunAcross::WholeLayout,
             }
@@ -135,6 +153,7 @@ pub fn spot(led: LedPos, run: RunAcross, span: Option<RoomSpan>) -> Spot {
         (RunAcross::EachDevice | RunAcross::WholeLayout, _, _) => Spot {
             along: Turn::along(led.along),
             across: Turn(0),
+            mirror: Turn::mirrored(led.along),
             seed,
             run: RunAcross::EachDevice,
         },
@@ -198,6 +217,45 @@ mod tests {
         assert_eq!((quarter.along, quarter.across), (Turn(16_384), Turn(0)));
         let unplaced = spot(led(6, 6, None), RunAcross::WholeLayout, None);
         assert_eq!(unplaced.along, Turn(32_768));
+    }
+
+    /// Checks that a reversed run is a mirror by LED index.
+    ///
+    /// On a 4-LED strip the LEDs sit at 0, a quarter, a half and three quarters forward, and
+    /// at three quarters, a half, a quarter and 0 backward; across the layout backward is the
+    /// far side of the box.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn reverse_mirrors_by_led_index() {
+        let four = |index: u16| {
+            let led = LedPos {
+                along: Along::new(LedIndex(index), LedCount::clamped(4)).unwrap(),
+                serial: LedIndex(index),
+                room: None,
+            };
+            let at = spot(led, RunAcross::EachDevice, None);
+            (at.along, at.mirror)
+        };
+        let all: Vec<(Turn, Turn)> = (0..4).map(four).collect();
+        assert_eq!(
+            all,
+            [
+                (Turn(0), Turn(49_152)),
+                (Turn(16_384), Turn(32_768)),
+                (Turn(32_768), Turn(16_384)),
+                (Turn(49_152), Turn(0)),
+            ]
+        );
+        let span = RoomSpan::of([RoomPoint::new(0, 0), RoomPoint::new(100, 0)]);
+        let across = spot(
+            led(0, 0, Some(RoomPoint::new(25, 0))),
+            RunAcross::WholeLayout,
+            span,
+        );
+        assert_eq!((across.along, across.mirror), (Turn(16_383), Turn(49_152)));
     }
 
     /// Checks that across the layout an LED sits by its point in the layout's box, x along and

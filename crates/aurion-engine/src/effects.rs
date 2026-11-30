@@ -58,8 +58,8 @@ fn triangle(step: u32) -> u32 {
 
 /// Returns the share `spot` sits along `direction`, from where it starts.
 ///
-/// That is along the run left to right or back, across the layout top to bottom or back, or
-/// along a diagonal of the layout, the mean of the two. Along a device a direction is first
+/// That is along the run forward or mirrored back, across the layout top to bottom or back,
+/// or along a diagonal of the layout, the mean of the two. Along a device a direction is first
 /// taken as [`Direction::along_device`] gives.
 fn directed(spot: Spot, direction: Direction) -> u32 {
     let along = u32::from(spot.along.0);
@@ -71,7 +71,7 @@ fn directed(spot: Spot, direction: Direction) -> u32 {
     };
     match direction {
         Direction::Forward => along,
-        Direction::Backward => last - along,
+        Direction::Backward => u32::from(spot.mirror.0),
         Direction::Down => across,
         Direction::Up => last - across,
         Direction::DownRight => u32::midpoint(along, across),
@@ -236,6 +236,7 @@ mod tests {
         let spot = Spot {
             along,
             across: Turn(0),
+            mirror: Turn(u16::MAX - along.0),
             seed: 0,
             run: RunAcross::EachDevice,
         };
@@ -260,6 +261,7 @@ mod tests {
         let spot = Spot {
             along: QUARTER,
             across: Turn(0),
+            mirror: Turn(u16::MAX - QUARTER.0),
             seed: 0,
             run: RunAcross::EachDevice,
         };
@@ -355,6 +357,36 @@ mod tests {
         assert_eq!(at(effect, &reversed(), 0, Turn(0)), SECOND);
     }
 
+    /// Checks a gradient run backward along a 4-LED strip: the forward strip mirrored LED by
+    /// LED, so its last LED takes the first colour exactly.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_reversed_gradient_mirrors_the_forward_one() {
+        use aurion_core::{Along, LedCount, LedIndex, LedPos};
+        let strip = |params: &EffectParams| -> Vec<Rgb8> {
+            (0..4)
+                .map(|index| {
+                    let led = LedPos {
+                        along: Along::new(LedIndex(index), LedCount::clamped(4)).unwrap(),
+                        serial: LedIndex(index),
+                        room: None,
+                    };
+                    let at = crate::spot(led, RunAcross::EachDevice, None);
+                    effect_colour(EffectKind::Gradient, params, Millis(0), at)
+                })
+                .collect()
+        };
+        let forward = strip(&params());
+        let backward = strip(&reversed());
+        assert_eq!(forward[0], MAIN);
+        assert_eq!(backward[3], MAIN);
+        let mirrored: Vec<Rgb8> = forward.iter().rev().copied().collect();
+        assert_eq!(backward, mirrored);
+    }
+
     /// Checks every direction across the layout, and the same spot along a device, where the
     /// ways across become forward or reverse.
     ///
@@ -366,6 +398,7 @@ mod tests {
         let spot = |run| Spot {
             along: Turn(16_384),
             across: Turn(49_152),
+            mirror: Turn(49_151),
             seed: 0,
             run,
         };
@@ -390,6 +423,7 @@ mod tests {
         let top = Spot {
             along: Turn(u16::MAX),
             across: Turn(0),
+            mirror: Turn(0),
             seed: 0,
             run: RunAcross::WholeLayout,
         };
@@ -430,6 +464,7 @@ mod tests {
             let spot = Spot {
                 along: Turn(0),
                 across: Turn(0),
+                mirror: Turn(u16::MAX),
                 seed,
                 run: RunAcross::EachDevice,
             };
@@ -482,6 +517,7 @@ mod tests {
         let across = Spot {
             along: QUARTER,
             across: Turn(u16::MAX),
+            mirror: Turn(u16::MAX - QUARTER.0),
             seed: 0,
             run: RunAcross::WholeLayout,
         };
@@ -504,6 +540,7 @@ mod tests {
                 let spot = Spot {
                     along: Turn(step.wrapping_mul(65)),
                     across: Turn(step.wrapping_mul(31)),
+                    mirror: Turn(step.wrapping_mul(17)),
                     seed: u32::from(step).wrapping_mul(2_654_435_761),
                     run: RunAcross::WholeLayout,
                 };

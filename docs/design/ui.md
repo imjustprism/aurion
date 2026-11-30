@@ -480,7 +480,7 @@ value, so a value can never be given to a parameter of another type. The paramet
 | Colour | the hue ring, the presets and the hex input |
 | Any other colour (Colour 2) | a row of presets under its label (To, Gap, Second) |
 | Any step parameter (Speed, Size, Density) | a slider over its own range (1 to 10 today) with the step at the right |
-| Direction | a select: Forward and Reverse along each device; across the whole layout also Down, Up, Diagonal down and Diagonal up (a direction across the layout runs along a device as `Direction::along_device` says) |
+| Direction | a select: Forward and Reverse (the forward run mirrored LED by LED) along each device; across the whole layout also Down, Up, Diagonal down and Diagonal up (a direction across the layout runs along a device as `Direction::along_device` says) |
 
 **Run across.** Each lighting runs along each device (each ring and strip from its own first
 LED) or across the whole layout: then an LED sits at its device's place plus its offset in the
