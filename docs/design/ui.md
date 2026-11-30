@@ -521,10 +521,14 @@ before and after the 1.5 stroke).
   move to the left end of a 28 px row under the titlebar with the same styling.
 - **Fan LED order and start angle.** Which physical LED is index 0 on each SL-Infinity ring is
   not documented here; the drawing starts at 12 o'clock.
-- **Quad count cost.** Measured on 2026-11-30, release build, window focused at 1180 x 760 on
-  a 16-thread machine: Rainbow on All lights went from about 40% of one core (the whole window
-  rebuilt every frame) to about 2% with the live layer, at over 180 frames a second; Solid
-  idles at 0 to 1%.
+- **Animation cost.** Measured on 2026-11-30 by the process's CPU cycles
+  (`QueryProcessCycleTime`, 10 s samples), release build, window focused at 1180 x 760: Rainbow
+  on All lights took about 25% of one 4.7 GHz core with the whole window rebuilt every frame
+  (about 1.3 ms a frame at 190 frames a second) and about 15% with the live layer (0.5 to
+  0.9 ms a frame at 170 to 280 frames a second); Solid idles at 0.6% both ways, asking for no
+  frames. The frame rate is not capped to the display's, and what is left per frame is mostly
+  GPUI drawing and presenting the window. The process times Windows reports by clock tick
+  read 40% and 2% for the same runs and are not to be trusted at these loads.
 - **Hardware-control apps.** G HUB, NZXT CAM, Wave Link, Stream Deck, Hue and Nanoleaf were not
   examined; Ableton, Bitwig, Things and Raycast are cited from general knowledge only.
 - **Hover fade at other scales.** The fade and icon crispness were checked at 100% scale only;
