@@ -287,7 +287,7 @@ fn lianli_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError
         fans: [fan; lianli::FANS_PER_PORT],
     };
     for port in lianli::Port::ALL {
-        for ring in lianli::Ring::ALL {
+        for ring in lianli::FanRing::ALL {
             lianli::ring_colours(port, ring, &frame, &mut packet);
             send(ReportKind::Output, &packet)?;
             send(commands, &lianli::apply_static(port, ring))?;

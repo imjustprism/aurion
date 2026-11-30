@@ -59,20 +59,20 @@ impl Port {
     }
 
     /// Returns the sub-channel that addresses `ring` on this port.
-    const fn channel(self, ring: Ring) -> u8 {
+    const fn channel(self, ring: FanRing) -> u8 {
         self.0 * 2
             + match ring {
-                Ring::Inner => 0,
-                Ring::Outer => 1,
+                FanRing::Inner => 0,
+                FanRing::Outer => 1,
             }
     }
 }
 
 /// How many fans are chained on one port, `1..=4`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FanCount(u8);
+pub struct PortFans(u8);
 
-impl FanCount {
+impl PortFans {
     /// Returns the count `count`, or `None` when it is not between 1 and [`FANS_PER_PORT`].
     #[must_use]
     pub fn new(count: u8) -> Option<Self> {
@@ -84,14 +84,14 @@ impl FanCount {
 
 /// One of the two LED rings of an SL-Infinity fan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Ring {
+pub enum FanRing {
     /// The [`INNER_LEDS`] LEDs around the hub of the fan.
     Inner,
     /// The [`OUTER_LEDS`] LEDs around the frame of the fan.
     Outer,
 }
 
-impl Ring {
+impl FanRing {
     /// Both rings, inner first; a test checks it holds every variant once.
     pub const ALL: [Self; 2] = [Self::Inner, Self::Outer];
 }
@@ -117,7 +117,7 @@ pub struct FanColors {
 /// The colours of every fan slot on one port, fan 0 first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PortFrame {
-    /// One entry per fan slot; slots past the port's [`FanCount`] are ignored by the hub.
+    /// One entry per fan slot; slots past the port's [`PortFans`] are ignored by the hub.
     pub fans: [FanColors; FANS_PER_PORT],
 }
 
@@ -137,7 +137,7 @@ pub fn limit_brightness(colour: Rgb8) -> Rgb8 {
 
 /// Encodes the packet that tells the hub how many fans `port` has.
 #[must_use]
-pub const fn fan_count(port: Port, count: FanCount) -> [u8; 5] {
+pub const fn fan_count(port: Port, count: PortFans) -> [u8; 5] {
     [REPORT_ID.0, 0x10, 0x60, port.0 + 1, count.0]
 }
 
@@ -156,7 +156,7 @@ pub const fn lighting_source(source: LightingSource) -> [u8; 4] {
 /// The bytes after the channel are mode static (`0x01`), speed `0x02`,
 /// direction `0x00` and brightness `0x00` (full).
 #[must_use]
-pub const fn apply_static(port: Port, ring: Ring) -> [u8; 6] {
+pub const fn apply_static(port: Port, ring: FanRing) -> [u8; 6] {
     [
         REPORT_ID.0,
         0x10 + port.channel(ring),
@@ -172,13 +172,13 @@ pub const fn apply_static(port: Port, ring: Ring) -> [u8; 6] {
 /// `out` is cleared first and holds report id, channel command, then each
 /// fan's ring LEDs in R, B, G byte order, brightness-limited. The caller pads
 /// it to the device's output report length.
-pub fn ring_colours(port: Port, ring: Ring, frame: &PortFrame, out: &mut Vec<u8>) {
+pub fn ring_colours(port: Port, ring: FanRing, frame: &PortFrame, out: &mut Vec<u8>) {
     out.clear();
     out.extend_from_slice(&[REPORT_ID.0, 0x30 + port.channel(ring)]);
     for fan in &frame.fans {
         let leds: &[Rgb8] = match ring {
-            Ring::Inner => &fan.inner,
-            Ring::Outer => &fan.outer,
+            FanRing::Inner => &fan.inner,
+            FanRing::Outer => &fan.outer,
         };
         for &led in leds {
             let c = limit_brightness(led);
@@ -201,11 +201,11 @@ mod tests {
         let indices: Vec<u8> = Port::ALL.iter().map(|p| p.index()).collect();
         assert_eq!(indices, [0, 1, 2, 3]);
         assert_eq!(Port::ALL.len(), usize::from(PORTS));
-        let position = |ring: Ring| match ring {
-            Ring::Inner => 0,
-            Ring::Outer => 1,
+        let position = |ring: FanRing| match ring {
+            FanRing::Inner => 0,
+            FanRing::Outer => 1,
         };
-        let positions: Vec<usize> = Ring::ALL.iter().map(|&r| position(r)).collect();
+        let positions: Vec<usize> = FanRing::ALL.iter().map(|&r| position(r)).collect();
         assert_eq!(positions, [0, 1]);
     }
 
@@ -222,9 +222,9 @@ mod tests {
     fn ports_and_fan_counts_reject_out_of_range() {
         assert!(Port::new(3).is_some());
         assert!(Port::new(4).is_none());
-        assert!(FanCount::new(0).is_none());
-        assert!(FanCount::new(4).is_some());
-        assert!(FanCount::new(5).is_none());
+        assert!(PortFans::new(0).is_none());
+        assert!(PortFans::new(4).is_some());
+        assert!(PortFans::new(5).is_none());
     }
 
     /// Checks that commands match the documented bytes.
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn commands_match_the_documented_bytes() {
         let port3 = Port::new(3).unwrap();
-        let three = FanCount::new(3).unwrap();
+        let three = PortFans::new(3).unwrap();
         assert_eq!(fan_count(port3, three), [0xE0, 0x10, 0x60, 0x04, 0x03]);
         assert_eq!(
             lighting_source(LightingSource::Software),
@@ -246,11 +246,11 @@ mod tests {
             [0xE0, 0x10, 0x61, 0x01]
         );
         assert_eq!(
-            apply_static(port3, Ring::Inner),
+            apply_static(port3, FanRing::Inner),
             [0xE0, 0x16, 0x01, 0x02, 0x00, 0x00]
         );
         assert_eq!(
-            apply_static(port3, Ring::Outer),
+            apply_static(port3, FanRing::Outer),
             [0xE0, 0x17, 0x01, 0x02, 0x00, 0x00]
         );
     }
@@ -270,12 +270,12 @@ mod tests {
         let port1 = Port::new(1).unwrap();
         let mut out = Vec::new();
 
-        ring_colours(port1, Ring::Inner, &frame, &mut out);
+        ring_colours(port1, FanRing::Inner, &frame, &mut out);
         assert_eq!(out.len(), 2 + 4 * 8 * 3);
         assert_eq!(&out[..8], &[0xE0, 0x32, 0x11, 0x00, 0x00, 0x00, 0x00, 0x22]);
         assert_eq!(&out[out.len() - 3..], &[0x00, 0x00, 0x22]);
 
-        ring_colours(port1, Ring::Outer, &frame, &mut out);
+        ring_colours(port1, FanRing::Outer, &frame, &mut out);
         assert_eq!(out.len(), 2 + 4 * 12 * 3);
         assert_eq!(&out[..5], &[0xE0, 0x33, 0x00, 0x33, 0x00]);
     }
