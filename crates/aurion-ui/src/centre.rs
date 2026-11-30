@@ -16,7 +16,6 @@ use crate::kit::tooltip::Tip;
 use crate::model::{self, Pick};
 use crate::nav::Nav;
 use crate::palette::pal;
-use crate::prefs::Saving;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, PageAction, Row};
@@ -34,7 +33,6 @@ fn title((doc, pick): (Doc, Pick), list: &DeviceList) -> String {
         Doc::Effects => Nav::Effects.name().to_owned(),
         Doc::Effect(effect) => effect.name().to_owned(),
         Doc::Layout => Nav::Layout.name().to_owned(),
-        Doc::Settings => Nav::Settings.name().to_owned(),
     }
 }
 
@@ -74,7 +72,7 @@ fn effects_line(target: Target, list: &DeviceList) -> String {
 ///
 /// It says what the title does not, such as how many devices and LEDs it shows, a device's
 /// model, whom a click on the Effects page sets, or where the preferences are `saved`.
-fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Saving<'_>) -> String {
+fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList) -> String {
     let devices = || model::counted(list.devices().len(), "device", "devices");
     match (doc, row.pick()) {
         (Doc::Lights, Pick::All) => {
@@ -122,12 +120,6 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
             line
         }
         (Doc::Layout, _) => format!("{} on the layout", devices()),
-        (Doc::Settings, _) => match saved {
-            Saving::Off => "Not saved: no config folder".to_owned(),
-            Saving::NotWritten => "Preferences not written yet".to_owned(),
-            Saving::Saved => "Preferences saved".to_owned(),
-            Saving::Failed(cause) => format!("Not saved: {cause}"),
-        },
     }
 }
 
@@ -187,7 +179,6 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 screen.doc,
                 (screen.row, screen.target()),
                 screen.model.read(cx),
-                screen.saver.saving(),
             ))
     });
     div()
@@ -329,11 +320,10 @@ fn centre(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> impl In
         Doc::Effects => pages::effects::list(screen, cx),
         Doc::Effect(effect) => pages::effects::doc(screen, effect, cx),
         Doc::Layout => pages::layout::doc(screen, window, cx),
-        Doc::Settings => pages::settings::doc(screen, cx),
     };
     let ground = match screen.doc {
         Doc::Lights | Doc::Layout => Some(pal(cx).stage),
-        Doc::Effects | Doc::Effect(_) | Doc::Settings => None,
+        Doc::Effects | Doc::Effect(_) => None,
     };
     div()
         .flex()
@@ -418,7 +408,7 @@ mod tests {
             .map(aurion_proto::Device::id)
             .collect();
         let (hub, board, card) = (ids[0], ids[1], ids[2]);
-        let line = |row, target| crumb(Doc::Effects, (row, target), &list, Saving::Off);
+        let line = |row, target| crumb(Doc::Effects, (row, target), &list);
         assert_eq!(
             line(Row::Device(hub), Target::AllDevices),
             "Click an effect to set it on 1 ready device"
@@ -433,59 +423,8 @@ mod tests {
         );
         let none = DeviceList::default();
         assert_eq!(
-            crumb(
-                Doc::Effects,
-                (Row::All, Target::AllDevices),
-                &none,
-                Saving::Off
-            ),
+            crumb(Doc::Effects, (Row::All, Target::AllDevices), &none),
             "No device is ready to light yet"
-        );
-    }
-
-    /// Checks the Settings line: short whether saving works, the file itself left to About.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn the_settings_line_says_whether_saving_works() {
-        let list = crate::sample::devices().unwrap();
-        assert_eq!(
-            crumb(
-                Doc::Settings,
-                (Row::All, Target::AllDevices),
-                &list,
-                Saving::Off
-            ),
-            "Not saved: no config folder"
-        );
-        assert_eq!(
-            crumb(
-                Doc::Settings,
-                (Row::All, Target::AllDevices),
-                &list,
-                Saving::Saved
-            ),
-            "Preferences saved"
-        );
-        assert_eq!(
-            crumb(
-                Doc::Settings,
-                (Row::All, Target::AllDevices),
-                &list,
-                Saving::NotWritten
-            ),
-            "Preferences not written yet"
-        );
-        assert_eq!(
-            crumb(
-                Doc::Settings,
-                (Row::All, Target::AllDevices),
-                &list,
-                Saving::Failed("disk full")
-            ),
-            "Not saved: disk full"
         );
     }
 
@@ -499,13 +438,12 @@ mod tests {
     fn the_facts_line_never_repeats_the_title() {
         let list = crate::sample::devices().unwrap();
         let hub = list.devices().first().unwrap().id();
-        let saved = Saving::Saved;
         let at = |doc, row: Row| {
             let target = match row.pick() {
                 Pick::All => Target::AllDevices,
                 Pick::Device(id) => Target::Device(id),
             };
-            crumb(doc, (row, target), &list, saved)
+            crumb(doc, (row, target), &list)
         };
         assert_eq!(
             at(Doc::Lights, Row::All),
@@ -531,7 +469,6 @@ mod tests {
             (Doc::Lights, Row::All),
             (Doc::Effects, Row::All),
             (Doc::Layout, Row::All),
-            (Doc::Settings, Row::All),
         ];
         places.extend(
             list.devices()

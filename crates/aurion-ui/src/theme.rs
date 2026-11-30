@@ -228,8 +228,6 @@ pub(crate) const DIVIDER_GRAB: Pixels = px(5.);
 pub(crate) const HEX_INPUT_WIDTH: Pixels = px(96.);
 /// The LED count input's width.
 pub(crate) const COUNT_INPUT_WIDTH: Pixels = px(72.);
-/// The widest the Settings rows run.
-pub(crate) const SETTINGS_WIDTH: Pixels = px(560.);
 /// The size the window opens at.
 pub(crate) const WINDOW_OPEN: (f32, f32) = (1180., 760.);
 /// The smallest the window may be made.

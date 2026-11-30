@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use aurion_core::EffectKind;
 use aurion_proto::{DeviceId, DeviceList};
 
-use crate::app::Side;
 use crate::model::Pick;
 use crate::nav::Nav;
 
@@ -22,8 +21,6 @@ pub(crate) enum Doc {
     Effect(EffectKind),
     /// The layout canvas.
     Layout,
-    /// The settings.
-    Settings,
 }
 
 /// An action a page's header offers.
@@ -33,15 +30,6 @@ pub(crate) enum PageAction {
     Details,
     /// Reduce the LED animation the page shows.
     Pause,
-}
-
-/// Whether a page has the Lighting inspector beside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Inspector {
-    /// Beside it, open or closed as the user left it.
-    Offered,
-    /// Not beside it, whatever its kept state: its controls have nothing to do with the page.
-    Hidden,
 }
 
 /// Where the user is as the preferences keep it: the page, and on the lights' page whose
@@ -61,35 +49,16 @@ impl Doc {
             Self::Lights => Nav::Devices,
             Self::Effects | Self::Effect(_) => Nav::Effects,
             Self::Layout => Nav::Layout,
-            Self::Settings => Nav::Settings,
-        }
-    }
-
-    /// Returns whether the page has the inspector beside it: every page but Settings.
-    pub(crate) const fn inspector(self) -> Inspector {
-        match self {
-            Self::Lights | Self::Effects | Self::Effect(_) | Self::Layout => Inspector::Offered,
-            Self::Settings => Inspector::Hidden,
-        }
-    }
-
-    /// Returns whether the panel on `side` is beside the page: the left one always, the
-    /// inspector as [`Doc::inspector`] says.
-    pub(crate) const fn offers(self, side: Side) -> Inspector {
-        match side {
-            Side::Left => Inspector::Offered,
-            Side::Right => self.inspector(),
         }
     }
 
     /// Returns the actions the page's header offers: only those that do something on it.
     /// Details is about the lights the list selects, so only their stage has it; pause is
-    /// for pages that animate LEDs.
+    /// for the other pages, which animate LEDs too.
     pub(crate) const fn actions(self) -> &'static [PageAction] {
         match self {
             Self::Lights => &[PageAction::Details, PageAction::Pause],
             Self::Effects | Self::Effect(_) | Self::Layout => &[PageAction::Pause],
-            Self::Settings => &[],
         }
     }
 }
@@ -164,11 +133,10 @@ mod tests {
         assert_eq!(Doc::Effects.nav(), Nav::Effects);
         assert_eq!(Doc::Effect(EffectKind::Wave).nav(), Nav::Effects);
         assert_eq!(Doc::Layout.nav(), Nav::Layout);
-        assert_eq!(Doc::Settings.nav(), Nav::Settings);
     }
 
-    /// Checks each page's header actions: details and pause on the lights, pause where LEDs
-    /// animate, and nothing on Settings, where neither does anything.
+    /// Checks each page's header actions: details and pause on the lights, pause on the other
+    /// pages.
     ///
     /// # Panics
     ///
@@ -180,37 +148,6 @@ mod tests {
         assert_eq!(Doc::Effects.actions(), [PageAction::Pause]);
         assert_eq!(Doc::Effect(EffectKind::Wave).actions(), [PageAction::Pause]);
         assert_eq!(Doc::Layout.actions(), [PageAction::Pause]);
-        assert_eq!(Doc::Settings.actions(), []);
-    }
-
-    /// Checks which panels a page offers: the left one everywhere, the inspector everywhere
-    /// but Settings, where its toggle and its shortcut leave it alone.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn settings_offers_the_left_panel_only() {
-        assert_eq!(Doc::Settings.offers(Side::Left), Inspector::Offered);
-        assert_eq!(Doc::Settings.offers(Side::Right), Inspector::Hidden);
-        assert_eq!(Doc::Layout.offers(Side::Right), Inspector::Offered);
-    }
-
-    /// Checks which pages have the inspector: every one but Settings.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn settings_alone_hides_the_inspector() {
-        assert_eq!(Doc::Settings.inspector(), Inspector::Hidden);
-        assert_eq!(Doc::Lights.inspector(), Inspector::Offered);
-        assert_eq!(Doc::Effects.inspector(), Inspector::Offered);
-        assert_eq!(
-            Doc::Effect(EffectKind::Wave).inspector(),
-            Inspector::Offered
-        );
-        assert_eq!(Doc::Layout.inspector(), Inspector::Offered);
     }
 
     /// Checks the tree's rows: zones show only under an expanded device, and the arrows stop

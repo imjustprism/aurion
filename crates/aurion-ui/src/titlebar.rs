@@ -1,8 +1,7 @@
 //! The titlebar: the app menu's button, the mark and name, the profile chooser, a sample
 //! label, and a group of small shortcut buttons: the command palette and the panel toggles.
 //!
-//! The quiet label shows while the devices are samples; the inspector's toggle shows only on
-//! a page that has the inspector.
+//! The quiet label shows while the devices are samples.
 //!
 //! The buttons are Windows caption areas, so the system moves, minimises, maximises and
 //! closes the window, and double-clicking the drag area maximises it.
@@ -25,41 +24,33 @@ use crate::kit::icon_button::{action_button, icon_button};
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
 use crate::kit::tooltip::{Show, Tip};
-use crate::nav::Nav;
 use crate::palette::{Base, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::{Doc, Inspector};
 
 /// The brand mark's ring, its width and its corner radius: a quarter of the 12 px mark.
 const MARK_RING: Pixels = px(3.);
 
-/// Returns the titlebar's shortcut buttons for page `doc`, left to right.
-///
-/// That is the command palette, then the toggle of each panel the page has, each bright while
-/// its panel is open, as `shown` says, left first.
-fn shortcuts(doc: Doc, shown: [Shown; 2]) -> impl Iterator<Item = (Action, Selection)> {
+/// Returns the titlebar's shortcut buttons, left to right: the command palette, then each
+/// panel's toggle, bright while `shown` says the panel is open, left first.
+fn shortcuts(shown: [Shown; 2]) -> impl Iterator<Item = (Action, Selection)> {
     let panels = Side::VARIANTS
         .iter()
         .zip(shown)
-        .filter(move |(side, _)| doc.offers(**side) == Inspector::Offered)
         .map(|(side, shown)| (Action::Toggle(*side), Selection::of(&shown, &Shown::Open)));
     std::iter::once((Action::Palette, Selection::Unselected)).chain(panels)
 }
 
-/// Returns the app menu's actions for page `doc` while the theme shown is of `base`, in
-/// groups: settings; the theme switch and the command palette; the panel toggles the page
-/// has; quitting.
-fn app_menu_actions(doc: Doc, base: Base) -> Vec<Vec<Action>> {
-    let panels = Side::VARIANTS
-        .iter()
-        .filter(|side| doc.offers(**side) == Inspector::Offered)
-        .map(|side| Action::Toggle(*side))
-        .collect();
+/// Returns the app menu's actions while the theme shown is of `base`, in groups: settings;
+/// the theme switch and the command palette; the panel toggles; quitting.
+fn app_menu_actions(base: Base) -> Vec<Vec<Action>> {
     vec![
-        vec![Action::Go(Nav::Settings)],
+        vec![Action::Settings],
         vec![Action::theme_switch(base), Action::Palette],
-        panels,
+        Side::VARIANTS
+            .iter()
+            .map(|side| Action::Toggle(*side))
+            .collect(),
         vec![Action::Quit],
     ]
 }
@@ -67,7 +58,7 @@ fn app_menu_actions(doc: Doc, base: Base) -> Vec<Vec<Action>> {
 /// Returns the app menu opened from `at`: [`app_menu_actions`] as rows with their icons,
 /// words and shortcuts from the action table.
 fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let groups = app_menu_actions(screen.doc, pal(cx).base)
+    let groups = app_menu_actions(pal(cx).base)
         .into_iter()
         .map(|group| {
             group
@@ -122,7 +113,7 @@ fn sample_label(screen: &Lights, cx: &Context<'_, Lights>) -> Option<impl IntoEl
 }
 
 /// Returns one window button of `area`, drawn with `glyph` and named `name`.
-fn window_button(
+pub(crate) fn window_button(
     area: WindowControlArea,
     glyph: IconName,
     name: &'static str,
@@ -207,7 +198,7 @@ pub(crate) fn titlebar(
                 .gap(theme::SPACE_2)
                 .pr(theme::SPACE_8)
                 .children(
-                    shortcuts(screen.doc, [screen.left.shown(), screen.right.shown()])
+                    shortcuts([screen.left.shown(), screen.right.shown()])
                         .zip(0_u64..)
                         .map(|((action, state), index)| {
                             let key = ElementId::NamedInteger("top".into(), index);
@@ -239,8 +230,8 @@ pub(crate) fn titlebar(
 mod tests {
     use super::*;
 
-    /// Checks the app menu's groups: settings, the theme switch and palette, the page's panel
-    /// toggles, quitting; Settings has no inspector toggle.
+    /// Checks the app menu's groups: settings, the theme switch and palette, the panel
+    /// toggles, quitting.
     ///
     /// # Panics
     ///
@@ -248,43 +239,30 @@ mod tests {
     #[test]
     fn the_app_menu_lists_real_actions() {
         assert_eq!(
-            app_menu_actions(Doc::Lights, Base::Dark),
+            app_menu_actions(Base::Dark),
             [
-                vec![Action::Go(Nav::Settings)],
+                vec![Action::Settings],
                 vec![Action::theme_switch(Base::Dark), Action::Palette],
                 vec![Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
                 vec![Action::Quit],
             ]
         );
-        assert_eq!(
-            app_menu_actions(Doc::Settings, Base::Light).get(2),
-            Some(&vec![Action::Toggle(Side::Left)])
-        );
     }
 
-    /// Checks the shortcut group: the palette, then the panels the page has, each bright while
-    /// its panel is open; Settings has no inspector toggle.
+    /// Checks the shortcut group: the palette, then both panels, each bright while open.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_shortcuts_follow_the_page_panels() {
-        let lights: Vec<_> = shortcuts(Doc::Lights, [Shown::Open, Shown::Closed]).collect();
+    fn the_shortcuts_follow_the_panels() {
+        let shown: Vec<_> = shortcuts([Shown::Open, Shown::Closed]).collect();
         assert_eq!(
-            lights,
+            shown,
             [
                 (Action::Palette, Selection::Unselected),
                 (Action::Toggle(Side::Left), Selection::Selected),
                 (Action::Toggle(Side::Right), Selection::Unselected),
-            ]
-        );
-        let settings: Vec<_> = shortcuts(Doc::Settings, [Shown::Closed, Shown::Open]).collect();
-        assert_eq!(
-            settings,
-            [
-                (Action::Palette, Selection::Unselected),
-                (Action::Toggle(Side::Left), Selection::Unselected),
             ]
         );
     }

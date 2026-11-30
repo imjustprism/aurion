@@ -1,0 +1,627 @@
+//! The settings window, its own window beside the main one.
+//!
+//! A search field and the categories sit at the left and, on a sheet at the right, each
+//! setting is a row of its title, a muted line on what it does and its control.
+//!
+//! The rows are one table ([`Setting`]), each in one [`Category`]. The window is a view over the
+//! app's own state: every control runs the same command the main window's would, so the
+//! preferences keep one writer and the save state shown is the saver's own.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::TitleBar;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, Div, ElementId,
+    Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowControlArea, WindowOptions, div, px, size,
+};
+use strum::VariantArray as _;
+
+use crate::actions::MAX_QUERY;
+use crate::app::{Choice, Lights, Motion};
+use crate::kit::input::{Entry, Script, text_input};
+use crate::kit::row::{list_row, row_content, row_name};
+use crate::kit::select::{MIXED, Wiring, select};
+use crate::kit::swatch::chips;
+use crate::kit::switch::switch;
+use crate::palette::{SYSTEM, pal};
+use crate::prefs::Saving;
+use crate::selection::Selection;
+use crate::theme::{self, Face};
+use crate::titlebar::window_button;
+
+/// The window's size when it opens.
+const OPEN: (f32, f32) = (760., 560.);
+/// The smallest the window may be made.
+const LEAST: (f32, f32) = (600., 420.);
+/// The width of the column holding the search field and the categories.
+const SIDE: f32 = 208.;
+/// The widest a setting's control runs.
+const CONTROL_WIDTH: f32 = 200.;
+
+/// A group of settings, a row of the window's category list; [`Category::VARIANTS`] lists
+/// them in the list's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
+pub(crate) enum Category {
+    /// The theme.
+    Appearance,
+    /// The LED animation and the preferences file.
+    General,
+    /// The version and what the app is built with.
+    About,
+}
+
+impl Category {
+    /// Returns the category's name.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::General => "General",
+            Self::About => "About",
+        }
+    }
+}
+
+/// One setting or fact of the window; [`Setting::VARIANTS`] lists them in the window's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
+pub(crate) enum Setting {
+    /// The theme select.
+    Theme,
+    /// Reduced LED animation.
+    ReduceMotion,
+    /// Where the preferences are kept, and whether the last write took.
+    Preferences,
+    /// The version.
+    Version,
+    /// The toolkit the window is drawn with.
+    Interface,
+    /// The typefaces.
+    Fonts,
+    /// The icons.
+    Icons,
+    /// Where the devices shown come from.
+    Devices,
+}
+
+impl Setting {
+    /// Returns the setting's category, title and the line on what it does.
+    const fn facts(self) -> (Category, &'static str, &'static str) {
+        match self {
+            Self::Theme => (
+                Category::Appearance,
+                "Theme",
+                "The window's colours; System follows the Windows light or dark setting.",
+            ),
+            Self::ReduceMotion => (
+                Category::General,
+                "Reduce LED animation",
+                "Draws the LED previews at 30 frames a second instead of 60, for less load.",
+            ),
+            Self::Preferences => (
+                Category::General,
+                "Preferences file",
+                "Keeps the theme, the panels and the page shown between runs.",
+            ),
+            Self::Version => (Category::About, "Version", "This build of Aurion."),
+            Self::Interface => (
+                Category::About,
+                "Interface",
+                "The toolkit the window is drawn with.",
+            ),
+            Self::Fonts => (Category::About, "Fonts", "The typefaces and their licence."),
+            Self::Icons => (
+                Category::About,
+                "Icons",
+                "Where the icons come from and their licence.",
+            ),
+            Self::Devices => (
+                Category::About,
+                "Devices",
+                "Where the devices shown come from.",
+            ),
+        }
+    }
+
+    /// Returns whether the setting's title or line holds `query`, ignoring case.
+    fn matches(self, query: &str) -> bool {
+        let (_, title, line) = self.facts();
+        [title, line]
+            .iter()
+            .any(|text| text.to_lowercase().contains(query))
+    }
+}
+
+/// Returns the settings shown, in groups by category.
+///
+/// Those are the settings of `category` while `query` is blank, else every setting whose title
+/// or line holds the query, ignoring case and only its first [`MAX_QUERY`] characters, in each
+/// category that has one.
+pub(crate) fn shown(category: Category, query: &str) -> Vec<(Category, Vec<Setting>)> {
+    let query: String = query
+        .trim()
+        .chars()
+        .take(MAX_QUERY)
+        .flat_map(char::to_lowercase)
+        .collect();
+    Category::VARIANTS
+        .iter()
+        .filter(|each| !query.is_empty() || **each == category)
+        .map(|each| {
+            let settings = Setting::VARIANTS
+                .iter()
+                .copied()
+                .filter(|setting| setting.facts().0 == *each && setting.matches(&query))
+                .collect::<Vec<_>>();
+            (*each, settings)
+        })
+        .filter(|(_, settings)| !settings.is_empty())
+        .collect()
+}
+
+/// The settings window's state, held by the app.
+pub(crate) struct SettingsState {
+    /// The window while it is open.
+    window: Option<AnyWindowHandle>,
+    /// The category shown while the search is blank.
+    pub(crate) category: Category,
+    /// The search field, while the window is open.
+    query: Option<Entity<InputState>>,
+}
+
+impl SettingsState {
+    /// Returns whether the window is open, as far as the app has heard.
+    pub(crate) const fn is_open(&self) -> bool {
+        self.window.is_some()
+    }
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            window: None,
+            category: Category::Appearance,
+            query: None,
+        }
+    }
+}
+
+/// The settings window's root view: it draws the app's settings and follows its changes.
+struct SettingsView {
+    /// The app.
+    lights: Entity<Lights>,
+    /// The app's and the search field's subscriptions, held for the window's life.
+    _subscriptions: [Subscription; 2],
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let body = self
+            .lights
+            .update(cx, |lights, cx| body(lights, window, cx));
+        div()
+            .size_full()
+            .font_family(cx.theme().font_family.clone())
+            .text_color(pal(cx).text)
+            .child(body)
+    }
+}
+
+impl Lights {
+    /// Opens the settings window, or brings it to the front when it is open; once this update
+    /// ends, since the new window draws the app at once.
+    pub(crate) fn open_settings(&self, cx: &mut Context<'_, Self>) {
+        let lights = cx.entity();
+        let open = self.settings.window;
+        App::defer(cx, move |cx| show(&lights, open, cx));
+    }
+
+    /// Closes the settings window, when it is open.
+    pub(crate) fn close_settings(&mut self, cx: &mut App) {
+        if let Some(open) = self.settings.window.take() {
+            open.update(cx, |_, window, _| window.remove_window())
+                .unwrap_or_default();
+        }
+        self.settings.query = None;
+    }
+}
+
+/// Brings the settings window `open` to the front, or opens it when it is gone, and tells
+/// `lights` about the window it opened.
+fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
+    if let Some(open) = open
+        && open
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+    let (width, height) = OPEN;
+    let (least_width, least_height) = LEAST;
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(width), px(height)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(least_width), px(least_height))),
+        window_background: WindowBackgroundAppearance::Opaque,
+        app_id: Some("aurion".to_owned()),
+        ..TitleBar::window_options()
+    };
+    let mut field = None;
+    let watched = lights.clone();
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
+        field = Some(query.clone());
+        cx.new(|cx| SettingsView {
+            _subscriptions: [
+                cx.observe(&watched, |_, _, cx| cx.notify()),
+                cx.subscribe(&query, |_, _, _: &InputEvent, cx| cx.notify()),
+            ],
+            lights: watched,
+        })
+    });
+    match opened {
+        Ok((handle, _)) => lights.update(cx, |lights, cx| {
+            lights.settings.window = Some(handle);
+            lights.settings.query = field;
+            cx.notify();
+        }),
+        Err(error) => crate::report(&error),
+    }
+}
+
+/// Returns the window's titlebar: its name in the drag area, and the window buttons.
+fn titlebar(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .h(theme::TITLEBAR)
+        .child(
+            Face::Strong
+                .apply(div().id("settings-drag"), cx)
+                .window_control_area(WindowControlArea::Drag)
+                .flex()
+                .flex_1()
+                .items_center()
+                .h_full()
+                .pl(theme::SPACE_12)
+                .child("Settings"),
+        )
+        .child(window_button(
+            WindowControlArea::Min,
+            IconName::Minus,
+            "Minimise",
+            cx,
+        ))
+        .child(window_button(
+            WindowControlArea::Close,
+            IconName::Close,
+            "Close",
+            cx,
+        ))
+}
+
+/// Whether the search field holds a query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Search {
+    /// It is blank: the chosen category shows.
+    Blank,
+    /// It holds a query: the settings matching it show, from every category.
+    Typed,
+}
+
+/// Returns the column of the search field and the categories, the one shown chosen while
+/// the search is blank.
+fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Lights>) -> Div {
+    let field = screen.settings.query.as_ref().map(|query| {
+        text_input(
+            (query, Entry::Fine, Script::Words),
+            px(SIDE) - theme::SPACE_8 * 2.,
+            window,
+            cx,
+        )
+    });
+    let rows = Category::VARIANTS.iter().copied().map(|category| {
+        let key = ElementId::Name(format!("settings-{}", category.name()).into());
+        let chosen = match search {
+            Search::Typed => Selection::Unselected,
+            Search::Blank => Selection::of(&category, &screen.settings.category),
+        };
+        let content = |level| row_content().child(row_name(category.name(), level, cx));
+        list_row((&key, 0), chosen, content, screen, cx).on_click(cx.listener(
+            move |this, _: &ClickEvent, win, cx| {
+                this.settings.category = category;
+                if let Some(query) = this.settings.query.clone() {
+                    query.update(cx, |query, cx| query.set_value("", win, cx));
+                }
+                cx.notify();
+            },
+        ))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .gap(theme::SPACE_2)
+        .w(px(SIDE))
+        .pt(theme::SPACE_8)
+        .child(div().px(theme::SPACE_8).pb(theme::SPACE_8).children(field))
+        .children(rows)
+}
+
+/// Returns the control or value of `setting` at the right of its row.
+fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    let value = |text: SharedString| {
+        Face::Small
+            .apply(div(), cx)
+            .text_color(pal(cx).text)
+            .max_w(px(CONTROL_WIDTH * 1.5))
+            .truncate()
+            .child(text)
+            .into_any_element()
+    };
+    match setting {
+        Setting::Theme => theme_select(screen, cx),
+        Setting::ReduceMotion => switch(
+            "reduce-motion",
+            "Reduce LED animation",
+            Selection::of(&screen.motion, &Motion::Reduced),
+            screen.accent,
+            cx,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx)))
+        .into_any_element(),
+        Setting::Preferences => div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .child(value(
+                screen
+                    .saver
+                    .shown()
+                    .unwrap_or("Not kept: no config folder")
+                    .to_owned()
+                    .into(),
+            ))
+            .child(
+                Face::Small
+                    .apply(div(), cx)
+                    .text_color(pal(cx).text_3)
+                    .child(saving_line(screen.saver.saving())),
+            )
+            .into_any_element(),
+        Setting::Version => value(env!("CARGO_PKG_VERSION").into()),
+        Setting::Interface => value("GPUI through gpui-kit 0.11.0".into()),
+        Setting::Fonts => value("IBM Plex, SIL OFL 1.1".into()),
+        Setting::Icons => value("Lucide, ISC; the most seen redrawn for Aurion".into()),
+        Setting::Devices => value("Samples".into()),
+    }
+}
+
+/// Returns whether the preferences' last write took, as `saving` says, in words.
+fn saving_line(saving: Saving<'_>) -> String {
+    match saving {
+        Saving::Off => "Not saved: no config folder".to_owned(),
+        Saving::NotWritten => "Not written yet".to_owned(),
+        Saving::Saved => "Saved".to_owned(),
+        Saving::Failed(cause) => format!("Not saved: {cause}"),
+    }
+}
+
+/// Returns the preview chips of theme `choice`; System's are those of the theme the system's
+/// setting gives now.
+fn preview(choice: Choice, screen: &Lights, cx: &App) -> AnyElement {
+    chips(&screen.palette_of(choice, cx.window_appearance()), cx).into_any_element()
+}
+
+/// Returns the theme select: System, then every theme on offer, each with its chips.
+fn theme_select(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    let options: Vec<(SharedString, Choice)> = std::iter::once((SYSTEM.into(), Choice::System))
+        .chain(
+            screen
+                .themes
+                .iter()
+                .map(|(id, theme)| (theme.name.clone(), Choice::Theme(id))),
+        )
+        .collect();
+    let wiring = Wiring {
+        state: |this| &mut this.selects.theme,
+        pick: Lights::choose_theme,
+        trails: Some((preview, preview)),
+        none: MIXED,
+    };
+    div()
+        .w(px(CONTROL_WIDTH))
+        .child(select(
+            "theme",
+            (options, Some(screen.choice)),
+            (&screen.selects.theme, wiring),
+            screen,
+            cx,
+        ))
+        .into_any_element()
+}
+
+/// Returns one setting's row: its title over its line at the left, its control at the right,
+/// a hairline under it.
+fn row(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let (_, title, line) = setting.facts();
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::SPACE_24)
+        .py(theme::SPACE_12)
+        .border_b(theme::HAIRLINE)
+        .border_color(pal(cx).border_soft)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(theme::SPACE_2)
+                .child(Face::Ui.apply(div(), cx).child(title))
+                .child(
+                    Face::Small
+                        .apply(div(), cx)
+                        .text_color(pal(cx).text_3)
+                        .child(line),
+                ),
+        )
+        .child(div().flex_shrink_0().child(control(setting, screen, cx)))
+}
+
+/// Returns the sheet of the settings shown: each group's name, then its rows; or a line
+/// saying nothing matches.
+fn sheet(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let groups = shown(screen.settings.category, query);
+    let none = groups.is_empty().then(|| {
+        Face::Small
+            .apply(div(), cx)
+            .text_color(pal(cx).text_3)
+            .child("No setting matches the search.")
+    });
+    div()
+        .id("settings-sheet")
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .overflow_y_scroll()
+        .bg(pal(cx).center)
+        .border_t(theme::HAIRLINE)
+        .border_l(theme::HAIRLINE)
+        .border_color(pal(cx).border)
+        .rounded_tl(theme::RADIUS_CARD)
+        .px(theme::SPACE_24)
+        .py(theme::SPACE_12)
+        .children(none)
+        .children(groups.into_iter().map(|(category, settings)| {
+            div()
+                .flex()
+                .flex_col()
+                .pb(theme::SPACE_24)
+                .child(
+                    Face::Page
+                        .apply(div(), cx)
+                        .py(theme::SPACE_8)
+                        .child(category.name()),
+                )
+                .children(settings.into_iter().map(|setting| row(setting, screen, cx)))
+        }))
+}
+
+/// Returns the window's whole body, built over the app's state in `window`.
+fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+    screen.clock = cx
+        .background_executor()
+        .now()
+        .saturating_duration_since(screen.epoch);
+    let query = screen
+        .settings
+        .query
+        .as_ref()
+        .map(|query| query.read(cx).value())
+        .unwrap_or_default();
+    let search = if query.trim().is_empty() {
+        Search::Blank
+    } else {
+        Search::Typed
+    };
+    let element = div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .bg(pal(cx).panel)
+        .child(titlebar(cx))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(side(screen, search, window, cx))
+                .child(sheet(screen, &query, cx)),
+        )
+        .into_any_element();
+    if screen.fades.moving() {
+        window.request_animation_frame();
+    }
+    element
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns the groups [`shown`] gives, as category and setting names.
+    fn names(category: Category, query: &str) -> Vec<(&'static str, Vec<&'static str>)> {
+        shown(category, query)
+            .into_iter()
+            .map(|(category, settings)| {
+                let titles = settings.iter().map(|setting| setting.facts().1).collect();
+                (category.name(), titles)
+            })
+            .collect()
+    }
+
+    /// Checks the rows shown with a blank search: the category's own, in order.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_blank_search_shows_the_category() {
+        assert_eq!(
+            names(Category::General, "  "),
+            [("General", vec!["Reduce LED animation", "Preferences file"])]
+        );
+        assert_eq!(
+            names(Category::Appearance, ""),
+            [("Appearance", vec!["Theme"])]
+        );
+    }
+
+    /// Checks the search: titles and lines in any case, across categories, nothing for no
+    /// match, and only the first 64 characters of a long query looked at.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_search_matches_titles_and_lines() {
+        assert_eq!(
+            names(Category::Appearance, "LICENCE"),
+            [("About", vec!["Fonts", "Icons"])]
+        );
+        assert_eq!(
+            names(Category::About, "windows"),
+            [("Appearance", vec!["Theme"])]
+        );
+        assert_eq!(
+            names(Category::About, "frames"),
+            [("General", vec!["Reduce LED animation"])]
+        );
+        let none: Vec<(&str, Vec<&str>)> = Vec::new();
+        assert_eq!(names(Category::About, "bluetooth"), none);
+        assert_eq!(names(Category::About, &"a".repeat(10_000)), none);
+    }
+
+    /// Checks the save state's words: one for each outcome, the cause kept.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_save_state_is_said_truthfully() {
+        assert_eq!(saving_line(Saving::Off), "Not saved: no config folder");
+        assert_eq!(saving_line(Saving::NotWritten), "Not written yet");
+        assert_eq!(saving_line(Saving::Saved), "Saved");
+        assert_eq!(
+            saving_line(Saving::Failed("disk full")),
+            "Not saved: disk full"
+        );
+    }
+}

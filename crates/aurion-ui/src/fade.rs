@@ -213,6 +213,12 @@ impl Fades {
         fade.level(now, self.length)
     }
 
+    /// Returns whether any fade moved since the last [`Fades::take_moving`], leaving that to
+    /// it; a second window drawn over the same fades asks for frames by it.
+    pub(crate) fn moving(&self) -> bool {
+        self.moving.get()
+    }
+
     /// Returns whether any fade moved since the last call, forgets the popovers this render
     /// did not draw, and starts the next render's count.
     pub(crate) fn take_moving(&self) -> bool {

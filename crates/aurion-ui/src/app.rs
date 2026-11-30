@@ -43,8 +43,9 @@ use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::panel::Panel;
 use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
+use crate::settings::SettingsState;
 use crate::setup::SetupForm;
-use crate::workspace::{Direction, Doc, Inspector, Row, rows, step};
+use crate::workspace::{Direction, Doc, Row, rows, step};
 use crate::{centre, finder, left, lists, sample, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
@@ -337,6 +338,8 @@ pub(crate) struct Lights {
     pub(crate) chooser: Chooser,
     /// The app menu while it is open, and where.
     pub(crate) app_menu: Option<Anchor>,
+    /// The settings window's state.
+    pub(crate) settings: SettingsState,
     /// The command palette while it is open.
     pub(crate) finder: Option<Finder>,
     /// The device whose menu is open, and where.
@@ -423,12 +426,15 @@ fn subscriptions(
     held
 }
 
-/// Writes the preferences due when the window closes.
+/// Writes the preferences due when the window closes, and closes the settings window with it.
 fn flush_on_close(window: &Window, cx: &Context<'_, Lights>) {
     let lights = cx.weak_entity();
     window.on_window_should_close(cx, move |_, cx| {
         lights
-            .update(cx, |lights, _| lights.flush_prefs())
+            .update(cx, |lights, cx| {
+                lights.flush_prefs();
+                lights.close_settings(cx);
+            })
             .unwrap_or_default();
         true
     });
@@ -508,6 +514,7 @@ impl Lights {
             shelf: boot.shelf,
             chooser: Chooser::default(),
             app_menu: None,
+            settings: SettingsState::default(),
             finder: None,
             _subscriptions: subscriptions,
         };
@@ -582,7 +589,6 @@ impl Lights {
             Nav::Devices => (Doc::Lights, Shown::Open),
             Nav::Effects => (Doc::Effects, Shown::Open),
             Nav::Layout => (Doc::Layout, self.left.shown()),
-            Nav::Settings => (Doc::Settings, self.left.shown()),
         };
         if self.left.shown() != list {
             self.toggle_dock(Side::Left, cx);
@@ -657,13 +663,8 @@ impl Lights {
         cx.notify();
     }
 
-    /// Opens or closes the dock on `side`, unless the page has no such panel: then nothing
-    /// changes, so leaving the page finds it as it was.
+    /// Opens or closes the dock on `side`.
     pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
-        match self.doc.offers(side) {
-            Inspector::Offered => {}
-            Inspector::Hidden => return,
-        }
         let shown = match side {
             Side::Left => self.left.shown(),
             Side::Right => self.right.shown(),
@@ -949,13 +950,9 @@ impl Render for Lights {
             })
             .children(lists::device_menu(self, cx))
             .children(finder::finder(self, window, cx));
-        let docks = [(Side::Left, self.left), (Side::Right, self.right)];
-        let moving = docks
+        let moving = [self.left, self.right]
             .iter()
-            .any(|(side, panel)| match self.doc.offers(*side) {
-                Inspector::Offered => panel.moving(self.clock),
-                Inspector::Hidden => false,
-            });
+            .any(|panel| panel.moving(self.clock));
         if self.fades.take_moving() || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }

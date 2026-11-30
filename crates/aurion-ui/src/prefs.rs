@@ -286,7 +286,6 @@ fn doc_word(spot: Spot) -> String {
         Doc::Effects => "effects".to_owned(),
         Doc::Effect(effect) => format!("effect:{}", word(effect)),
         Doc::Layout => "layout".to_owned(),
-        Doc::Settings => "settings".to_owned(),
     }
 }
 
@@ -306,7 +305,7 @@ fn doc_of(text: &str) -> Option<Spot> {
         }
         Some(("effect", effect)) => from_word::<EffectKind>(effect).map(|e| page(Doc::Effect(e))),
         Some(_) => None,
-        None => [Doc::Lights, Doc::Effects, Doc::Layout, Doc::Settings]
+        None => [Doc::Lights, Doc::Effects, Doc::Layout]
             .into_iter()
             .map(page)
             .find(|spot| doc_word(*spot) == text),
@@ -492,7 +491,7 @@ impl Lights {
                 doc: self.doc,
                 pick: match self.doc {
                     Doc::Lights => self.row.pick(),
-                    Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => Pick::All,
+                    Doc::Effects | Doc::Effect(_) | Doc::Layout => Pick::All,
                 },
             },
             window: Some(WindowPlace { bounds, state }),
@@ -913,7 +912,6 @@ mod tests {
             at(Doc::Effect(EffectKind::ColourCycle), Pick::All),
             at(Doc::Layout, Pick::All),
             at(Doc::Effects, Pick::All),
-            at(Doc::Settings, Pick::All),
         ] {
             assert_eq!(doc_of(&doc_word(spot)), Some(spot));
         }

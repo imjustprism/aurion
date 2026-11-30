@@ -1,7 +1,7 @@
 //! The left dock, which opens to its lists and closes to an icon rail.
 //!
-//! The navigation sits at its top, a strip of small icon buttons (Settings, the theme switch)
-//! at its bottom, and between them the page's list from [`crate::lists`]; the titlebar's
+//! The navigation sits at its top, a strip of small icon buttons (the settings window, the
+//! theme switch) at its bottom, and between them the page's list from [`crate::lists`]; the titlebar's
 //! toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one button per device; the
 //! icons keep their places while it opens and closes, and the strip wraps into a column.
 
@@ -24,7 +24,7 @@ use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
 use crate::model::{self, kind_icon};
-use crate::nav::{Nav, Place};
+use crate::nav::Nav;
 use crate::palette::{Base, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
@@ -137,20 +137,16 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
-/// Returns the footer's actions, left to right: each navigation entry pinned at the bottom,
-/// then the theme switch for a theme of `base` ([`Action::theme_switch`]).
-fn footer_actions(base: Base) -> impl Iterator<Item = Action> {
-    Nav::VARIANTS
-        .iter()
-        .filter(|nav| nav.place() == Place::Bottom)
-        .map(|nav| Action::Go(*nav))
-        .chain(std::iter::once(Action::theme_switch(base)))
+/// Returns the footer's actions, left to right: the settings window, then the theme switch
+/// for a theme of `base` ([`Action::theme_switch`]).
+const fn footer_actions(base: Base) -> [Action; 2] {
+    [Action::Settings, Action::theme_switch(base)]
 }
 
 /// Returns the sidebar's footer: a strip of small icon buttons, [`footer_actions`], the
-/// shown page's in the selected tone; on the rail it wraps into the icon column.
+/// settings button bright while its window is open; on the rail it wraps into the icon
+/// column.
 fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let page = Action::Go(screen.nav());
     div()
         .flex()
         .flex_wrap()
@@ -160,10 +156,20 @@ fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .py(theme::SPACE_8)
         .children(
             footer_actions(pal(cx).base)
+                .into_iter()
                 .zip(0_u64..)
                 .map(|(action, index)| {
                     let key = ElementId::NamedInteger("footer".into(), index);
-                    action_button(key, action, Selection::of(&action, &page), screen, cx)
+                    action_button(
+                        key,
+                        action,
+                        Selection::of(
+                            &(action, screen.settings.is_open()),
+                            &(Action::Settings, true),
+                        ),
+                        screen,
+                        cx,
+                    )
                 }),
         )
 }
@@ -231,7 +237,6 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
                 Nav::Devices => lists::tree(screen, cx).into_any_element(),
                 Nav::Effects => lists::effects(screen, cx).into_any_element(),
                 Nav::Layout => lists::layout(screen, cx).into_any_element(),
-                Nav::Settings => lists::settings(screen, cx).into_any_element(),
             };
             div().opacity(faded).child(list).into_any_element()
         }
@@ -261,9 +266,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
     let open = screen.left.open(screen.clock);
     let top = Nav::VARIANTS
         .iter()
-        .copied()
-        .filter(|nav| nav.place() == Place::Top)
-        .map(|nav| nav_row(nav, open, screen, cx));
+        .map(|nav| nav_row(*nav, open, screen, cx));
     let panel = div()
         .flex()
         .flex_col()
@@ -307,18 +310,17 @@ mod tests {
     use crate::app::Choice;
     use crate::palette::ThemeId;
 
-    /// Checks the footer's actions: Settings, then the theme switch.
+    /// Checks the footer's actions: the settings window, then the theme switch.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn the_footer_holds_settings_and_the_theme_switch() {
-        let actions: Vec<Action> = footer_actions(Base::Dark).collect();
         assert_eq!(
-            actions,
+            footer_actions(Base::Dark),
             [
-                Action::Go(Nav::Settings),
+                Action::Settings,
                 Action::Theme(Choice::Theme(ThemeId::LIGHT))
             ]
         );

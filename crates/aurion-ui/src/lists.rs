@@ -25,7 +25,6 @@ use crate::kit::tooltip::Tip;
 use crate::leds;
 use crate::live::{self, Board};
 use crate::model::{self, Shared, kind_icon};
-use crate::pages::settings::Section;
 use crate::palette::pal;
 use crate::render;
 use crate::selection::Selection;
@@ -467,21 +466,6 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     this.open_doc(Doc::Layout, cx);
                 },
             ))
-        }))
-}
-
-/// Returns the settings list: one row per group.
-pub(crate) fn settings(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .children(Section::VARIANTS.iter().copied().map(|section| {
-            let content = |level| row_content().child(row_name(section.name(), level, cx));
-            let id = ElementId::Name(section.name().into());
-            list_row((&id, 0), Selection::Unselected, content, screen, cx).on_click(
-                cx.listener(|this, _: &ClickEvent, _, cx| this.open_doc(Doc::Settings, cx)),
-            )
         }))
 }
 

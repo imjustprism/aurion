@@ -30,6 +30,8 @@ pub(crate) enum Action {
     Toggle(Side),
     /// Opens the command palette.
     Palette,
+    /// Opens the settings window, or brings it to the front.
+    Settings,
     /// Selects a row of the devices tree: All lights or a device.
     Select(Row),
     /// Opens a device's LED count form.
@@ -54,7 +56,7 @@ impl Action {
             Self::Go(Nav::Devices) => &["Ctrl+1"],
             Self::Go(Nav::Effects) => &["Ctrl+2"],
             Self::Go(Nav::Layout) => &["Ctrl+3"],
-            Self::Go(Nav::Settings) => &["Ctrl+4"],
+            Self::Settings => &["Ctrl+,"],
             Self::Toggle(Side::Left) => &["Ctrl+B"],
             Self::Toggle(Side::Right) => &["Ctrl+Alt+B"],
             Self::Palette => &["Ctrl+Shift+P", "Ctrl+K"],
@@ -88,7 +90,7 @@ impl Action {
             .iter()
             .map(|nav| Self::Go(*nav))
             .chain(Side::VARIANTS.iter().map(|side| Self::Toggle(*side)))
-            .chain(std::iter::once(Self::Palette))
+            .chain([Self::Palette, Self::Settings])
     }
 
     /// Returns the action whose shortcut `keystroke` presses.
@@ -103,6 +105,7 @@ impl Action {
             Self::Toggle(Side::Left) => IconName::PanelLeft,
             Self::Toggle(Side::Right) => IconName::PanelRight,
             Self::Palette => IconName::Search,
+            Self::Settings => IconName::Settings,
             Self::Select(_) => Nav::Devices.icon(),
             Self::Counts(_) => IconName::Settings2,
             Self::CopyUsb(_) => IconName::Copy,
@@ -116,11 +119,11 @@ impl Action {
     /// Returns what the action says in the palette, or `None` when what it acts on is gone.
     pub(crate) fn label(self, screen: &Lights, cx: &App) -> Option<String> {
         Some(match self {
-            Self::Go(Nav::Settings) => "Open settings".to_owned(),
             Self::Go(nav) => format!("Go to {}", nav.name()),
             Self::Toggle(Side::Left) => "Toggle sidebar".to_owned(),
             Self::Toggle(Side::Right) => "Toggle lighting dock".to_owned(),
             Self::Palette => "Open the command palette".to_owned(),
+            Self::Settings => "Open settings".to_owned(),
             Self::Select(Row::All) => "Select All lights".to_owned(),
             Self::Select(Row::Device(id) | Row::Zone(id, _)) => {
                 format!("Select {}", named(screen, id, cx)?)
@@ -146,6 +149,7 @@ impl Action {
             Self::Go(_)
             | Self::Toggle(_)
             | Self::Palette
+            | Self::Settings
             | Self::Select(Row::All)
             | Self::Counts(_)
             | Self::CopyUsb(_)
@@ -167,6 +171,7 @@ impl Action {
             Self::Go(nav) => lights.go_to(nav, cx),
             Self::Toggle(side) => lights.toggle_dock(side, cx),
             Self::Palette => lights.open_finder(window, cx),
+            Self::Settings => lights.open_settings(cx),
             Self::Select(row) => lights.select(row, window, cx),
             Self::Counts(id) => lights.open_setup(id, window, cx),
             Self::CopyUsb(id) => {
@@ -307,7 +312,9 @@ mod tests {
     fn shortcuts_find_their_actions() {
         let key = |written: &'static str| Action::of_keystroke(&Keystroke::parse(written).unwrap());
         assert_eq!(key("ctrl-1"), Some(Action::Go(Nav::Devices)));
-        assert_eq!(key("ctrl-4"), Some(Action::Go(Nav::Settings)));
+        assert_eq!(key("ctrl-3"), Some(Action::Go(Nav::Layout)));
+        assert_eq!(key("ctrl-,"), Some(Action::Settings));
+        assert_eq!(key("ctrl-4"), None);
         assert_eq!(key("ctrl-b"), Some(Action::Toggle(Side::Left)));
         assert_eq!(key("ctrl-alt-b"), Some(Action::Toggle(Side::Right)));
         assert_eq!(key("ctrl-shift-p"), Some(Action::Palette));

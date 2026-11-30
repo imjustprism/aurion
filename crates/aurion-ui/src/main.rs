@@ -33,6 +33,7 @@ mod render;
 mod right;
 mod sample;
 mod selection;
+mod settings;
 mod setup;
 mod theme;
 mod titlebar;

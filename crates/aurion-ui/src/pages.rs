@@ -4,5 +4,4 @@
 pub(crate) mod effects;
 pub(crate) mod fit;
 pub(crate) mod layout;
-pub(crate) mod settings;
 pub(crate) mod stage;
