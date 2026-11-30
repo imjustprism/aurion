@@ -12,7 +12,7 @@ use aurion_proto::{DeviceList, Status, Target};
 use crate::app::{Fps, Lights};
 use crate::model::{self, Pick};
 use crate::nav::Nav;
-use crate::palette::pal;
+use crate::palette::{on_stage, pal};
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row};
 use crate::{left, live, pages};
@@ -196,17 +196,21 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the lights' page's one-line header: a refusal at the left while one is unanswered,
 /// the frame rate at the right when asked for; the page has no title, its drawing says it.
+///
+/// It sits on the stage colour, so it is built with the stage palette.
 fn line_header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap(theme::SPACE_8)
-        .h(theme::LINE_HEADER)
-        .px(theme::GUTTER)
-        .bg(pal(cx).stage)
-        .child(div().flex_1().min_w_0().children(refusal(screen, cx)))
-        .children(frame_rate(screen))
+    on_stage(cx, || {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(theme::SPACE_8)
+            .h(theme::LINE_HEADER)
+            .px(theme::GUTTER)
+            .bg(pal(cx).stage)
+            .child(div().flex_1().min_w_0().children(refusal(screen, cx)))
+            .children(frame_rate(screen))
+    })
 }
 
 /// Returns the frame rate's slot, painted by the live layer, while `--fps` asks for it.

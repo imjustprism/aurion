@@ -28,6 +28,7 @@ use gpui_kit::{
 
 use crate::app::{Boot, Fps, Lights, Motion};
 use crate::pace::{self, Pacer, Rate, Run};
+use crate::palette::on_stage;
 use crate::render::{self, Renderer};
 use crate::theme::Face;
 
@@ -320,9 +321,10 @@ fn paint_slots(board: &Board, at: Millis, window: &mut Window, cx: &App) -> Chan
     }
 }
 
-/// Paints the frame rate `text` at the right of `anchor`, in the small face.
+/// Paints the frame rate `text` at the right of `anchor`, in the small face of the stage
+/// palette, as the header it sits in is on the stage colour.
 fn paint_fps(text: SharedString, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    let (run, size) = Face::Small.run(text.len(), cx);
+    let (run, size) = on_stage(cx, || Face::Small.run(text.len(), cx));
     let line = window.text_system().shape_line(text, size, &[run], None);
     line.paint(
         anchor.origin,

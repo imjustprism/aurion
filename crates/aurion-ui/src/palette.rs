@@ -595,6 +595,26 @@ mod tests {
         }
     }
 
+    /// Checks the lights' page header, on the stage colour, in every built-in theme.
+    ///
+    /// Its refusal in red and its frame rate in the second text colour of the stage palette
+    /// reach 4.5:1, where Light's own red gives 3.7:1 and its second text 2.3:1.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails; the message names the theme.
+    #[test]
+    fn the_stage_header_reads_in_every_theme() {
+        for theme in built_in() {
+            let palette = theme.palette;
+            let stage = stage_palette(&palette);
+            for (name, ink) in [("red", stage.red), ("text_2", stage.text_2)] {
+                let ratio = contrast(colour::from_rgba(ink), colour::from_rgba(palette.stage));
+                assert!(ratio >= 4.5, "{} {name}: {ratio}", theme.name);
+            }
+        }
+    }
+
     /// Checks every text pair at 4.5:1 and every control boundary and the default accent at
     /// 3:1, in each built-in theme.
     ///
