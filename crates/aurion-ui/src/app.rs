@@ -20,7 +20,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    Render, Styled as _, Subscription, Window, WindowAppearance, div, px,
+    Render, ScrollHandle, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
 
 use crate::actions::Action;
@@ -303,6 +303,8 @@ pub(crate) struct Lights {
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
     /// Whether the left button went down on the colour ring and is still held.
     pub(crate) ring: Press,
+    /// Where the stage is scrolled to, while its drawing is larger than it.
+    pub(crate) stage_scroll: ScrollHandle,
     /// The sliders, hex input, window visibility and appearance subscriptions, held for the
     /// app's life.
     _subscriptions: Vec<Subscription>,
@@ -453,6 +455,7 @@ impl Lights {
             },
             menu: None,
             ring: Press::Idle,
+            stage_scroll: ScrollHandle::new(),
             refusal: None,
             saver: Saver::new(boot.config.as_deref()),
             shelf: boot.shelf,

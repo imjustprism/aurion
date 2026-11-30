@@ -1,9 +1,10 @@
 //! The stage's arrangement: what each device is drawn as, how big the fans are and where the
 //! devices without fans go.
 //!
-//! Everything fits the stage's real size. Pure: devices and sizes in, sizes out. The stage
-//! sizes every block it draws with [`Shape::size`], so what this module measures is what is
-//! drawn.
+//! Everything fits the stage's real size down to the smallest fan; past that the arrangement
+//! says it does not fit, and the stage scrolls with its scrollbar shown. Pure: devices and
+//! sizes in, sizes out. The stage sizes every block it draws with [`Shape::size`], so what
+//! this module measures is what is drawn.
 
 use aurion_proto::{Device, Status, Topology};
 
@@ -132,13 +133,25 @@ pub(crate) enum Others {
     Column,
 }
 
-/// The arrangement: the fan size in whole pixels, and where the devices without fans go.
+/// Whether an arrangement fits its stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Room {
+    /// Everything fits inside the stage's padding.
+    Fits,
+    /// Even at the smallest fan it does not, so the stage scrolls and shows its scrollbar.
+    Scrolls,
+}
+
+/// The arrangement: the fan size in whole pixels, where the devices without fans go, and
+/// whether it fits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fit {
     /// The fan size.
     pub(crate) fan: f32,
     /// Where the others go.
     pub(crate) others: Others,
+    /// Whether it fits the stage.
+    pub(crate) room: Room,
 }
 
 /// Returns the size of the devices of `shapes` with fans, side by side, at fan `fan`.
@@ -176,17 +189,17 @@ fn without_fans(shapes: &[Shape], others: Others) -> (f32, f32) {
     }
 }
 
-/// Returns the size everything in `shapes` takes, arranged as `fit` says, without the
-/// stage's padding.
-pub(crate) fn extent(fit: Fit, shapes: &[Shape]) -> (f32, f32) {
-    let (fans_width, fans_height) = with_fans(shapes, fit.fan);
-    let (others_width, others_height) = without_fans(shapes, fit.others);
+/// Returns the size everything in `shapes` takes, fans `fan` across and the others placed as
+/// `others` says, without the stage's padding.
+pub(crate) fn extent((fan, others): (f32, Others), shapes: &[Shape]) -> (f32, f32) {
+    let (fans_width, fans_height) = with_fans(shapes, fan);
+    let (others_width, others_height) = without_fans(shapes, others);
     let gap = if fans_width > 0. && others_width > 0. {
         COLUMN_GAP
     } else {
         0.
     };
-    match fit.others {
+    match others {
         Others::Absent => (fans_width, fans_height),
         Others::Beside => (
             fans_width + gap + others_width,
@@ -199,43 +212,44 @@ pub(crate) fn extent(fit: Fit, shapes: &[Shape]) -> (f32, f32) {
     }
 }
 
-/// Returns the largest whole-pixel fan within [`FAN_RANGE`] at which `shapes` placed as
-/// `others` fit `inner`, or the smallest when none does.
-fn largest_fan(inner: (f32, f32), shapes: &[Shape], others: Others) -> f32 {
+/// Returns the arrangement of `shapes` placed as `others` inside `inner`: at the largest
+/// whole-pixel fan within [`FAN_RANGE`] at which they fit, or at the smallest, scrolling, when
+/// none does.
+fn largest_fan(inner: (f32, f32), shapes: &[Shape], others: Others) -> Fit {
     let (least, most) = FAN_RANGE;
-    (least..=most)
-        .rev()
-        .map(f32::from)
-        .find(|fan| {
-            let (width, height) = extent(Fit { fan: *fan, others }, shapes);
-            width <= inner.0 && height <= inner.1
-        })
-        .unwrap_or_else(|| f32::from(least))
+    let fits = |fan: f32| {
+        let (width, height) = extent((fan, others), shapes);
+        width <= inner.0 && height <= inner.1
+    };
+    let found = (least..=most).rev().map(f32::from).find(|fan| fits(*fan));
+    Fit {
+        fan: found.unwrap_or_else(|| f32::from(least)),
+        others,
+        room: if found.is_some() {
+            Room::Fits
+        } else {
+            Room::Scrolls
+        },
+    }
 }
 
 /// Returns the arrangement of `shapes` on a stage `width` by `height`.
 ///
 /// The devices without fans go at the side while the fans stay at least [`SIDE_FAN_MIN`],
-/// else in a row under the others when it fits, else in a column under them.
+/// else in a row under the others when it fits, else in a column under them, which scrolls
+/// when even that does not fit.
 pub(crate) fn fit((width, height): (f32, f32), shapes: &[Shape]) -> Fit {
     let inner = (PADDING.mul_add(-2., width), PADDING.mul_add(-2., height));
-    let at = |others| Fit {
-        fan: largest_fan(inner, shapes, others),
-        others,
-    };
+    let at = |others| largest_fan(inner, shapes, others);
     if shapes.iter().all(Shape::has_fans) {
         return at(Others::Absent);
     }
     let beside = at(Others::Beside);
-    let fits = |fit: Fit| {
-        let (used_width, used_height) = extent(fit, shapes);
-        used_width <= inner.0 && used_height <= inner.1
-    };
-    if beside.fan >= SIDE_FAN_MIN && fits(beside) {
+    if beside.fan >= SIDE_FAN_MIN && beside.room == Room::Fits {
         return beside;
     }
     let row = at(Others::Row);
-    if fits(row) {
+    if row.room == Room::Fits {
         return row;
     }
     at(Others::Column)
@@ -286,9 +300,24 @@ mod tests {
         assert_eq!(rows(2).size(80., 230.), (230., 78.));
     }
 
-    /// Checks written-out arrangements of the samples: 640 by 600 puts the placeholders in a
-    /// row under 102 px fans; a wide stage keeps them beside at the largest fan; and a lone hub
-    /// has the stage to itself.
+    /// Returns the hub with long ports and a board of rows beside a placeholder: too much for
+    /// the smallest stages even at the smallest fan.
+    fn mixed() -> Vec<Shape> {
+        vec![
+            Shape::Drawn {
+                columns: vec![4, 2, 1],
+                rows: 1,
+            },
+            rows(3),
+            Shape::Placeholder,
+        ]
+    }
+
+    /// Checks written-out arrangements of the samples.
+    ///
+    /// 640 by 600 puts the placeholders in a row under 102 px fans; a wide stage keeps them
+    /// beside at the largest fan; a narrow stage puts them in a column under 61 px fans; and a
+    /// lone hub has the stage to itself.
     ///
     /// # Panics
     ///
@@ -300,27 +329,63 @@ mod tests {
             small,
             Fit {
                 fan: 102.,
-                others: Others::Row
+                others: Others::Row,
+                room: Room::Fits,
             }
         );
-        assert_eq!(extent(small, &samples()), (576., 476.));
+        assert_eq!(extent((small.fan, small.others), &samples()), (576., 476.));
         let wide = fit((1600., 1000.), &samples());
         assert_eq!(
             wide,
             Fit {
                 fan: 120.,
-                others: Others::Beside
+                others: Others::Beside,
+                room: Room::Fits,
             }
         );
-        assert_eq!(extent(wide, &samples()), (910., 434.));
+        assert_eq!(extent((wide.fan, wide.others), &samples()), (910., 434.));
+        let narrow = fit((478., 542.), &samples());
+        assert_eq!(
+            narrow,
+            Fit {
+                fan: 61.,
+                others: Others::Column,
+                room: Room::Fits,
+            }
+        );
+        assert_eq!(
+            extent((narrow.fan, narrow.others), &samples()),
+            (412., 433.)
+        );
         let hub = samples().into_iter().take(1).collect::<Vec<_>>();
         assert_eq!(
             fit((640., 600.), &hub),
             Fit {
                 fan: 102.,
-                others: Others::Absent
+                others: Others::Absent,
+                room: Room::Fits,
             }
         );
+    }
+
+    /// Checks a stage too small for everything even at the smallest fan: the arrangement says
+    /// it scrolls, at 48 px fans in a column, 108 px taller than the stage's inside.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn too_much_for_the_stage_scrolls() {
+        let arranged = fit((460., 520.), &mixed());
+        assert_eq!(
+            arranged,
+            Fit {
+                fan: 48.,
+                others: Others::Column,
+                room: Room::Scrolls,
+            }
+        );
+        assert_eq!(extent((48., Others::Column), &mixed()), (262., 564.));
     }
 
     /// Checks that a port of five fans sizes the stage by its real height, where three fans a
@@ -337,28 +402,22 @@ mod tests {
         }];
         let arranged = fit((800., 700.), &tall);
         assert_eq!(arranged.fan, 87.);
-        let (_, height) = extent(arranged, &tall);
+        let (_, height) = extent((arranged.fan, arranged.others), &tall);
         assert!(height <= 700. - 64.);
     }
 
-    /// Checks that every arrangement of the samples, and of a hub with long ports and a board
-    /// of rows, fits each stage from the minimum window's up, measured by the sizes the stage
-    /// draws with.
+    /// Checks that nothing overflows a stage unannounced, from the minimum window's up.
+    ///
+    /// Every arrangement of the samples fits each stage, measured by the sizes the stage draws
+    /// with; one of a hub with long ports and a board of rows fits exactly when it says so,
+    /// and otherwise says it scrolls.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn nothing_overflows_from_the_minimum_up() {
-        let mixed = vec![
-            Shape::Drawn {
-                columns: vec![4, 2, 1],
-                rows: 1,
-            },
-            rows(3),
-            Shape::Placeholder,
-        ];
-        for shapes in [samples(), mixed] {
+        for (shapes, always) in [(samples(), true), (mixed(), false)] {
             for width in (460..=1700).step_by(37) {
                 for height in (520..=1100).step_by(41) {
                     let stage = (
@@ -366,11 +425,12 @@ mod tests {
                         f32::from(u16::try_from(height).unwrap()),
                     );
                     let arranged = fit(stage, &shapes);
-                    let (used_width, used_height) = extent(arranged, &shapes);
+                    let (used_width, used_height) =
+                        extent((arranged.fan, arranged.others), &shapes);
                     let fits = PADDING.mul_add(2., used_width) <= stage.0
                         && PADDING.mul_add(2., used_height) <= stage.1;
-                    let smallest = arranged.fan <= f32::from(FAN_RANGE.0);
-                    assert!(fits || smallest, "{stage:?} {arranged:?}");
+                    assert!(fits || !always, "{stage:?} {arranged:?}");
+                    assert_eq!(fits, arranged.room == Room::Fits, "{stage:?} {arranged:?}");
                 }
             }
         }

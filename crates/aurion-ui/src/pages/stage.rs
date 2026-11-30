@@ -10,6 +10,7 @@ use aurion_core::Rgb8;
 use aurion_proto::{Device, Status, Topology, Zone};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
@@ -28,7 +29,7 @@ use crate::leds::{self, Shown};
 use crate::model::{self, Pick};
 use crate::pages::fit::{
     self, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, LABEL_GAP, LINE, Others, PADDING, PLACEHOLDER,
-    ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Shape,
+    ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Room, Shape,
 };
 use crate::palette::{StageFrame, pal};
 use crate::theme::{self, Face};
@@ -338,17 +339,18 @@ fn count_form(
     Some(block.into_any_element())
 }
 
-/// Returns one device with the stage of `area` to itself: its LED count form while it is
-/// open, why it cannot be drawn, or its drawing at the largest size that fits.
+/// Returns one device with the stage of `area` to itself, and whether it fits: its LED count
+/// form while it is open, why it cannot be drawn, or its drawing at the largest size that
+/// fits.
 fn alone(
     screen: &Lights,
     device: &Device,
     area: (f32, f32),
     window: &Window,
     cx: &Context<'_, Lights>,
-) -> AnyElement {
+) -> (AnyElement, Room) {
     if let Some(form) = count_form(screen, device, window, cx) {
-        return form;
+        return (form, Room::Fits);
     }
     match device.status() {
         Status::Unsupported => message(
@@ -360,19 +362,25 @@ fn alone(
             None,
             cx,
         )
-        .into_any_element(),
+        .map(|message| (message.into_any_element(), Room::Fits)),
         Status::Ready | Status::NeedsSetup => {
             let shape = fit::shape(device);
-            let fan = fit::fit(area, std::slice::from_ref(&shape)).fan;
-            device_block(screen, (device, &shape), (fan, ROW_WIDTH.1), cx)
+            let arranged = fit::fit(area, std::slice::from_ref(&shape));
+            let sizes = (arranged.fan, ROW_WIDTH.1);
+            (
+                device_block(screen, (device, &shape), sizes, cx),
+                arranged.room,
+            )
         }
     }
 }
 
-/// Returns every device in place as [`fit::fit`] arranges them on the stage of `area`: the
-/// devices with fans side by side, and the others at their side, in a row under them, or in a
-/// column under them.
-fn all(screen: &Lights, area: (f32, f32), cx: &Context<'_, Lights>) -> AnyElement {
+/// Returns every device in place as [`fit::fit`] arranges them on the stage of `area`, and
+/// whether they fit.
+///
+/// The devices with fans go side by side, and the others at their side, in a row under them,
+/// or in a column under them.
+fn all(screen: &Lights, area: (f32, f32), cx: &Context<'_, Lights>) -> (AnyElement, Room) {
     let list = screen.model.read(cx);
     let shapes: Vec<Shape> = list.devices().iter().map(fit::shape).collect();
     let arranged = fit::fit(area, &shapes);
@@ -395,7 +403,8 @@ fn all(screen: &Lights, area: (f32, f32), cx: &Context<'_, Lights>) -> AnyElemen
         Others::Absent | Others::Beside => div().flex().items_center(),
         Others::Row | Others::Column => div().flex().flex_col().items_center(),
     };
-    base.gap(px(COLUMN_GAP))
+    let content = base
+        .gap(px(COLUMN_GAP))
         .child(
             div().flex().gap(px(COLUMN_GAP)).children(
                 with_fans
@@ -404,7 +413,8 @@ fn all(screen: &Lights, area: (f32, f32), cx: &Context<'_, Lights>) -> AnyElemen
             ),
         )
         .child(side)
-        .into_any_element()
+        .into_any_element();
+    (content, arranged.room)
 }
 
 /// Returns the stage for `pick`.
@@ -417,37 +427,46 @@ pub(crate) fn stage(
     let list = screen.model.read(cx);
     let palette = pal(cx);
     let area = area(screen, window, palette.frame);
-    let content: AnyElement = match pick {
-        _ if list.devices().is_empty() => empty(area, cx).into_any_element(),
+    let (content, room) = match pick {
+        _ if list.devices().is_empty() => (empty(area, cx).into_any_element(), Room::Fits),
         Pick::Device(id) => match list.get(id) {
             Some(device) => alone(screen, device, area, window, cx),
-            None => div().into_any_element(),
+            None => (div().into_any_element(), Room::Fits),
         },
         Pick::All => all(screen, area, cx),
     };
     let stage = div()
         .id("stage")
+        .size_full()
+        .overflow_scroll()
+        .track_scroll(&screen.stage_scroll)
+        .flex()
+        .p(px(PADDING))
+        .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.select(Row::All, win, cx)))
+        .child(div().m_auto().child(content));
+    let bar = match room {
+        Room::Fits => Scrollbar::new(&screen.stage_scroll),
+        Room::Scrolls => Scrollbar::new(&screen.stage_scroll).mode(ScrollbarMode::Always),
+    };
+    let viewport = div()
+        .relative()
         .flex_1()
         .min_w_0()
         .overflow_hidden()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p(px(PADDING))
         .bg(palette.stage)
-        .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.select(Row::All, win, cx)))
-        .child(content);
+        .child(stage)
+        .child(div().absolute().inset_0().child(bar.viewport_from_layout()));
     let frame = div()
         .size_full()
         .min_h(px(area.1))
         .flex()
         .bg(palette.center);
     match palette.frame {
-        StageFrame::Edge => frame.child(stage).into_any_element(),
+        StageFrame::Edge => frame.child(viewport).into_any_element(),
         StageFrame::Inset => frame
             .p(px(STAGE_INSET))
             .child(
-                stage
+                viewport
                     .rounded(px(8.))
                     .border(theme::HAIRLINE)
                     .border_color(palette.border_strong),

@@ -371,7 +371,10 @@ path, Show details and Reduce LED animation. Bodies:
   (a bar). A device that does not light is a dashed placeholder with its name and the badge
   saying why. On All lights the devices with fans sit side by side and the others go beside,
   under in a row, or under in a column; the fan size is the largest whole pixel from 48 to 120
-  at which every block, sized as drawn, fits. A device that needs LED
+  at which every block, sized as drawn, fits. When nothing fits even at 48 (wide docks on a
+  small window), the arrangement says so and the stage scrolls with its scrollbar always
+  shown, so nothing is clipped unseen; content smaller than the stage stays centred. A device
+  that needs LED
   counts shows the count form (one number input per header, with its printed label as a count
   badge, empty with the header's range as its placeholder until a count is entered, so saving
   never records a count nobody typed; Up, Down and the wheel step within the header's range).
