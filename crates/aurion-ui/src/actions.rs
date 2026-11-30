@@ -2,8 +2,8 @@
 //! does.
 //!
 //! The command palette lists it, the shortcuts are matched against it, the device menu shows a
-//! device's own actions from it, and the navigation rows, dock toggles and their tooltips read
-//! their words and key caps from it.
+//! device's own actions from it, and the titlebar's page and panel buttons, the app menu and
+//! their tooltips read their words and key caps from it.
 //!
 //! The page and panel actions are built from the navigation entries and the panel sides, and
 //! the rest from the devices, effects, themes and profiles on offer, so adding one of those

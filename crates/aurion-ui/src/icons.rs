@@ -105,7 +105,7 @@ const DRAWN: [(IconName, &[u8]); 31] = [
     ),
 ];
 
-/// The asset path of the app's mark, drawn in the accent beside its name.
+/// The asset path of the app's mark, drawn in the text colour beside its name.
 pub(crate) const MARK: &str = "brand/mark.svg";
 /// The app's mark, A11: a ring in three arcs, its small master on a 16 unit grid, drawn in
 /// `currentColor`.

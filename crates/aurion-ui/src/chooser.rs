@@ -383,8 +383,8 @@ fn confirm(id: ProfileId, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(answers("Delete", |this, _, cx| this.delete_profile(cx), cx))
 }
 
-/// Returns the chooser: the profile select, the actions button, and whichever of its popovers
-/// is open.
+/// Returns the chooser: the profile select, filling the sidebar's foot; its menu and popovers
+/// are drawn by [`popovers`].
 pub(crate) fn chooser(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let options = screen
         .shelf

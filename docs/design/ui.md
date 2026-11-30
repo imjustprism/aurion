@@ -31,13 +31,23 @@ About AB5) and asked for them built as drawn:
 - **Sidebar.** The device tree, 30 px rows: chevron and name, zones indented by name only.
   No type icons and no dot on a healthy device; a device that needs setup shows the warn
   triangle and "Setup" in `warn`; one Aurion cannot drive has its name in `text_3`. The
-  profile chooser fills the sidebar's foot. The tree has no All lights row; All lights is
-  the command palette's "Select All lights", and Look again returns to it.
+  profile chooser fills the sidebar's foot; its menu and popovers are drawn by the window's
+  root, so they open with the sidebar folded too. The tree has no All lights row; All lights
+  is a click on the stage's ground, the command palette's "Select All lights", and where
+  Look again returns.
+- **Frames.** Each window runs its own chain of display ticks (`live::Chains`), so closing
+  or minimising the settings window never stalls the main window's animation.
 - **Stage.** No page title. Fans are drawn as hardware (`hardware.rs`): a rounded square
-  frame with four screws, seven blades in two greys round a hub, and two LED bands, the
-  outer and the hub's, each lit segment by segment with one flat darker step inward. The
-  bodies are painted by the workspace; the bands by the live layer with quads only, so the
-  60 Hz frame allocates nothing and a still effect asks for no frames. A hub shows its
+  frame with four screws, seven blades in two greys round a hub, and two LED bands at the
+  layout's radii, the outer and the hub's. LED `k` of `n` fills the `1 / n` turn centred
+  `k / n` clockwise from 12 o'clock, as the layout and the engine place it, with a flat
+  darker step on the band's inner edge at 37.5 % of its colour (`rings.rs`). Each LED is one
+  sprite: a picture of LED 0's segment, rasterised once per size, turned into place, so the
+  sample hub's 12 fans are 240 primitives a frame and the frame allocates nothing
+  (`cargo bench -p aurion-ui --bench rings`: 2.2 us of work a frame, against 9,636 dots and
+  177 us before, on 2026-11-30). The bodies are painted by the workspace, their blades as two
+  pictures built once; a still effect asks for no frames. An undriven graphics card is drawn
+  as a dim card with three fans; an undriven hub or board only as its outline. A hub shows its
   ports as named rows (K6); a picked port shows its fans alone (K6p); All lights shows
   every device bare (K6a), sized by `pages::fit` from 40 to 240 px a fan, scrolling below
   the minimum window's All lights stage. A board waiting for its counts shows its headers
@@ -47,10 +57,17 @@ About AB5) and asked for them built as drawn:
   values right-aligned in tabular figures with a space before the unit ("80 %"). No
   headings and no boxes; parts are 14 px apart.
 - **Empty and About.** With no device the stage shows the dither picture
-  (`assets/art/empty-panel.png`, 480 px, never scaled), "No supported device is connected"
+  (`assets/art/empty-panel.png`, 428 px, laid out at its own size so it and the stage's
+  padding fit the minimum window with both panels open; past 100 % display scale the window
+  scales it with everything else), "No supported device is connected"
   and Look again (EM6). Settings > About is its own page: the banner
   (`assets/art/hero-banner.png`, cropped to 214 px and centred on its ring), the mark on a
-  48 px tile beside "Aurion" in the Display face, then the facts as key and value (AB5).
+  48 px tile, in the stage palette's text so it shows in every theme, beside "Aurion" in
+  the Display face, then the facts as key and value (AB5).
+- **Window material.** Under Opaque the Transparency row says it has no effect instead of
+  offering a control that does nothing. Leaving Mica for another material does not clear
+  the Mica backdrop until the app restarts: GPUI sets Mica through a DWM attribute it never
+  resets, and the app makes no OS call of its own.
 - **What moved.** The palette, sidebar toggle, Settings, About, theme switch, reduced
   animation and profile actions live in the app menu, the command palette and their
   shortcuts (Ctrl+Shift+P, Ctrl+B, Ctrl+,); the sidebar's footer strip and nav rows are
@@ -104,7 +121,8 @@ control to sit where its scope is. Aurion takes the structure, not their assets 
 - **Pages.** Devices, Effects and Layout (Ctrl+1 to Ctrl+3); every page has the inspector.
   A preferences file naming the old `settings` page opens All lights.
 - **The mark** beside "Aurion" is one file, `crates/aurion-ui/assets/mark.svg`, drawn in the
-  accent (`icons::MARK`); replacing it is one file change. The executable has no icon yet.
+  text colour (`icons::MARK`); replacing it is one file change. The executable embeds the app
+  icon (`build.rs`).
 
 **Restyle, 2026-11-30 (round four, governs).** The owner found the docked build too like the
 Zed editor and asked for something "more modern and minimal but clean", then "more greyish,
@@ -792,8 +810,8 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   typeface (Berkeley Mono) is from third-party write-ups. Aurion's tokens are close, not copies.
 - **IBM Plex file names and weights.** The licence (OFL 1.1) was confirmed on the project page;
   the exact static file names in the release archive are from memory. Confirm when
-  downloading. Only the weights the faces use are bundled: Sans Regular, Medium and SemiBold,
-  and Mono Regular.
+  downloading. Only the weights the faces use are bundled: Sans Regular and Medium, and Mono
+  Regular.
 - **gpui-component shapes.** Whether the slider thumb and the switch can be made rectangular
   with radius 2 was not checked; the fallback is stated in section 6. The colour picker, select,
   switch, slider, tooltip, tag, table and status-bar modules exist in 0.11.0 (seen in the
@@ -886,16 +904,17 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   `RunAcross`), and a file with any value that is not one, a duplicate device or a taken name
   is refused whole and reported once. Applying one sends a `SetLighting` and a
   `SetLayoutPosition` per device that is here (a device that needs its counts is only moved); a
-  device it names that is gone is kept in the file and reported. The chooser in the titlebar is
-  a select ("No profile" while none is shown) with a dot while the lights differ from the
-  profile shown; its menu (Save as new profile; Save, Rename, Duplicate; Delete) opens from
-  the sidebar footer's profile button, its naming and delete popovers under the chooser;
-  a failed change is said in the page header.
+  device it names that is gone is kept in the file and reported. The chooser at the foot of
+  the sidebar is a select ("No profile" while none is shown) with a dot while the lights
+  differ from the profile shown; its menu (Save as new profile; Save, Rename, Duplicate;
+  Delete) opens from the app menu or the palette, under the titlebar's left end, and its
+  naming and delete popovers open where the menu did; a failed change is said in the page
+  header.
 - **The action table.** `actions.rs` holds every action: go to a page, toggle a dock, open the
   palette or the settings window, About, reduce LED animation, the profile menu, select All
   lights or a device, set an effect, choose a theme, show a profile, quit. The actions with
   shortcuts are those whose `Action::keys` name any (`Action::bound`), matched by
-  `Action::of_keystroke`; the strips, the app menu, the navigation rows and their tooltips
+  `Action::of_keystroke`; the titlebar's strip, the app menu and their tooltips
   read their icons, words and key caps from it; the command palette lists it. The palette
   (`finder.rs`) opens 72 px under the window's top, 520 px wide: a query, then the actions it
   matches (letters in order, word starts and runs scoring more; at most 64 query characters and
@@ -911,7 +930,8 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   its zone's counts, so a lane never pairs with a zone of another shape, and `Lane::leds` gives
   every LED's offset), then its painter in `pages/stage.rs` and `pages/layout.rs`; the compiler
   lists every match that must take it. The Layout page draws every LED at `Lane::leds`, fans'
-  bodies at `Lane::fan_centre`, and the stage draws its rings at the layout's radii.
+  bodies at `Lane::fan_centre`; the stage draws its rings at the layout's `INNER_RADIUS` and
+  `OUTER_RADIUS` (`rings::Ring::band`).
 - **An effect.** Add the `EffectKind` variant with its descriptors in
   `crates/aurion-core/src/effect.rs`, and in `crates/aurion-engine/src/effects.rs` its `Now`
   arm (what every LED shares at a time, worked out once a frame) and its function of a spot;

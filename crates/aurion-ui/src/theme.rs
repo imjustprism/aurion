@@ -117,8 +117,9 @@ pub(crate) enum Face {
     Heading,
     /// Sans Medium 12/16 in the second text colour: badges.
     Badge,
-    /// Mono Regular 12/16 in the second text colour: hex colours and ids, such as a USB id or
-    /// a header's printed name; every other number is set in the sans faces' tabular figures.
+    /// Mono Regular 12/16 in the second text colour: hex colours, ids such as a USB id or a
+    /// header's printed name, and the inspector's slider values; every other number is set in
+    /// the sans faces' tabular figures.
     Data,
 }
 
@@ -195,24 +196,23 @@ impl Face {
     }
 }
 
-/// The titlebar's height; the window buttons are as tall.
+/// The titlebar's height; its 28 px buttons sit centred in it.
 pub(crate) const TITLEBAR: Pixels = px(40.);
 /// The lights' page header while it has a refusal or the frame rate to say: one line.
 pub(crate) const LINE_HEADER: Pixels = px(32.);
 /// The window frame round the container: its sides and bottom, and the container's corner
 /// radius, so the container's corners sit concentric with the window's 8 px ones.
 pub(crate) const FRAME: Pixels = px(4.);
-/// A window button's width.
+/// A window button, square: minimise, maximise and close.
 pub(crate) const WINDOW_BUTTON: Pixels = px(28.);
-/// A titlebar icon button, square: the page shortcuts, the inspector's toggle and the
-/// window buttons alike.
+/// A titlebar icon button, square: the page shortcuts and the inspector's toggle.
 pub(crate) const TITLE_BUTTON: Pixels = px(28.);
 /// The gap between the titlebar's groups of icon buttons, as the K6 design draws it.
 pub(crate) const GROUP_GAP: Pixels = px(10.);
 /// A page's header: its title over its facts line.
 pub(crate) const HEADER: Pixels = px(64.);
-/// The room between the window's edge or a panel and what a page shows: the header's sides
-/// and the stage card's margins.
+/// The room between a panel's edge and what it shows: the header's and the inspector's
+/// sides, and the gaps on the About page and the empty stage.
 pub(crate) const GUTTER: Pixels = px(16.);
 /// A list, tree, menu or option row.
 pub(crate) const ROW: Pixels = px(28.);
