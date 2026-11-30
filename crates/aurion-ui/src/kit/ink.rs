@@ -7,6 +7,7 @@ use crate::app::Lights;
 use crate::fade::{self, End};
 use crate::palette::pal;
 use crate::selection::Selection;
+use crate::settings::Redraw;
 
 /// Returns `element` telling the fade of `key` when the pointer is over it, and how bright it
 /// is this frame, from 0 to 1: bright while hovered or `chosen`.
@@ -19,10 +20,13 @@ pub(crate) fn lit<E: StatefulInteractiveElement>(
 ) -> (E, f32) {
     let level = screen.fades.level(key, End::from(chosen), screen.clock);
     let owned = key.clone();
-    let element = element.on_hover(cx.listener(move |this, over: &bool, _, cx| {
+    let element = element.on_hover(cx.listener(move |this, over: &bool, window, cx| {
         let over = if *over { End::High } else { End::Low };
         this.fades.hover(&owned, over);
-        cx.notify();
+        match this.settings.redraw(window.window_handle().window_id()) {
+            Redraw::App => cx.notify(),
+            Redraw::Window => window.refresh(),
+        }
     }));
     (element, level)
 }

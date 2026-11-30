@@ -15,7 +15,7 @@ use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, Div, ElementId,
     Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowControlArea, WindowOptions, div, px, size,
+    WindowBounds, WindowControlArea, WindowId, WindowOptions, div, px, size,
 };
 use strum::VariantArray as _;
 
@@ -162,6 +162,15 @@ pub(crate) fn shown(category: Category, query: &str) -> Vec<(Category, Vec<Setti
         .collect()
 }
 
+/// What a change seen only in one window redraws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Redraw {
+    /// Every view of the app, the main window's kept drawing included.
+    App,
+    /// Only the window the change was seen in.
+    Window,
+}
+
 /// The settings window's state, held by the app.
 pub(crate) struct SettingsState {
     /// The window while it is open.
@@ -173,6 +182,16 @@ pub(crate) struct SettingsState {
 }
 
 impl SettingsState {
+    /// Returns what a hover in window `id` redraws: only that window when it is the settings
+    /// window, which is drawn afresh each time, else the app, so the main window's kept
+    /// drawing is rebuilt.
+    pub(crate) fn redraw(&self, id: WindowId) -> Redraw {
+        match self.window {
+            Some(open) if open.window_id() == id => Redraw::Window,
+            Some(_) | None => Redraw::App,
+        }
+    }
+
     /// Forgets the window and its search field, once the window is closed.
     fn forget(&mut self) {
         self.window = None;
@@ -572,7 +591,7 @@ fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEl
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{WindowHandle, WindowId};
+    use gpui_kit::WindowHandle;
 
     use super::*;
 
@@ -646,6 +665,26 @@ mod tests {
         state.forget();
         assert_eq!(state.shown(), None);
         assert!(state.query.is_none());
+    }
+
+    /// Checks what a hover redraws: only the settings window when it is in it, else the app.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_settings_hover_redraws_only_its_window() {
+        let state = SettingsState {
+            window: Some(WindowHandle::<SettingsView>::new(WindowId::from(7)).into()),
+            category: Category::Appearance,
+            query: None,
+        };
+        assert_eq!(state.redraw(WindowId::from(7)), Redraw::Window);
+        assert_eq!(state.redraw(WindowId::from(1)), Redraw::App);
+        assert_eq!(
+            SettingsState::default().redraw(WindowId::from(7)),
+            Redraw::App
+        );
     }
 
     /// Checks the save state's words: one for each outcome, the cause kept.
