@@ -258,12 +258,13 @@ pub(crate) fn device_menu(screen: &Lights, cx: &Context<'_, Lights>) -> Option<A
     let items = actions::of_device(device)
         .map(|(label, action)| Item {
             icon: action.icon(),
-            label,
+            label: label.into(),
+            keys: None,
             run: Box::new(move |this, win, app| action.run(this, win, app)),
         })
         .collect();
     let anchor = (Popover::DeviceMenu(id), Anchor::Press(at));
-    Some(menu(anchor, items, close_menu, screen, cx))
+    Some(menu(anchor, vec![items], close_menu, screen, cx))
 }
 
 /// Closes the device menu.

@@ -211,29 +211,34 @@ fn modified(id: ProfileId, screen: &Lights, cx: &App) -> AnyElement {
 fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let mut items = vec![Item {
         icon: IconName::Plus,
-        label: "Save as new profile",
+        label: "Save as new profile".into(),
+        keys: None,
         run: Box::new(|this, win, app| this.start_naming(Ask::SaveAs, win, app)),
     }];
     if let Some(id) = screen.shelf.active {
         items.extend([
             Item {
                 icon: IconName::Save,
-                label: "Save",
+                label: "Save".into(),
+                keys: None,
                 run: Box::new(|this, _, app| this.save_profile(app)),
             },
             Item {
                 icon: IconName::Pencil,
-                label: "Rename",
+                label: "Rename".into(),
+                keys: None,
                 run: Box::new(move |this, win, app| this.start_naming(Ask::Rename(id), win, app)),
             },
             Item {
                 icon: IconName::Copy,
-                label: "Duplicate",
+                label: "Duplicate".into(),
+                keys: None,
                 run: Box::new(|this, _, app| this.duplicate_profile(app)),
             },
             Item {
                 icon: IconName::Trash,
-                label: "Delete",
+                label: "Delete".into(),
+                keys: None,
                 run: Box::new(move |this, _, app| {
                     this.chooser.confirm = Some(id);
                     app.notify();
@@ -243,7 +248,7 @@ fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement 
     }
     menu(
         (Popover::ProfileMenu, at),
-        items,
+        vec![items],
         |this| this.chooser.menu = None,
         screen,
         cx,

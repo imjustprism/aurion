@@ -3,15 +3,17 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    MouseDownEvent, ParentElement as _, Pixels, Point, StatefulInteractiveElement as _, Window,
-    anchored, deferred, point,
+    MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, point,
 };
 
 use crate::app::Lights;
 use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
+use crate::kit::section::divider;
+use crate::palette::pal;
 use crate::selection::Selection;
-use crate::theme;
+use crate::theme::{self, Face};
 
 /// What a menu item does.
 pub(crate) type Action = Box<dyn Fn(&mut Lights, &mut Window, &mut Context<'_, Lights>)>;
@@ -21,7 +23,9 @@ pub(crate) struct Item {
     /// Its icon.
     pub(crate) icon: IconName,
     /// What it says.
-    pub(crate) label: &'static str,
+    pub(crate) label: SharedString,
+    /// The shortcut that does the same, shown muted at the right, if there is one.
+    pub(crate) keys: Option<&'static str>,
     /// What it does.
     pub(crate) run: Action,
 }
@@ -56,31 +60,50 @@ impl Anchor {
     }
 }
 
-/// Returns the menu `which` of `items` opened from `at`, its corner [`Anchor::corner`];
-/// choosing one, or pressing outside, closes it through `close`.
+/// Returns the menu `which` of `groups` opened from `at`, its corner [`Anchor::corner`], a
+/// hairline between groups; choosing an item, or pressing outside, closes it through `close`.
 pub(crate) fn menu(
     (which, at): (Popover, Anchor),
-    items: Vec<Item>,
+    groups: Vec<Vec<Item>>,
     close: fn(&mut Lights),
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> AnyElement {
-    let rows = items.into_iter().enumerate().map(|(index, item)| {
-        let key = ElementId::NamedInteger("menu".into(), u64::try_from(index).unwrap_or(0));
-        let states = (Selection::Unselected, Selection::Unselected);
-        menu_row(
-            &key,
-            (Some(item.icon), item.label.into(), None),
-            states,
-            screen,
-            cx,
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-            close(this);
-            (item.run)(this, win, cx);
-            cx.notify();
-        }))
-    });
+    let mut rows: Vec<AnyElement> = Vec::new();
+    let mut index = 0_u64;
+    for (place, group) in groups.into_iter().enumerate() {
+        if place > 0 {
+            rows.push(divider(cx).my(theme::SPACE_4).into_any_element());
+        }
+        for item in group {
+            let key = ElementId::NamedInteger("menu".into(), index);
+            index = index.saturating_add(1);
+            let states = (Selection::Unselected, Selection::Unselected);
+            let keys = item.keys.map(|keys| {
+                Face::Small
+                    .apply(div(), cx)
+                    .flex_shrink_0()
+                    .pl(theme::SPACE_12)
+                    .text_color(pal(cx).text_3)
+                    .child(keys)
+                    .into_any_element()
+            });
+            let run = item.run;
+            let row = menu_row(
+                &key,
+                (Some(item.icon), item.label, keys),
+                states,
+                screen,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                close(this);
+                run(this, win, cx);
+                cx.notify();
+            }));
+            rows.push(row.into_any_element());
+        }
+    }
     deferred(
         anchored()
             .position(at.corner())

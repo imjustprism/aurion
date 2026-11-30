@@ -24,6 +24,8 @@ pub(crate) enum Popover {
     ProfileForm,
     /// The command palette.
     Finder,
+    /// The app menu in the titlebar.
+    AppMenu,
     /// The kit page's sample popover.
     Kit,
 }
@@ -39,6 +41,7 @@ impl Popover {
             Self::ProfileMenu => ElementId::Name("popover-profile-menu".into()),
             Self::ProfileForm => ElementId::Name("popover-profile-form".into()),
             Self::Finder => ElementId::Name("popover-finder".into()),
+            Self::AppMenu => ElementId::Name("popover-app-menu".into()),
             Self::Kit => ElementId::Name("popover-kit".into()),
         }
     }

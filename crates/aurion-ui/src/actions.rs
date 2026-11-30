@@ -17,7 +17,7 @@ use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window};
 use crate::app::{Choice, Lights, Side};
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
-use crate::palette::SYSTEM;
+use crate::palette::{Base, SYSTEM, ThemeId};
 use crate::profiles::ProfileId;
 use crate::workspace::Row;
 
@@ -42,6 +42,8 @@ pub(crate) enum Action {
     Theme(Choice),
     /// Shows a profile.
     Profile(ProfileId),
+    /// Writes what is due and quits the app.
+    Quit,
 }
 
 impl Action {
@@ -61,8 +63,18 @@ impl Action {
             | Self::CopyUsb(_)
             | Self::Effect(_)
             | Self::Theme(_)
-            | Self::Profile(_) => &[],
+            | Self::Profile(_)
+            | Self::Quit => &[],
         }
+    }
+
+    /// Returns the theme switch for a theme of `base`: the built-in Light from a dark theme,
+    /// Dark from a light one.
+    pub(crate) const fn theme_switch(base: Base) -> Self {
+        Self::Theme(Choice::Theme(match base {
+            Base::Dark => ThemeId::LIGHT,
+            Base::Light => ThemeId::DEFAULT,
+        }))
     }
 
     /// Returns the shortcut a key cap shows for the action, if it has one.
@@ -97,6 +109,7 @@ impl Action {
             Self::Effect(_) => Nav::Effects.icon(),
             Self::Theme(_) => IconName::Contrast,
             Self::Profile(_) => IconName::Save,
+            Self::Quit => IconName::Close,
         }
     }
 
@@ -118,6 +131,7 @@ impl Action {
             Self::Theme(Choice::System) => format!("Theme: {SYSTEM}"),
             Self::Theme(Choice::Theme(id)) => format!("Theme: {}", screen.themes.get(id)?.name),
             Self::Profile(id) => format!("Profile: {}", screen.shelf.get(id)?.name),
+            Self::Quit => "Quit Aurion".to_owned(),
         })
     }
 
@@ -137,7 +151,8 @@ impl Action {
             | Self::CopyUsb(_)
             | Self::Effect(_)
             | Self::Theme(_)
-            | Self::Profile(_) => self.icon(),
+            | Self::Profile(_)
+            | Self::Quit => self.icon(),
         }
     }
 
@@ -168,6 +183,10 @@ impl Action {
             Self::Effect(effect) => lights.apply_effect(effect, window, cx),
             Self::Theme(choice) => lights.choose_theme(choice, window, cx),
             Self::Profile(id) => lights.pick_profile(id, window, cx),
+            Self::Quit => {
+                lights.flush_prefs();
+                cx.quit();
+            }
         }
     }
 }
@@ -217,6 +236,7 @@ pub(crate) fn listed(screen: &Lights, cx: &App) -> Vec<(SharedString, Action)> {
         )
         .chain(themes)
         .chain(screen.shelf.iter().map(|(id, _)| Action::Profile(id)))
+        .chain(std::iter::once(Action::Quit))
         .filter_map(|action| Some((action.label(screen, cx)?.into(), action)))
         .collect()
 }
@@ -347,6 +367,25 @@ mod tests {
                 Action::CopyUsb(DeviceId::new(2))
             ]
         );
+    }
+
+    /// Checks the theme switch's target: the built-in Light from a dark theme, Dark from a
+    /// light one, named as the built-ins are.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_switch_crosses_between_dark_and_light() {
+        let themes = crate::palette::Themes::new(crate::palette::built_in());
+        let name = |base| {
+            let Action::Theme(Choice::Theme(id)) = Action::theme_switch(base) else {
+                return None;
+            };
+            themes.get(id).map(|theme| theme.name.to_string())
+        };
+        assert_eq!(name(Base::Dark).as_deref(), Some("Light"));
+        assert_eq!(name(Base::Light).as_deref(), Some("Dark"));
     }
 
     /// Checks the fuzzy match: letters in order match, a word start and a run score more, and

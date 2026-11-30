@@ -1,5 +1,5 @@
-//! The titlebar: the mark and name, the profile chooser, a sample label, and a group of small
-//! shortcut buttons: the command palette and the panel toggles.
+//! The titlebar: the app menu's button, the mark and name, the profile chooser, a sample
+//! label, and a group of small shortcut buttons: the command palette and the panel toggles.
 //!
 //! The quiet label shows while the devices are samples; the inspector's toggle shows only on
 //! a page that has the inspector.
@@ -9,8 +9,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, px,
+    AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, Window,
+    WindowControlArea, div, px,
 };
 
 use strum::VariantArray as _;
@@ -20,9 +21,12 @@ use crate::app::{Lights, Shown, Side};
 use crate::chooser::chooser;
 use crate::colour;
 use crate::icons::icon;
-use crate::kit::icon_button::action_button;
-use crate::kit::tooltip::Tip;
-use crate::palette::pal;
+use crate::kit::icon_button::{action_button, icon_button};
+use crate::kit::menu::{Anchor, Item, menu};
+use crate::kit::popover::Popover;
+use crate::kit::tooltip::{Show, Tip};
+use crate::nav::Nav;
+use crate::palette::{Base, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Inspector};
@@ -41,6 +45,68 @@ fn shortcuts(doc: Doc, shown: [Shown; 2]) -> impl Iterator<Item = (Action, Selec
         .filter(move |(side, _)| doc.offers(**side) == Inspector::Offered)
         .map(|(side, shown)| (Action::Toggle(*side), Selection::of(&shown, &Shown::Open)));
     std::iter::once((Action::Palette, Selection::Unselected)).chain(panels)
+}
+
+/// Returns the app menu's actions for page `doc` while the theme shown is of `base`, in
+/// groups: settings; the theme switch and the command palette; the panel toggles the page
+/// has; quitting.
+fn app_menu_actions(doc: Doc, base: Base) -> Vec<Vec<Action>> {
+    let panels = Side::VARIANTS
+        .iter()
+        .filter(|side| doc.offers(**side) == Inspector::Offered)
+        .map(|side| Action::Toggle(*side))
+        .collect();
+    vec![
+        vec![Action::Go(Nav::Settings)],
+        vec![Action::theme_switch(base), Action::Palette],
+        panels,
+        vec![Action::Quit],
+    ]
+}
+
+/// Returns the app menu opened from `at`: [`app_menu_actions`] as rows with their icons,
+/// words and shortcuts from the action table.
+fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    let groups = app_menu_actions(screen.doc, pal(cx).base)
+        .into_iter()
+        .map(|group| {
+            group
+                .into_iter()
+                .map(|action| Item {
+                    icon: action.icon(),
+                    label: action.label(screen, cx).unwrap_or_default().into(),
+                    keys: action.shortcut(),
+                    run: Box::new(move |this, win, app| action.run(this, win, app)),
+                })
+                .collect()
+        })
+        .collect();
+    menu(
+        (Popover::AppMenu, at),
+        groups,
+        |this| this.app_menu = None,
+        screen,
+        cx,
+    )
+}
+
+/// Returns the app menu's button, bright while its menu is open; its tooltip hides then.
+fn menu_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let tip = Tip::new("Menu").show(match screen.app_menu {
+        Some(_) => Show::Hidden,
+        None => Show::Always,
+    });
+    icon_button(
+        "app-menu",
+        (IconName::Menu, theme::ICON, tip),
+        Selection::of(&screen.app_menu.is_some(), &true),
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+        this.app_menu = Some(Anchor::of(event));
+        cx.notify();
+    }))
 }
 
 /// Returns the quiet label saying the devices shown are samples, while there are any: every
@@ -101,6 +167,8 @@ pub(crate) fn titlebar(
         .w_full()
         .h(theme::TITLEBAR)
         .bg(pal(cx).panel)
+        .child(div().pl(theme::SPACE_6).child(menu_button(screen, cx)))
+        .children(screen.app_menu.map(|at| app_menu(at, screen, cx)))
         .child(
             div()
                 .id("drag-name")
@@ -109,7 +177,7 @@ pub(crate) fn titlebar(
                 .h_full()
                 .items_center()
                 .gap(theme::SPACE_8)
-                .pl(theme::SPACE_12)
+                .pl(theme::SPACE_6)
                 .pr(theme::SPACE_24)
                 .child(
                     div()
@@ -170,6 +238,29 @@ pub(crate) fn titlebar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the app menu's groups: settings, the theme switch and palette, the page's panel
+    /// toggles, quitting; Settings has no inspector toggle.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_app_menu_lists_real_actions() {
+        assert_eq!(
+            app_menu_actions(Doc::Lights, Base::Dark),
+            [
+                vec![Action::Go(Nav::Settings)],
+                vec![Action::theme_switch(Base::Dark), Action::Palette],
+                vec![Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
+                vec![Action::Quit],
+            ]
+        );
+        assert_eq!(
+            app_menu_actions(Doc::Settings, Base::Light).get(2),
+            Some(&vec![Action::Toggle(Side::Left)])
+        );
+    }
 
     /// Checks the shortcut group: the palette, then the panels the page has, each bright while
     /// its panel is open; Settings has no inspector toggle.

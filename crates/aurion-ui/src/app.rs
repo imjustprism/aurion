@@ -32,6 +32,7 @@ use crate::fade::{DOCK_FADE, Fades, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
+use crate::kit::menu::Anchor;
 use crate::kit::select::SelectState;
 use crate::lighting::{colour_params, level, percent, step_params, swatch_step};
 use crate::live::{self, Board};
@@ -334,6 +335,8 @@ pub(crate) struct Lights {
     pub(crate) shelf: Shelf,
     /// The profile chooser's popovers and its last refusal.
     pub(crate) chooser: Chooser,
+    /// The app menu while it is open, and where.
+    pub(crate) app_menu: Option<Anchor>,
     /// The command palette while it is open.
     pub(crate) finder: Option<Finder>,
     /// The device whose menu is open, and where.
@@ -504,6 +507,7 @@ impl Lights {
             saver: Saver::new(boot.config.as_deref()),
             shelf: boot.shelf,
             chooser: Chooser::default(),
+            app_menu: None,
             finder: None,
             _subscriptions: subscriptions,
         };

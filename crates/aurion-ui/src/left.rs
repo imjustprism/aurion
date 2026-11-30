@@ -17,7 +17,7 @@ use gpui_kit::{
 use strum::VariantArray as _;
 
 use crate::actions::Action;
-use crate::app::{Choice, Lights, Shown, Side};
+use crate::app::{Lights, Shown, Side};
 use crate::icons::icon;
 use crate::kit::icon_button::action_button;
 use crate::kit::ink::{icon_ink, label_ink, lit};
@@ -25,7 +25,7 @@ use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
 use crate::model::{self, kind_icon};
 use crate::nav::{Nav, Place};
-use crate::palette::{Base, ThemeId, pal};
+use crate::palette::{Base, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
@@ -137,23 +137,14 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
-/// Returns the built-in theme the theme switch moves to from a theme of `base`: Light from a
-/// dark theme, Dark from a light one.
-const fn flipped(base: Base) -> ThemeId {
-    match base {
-        Base::Dark => ThemeId::LIGHT,
-        Base::Light => ThemeId::DEFAULT,
-    }
-}
-
 /// Returns the footer's actions, left to right: each navigation entry pinned at the bottom,
-/// then the theme switch, to the theme [`flipped`] gives from a theme of `base`.
+/// then the theme switch for a theme of `base` ([`Action::theme_switch`]).
 fn footer_actions(base: Base) -> impl Iterator<Item = Action> {
     Nav::VARIANTS
         .iter()
         .filter(|nav| nav.place() == Place::Bottom)
         .map(|nav| Action::Go(*nav))
-        .chain(std::iter::once(Action::Theme(Choice::Theme(flipped(base)))))
+        .chain(std::iter::once(Action::theme_switch(base)))
 }
 
 /// Returns the sidebar's footer: a strip of small icon buttons, [`footer_actions`], the
@@ -313,24 +304,16 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::Themes;
+    use crate::app::Choice;
+    use crate::palette::ThemeId;
 
-    /// Checks the footer's actions: Settings, then the theme switch, to Light from a dark
-    /// theme and to Dark from a light one, named as the built-ins are.
+    /// Checks the footer's actions: Settings, then the theme switch.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_switch_crosses_between_dark_and_light() {
-        let themes = Themes::new(crate::palette::built_in());
-        let name = |base| {
-            themes
-                .get(flipped(base))
-                .map(|theme| theme.name.to_string())
-        };
-        assert_eq!(name(Base::Dark).as_deref(), Some("Light"));
-        assert_eq!(name(Base::Light).as_deref(), Some("Dark"));
+    fn the_footer_holds_settings_and_the_theme_switch() {
         let actions: Vec<Action> = footer_actions(Base::Dark).collect();
         assert_eq!(
             actions,
