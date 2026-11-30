@@ -70,7 +70,7 @@ fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement
                     icon: action.icon(),
                     label: action.label(screen, cx).unwrap_or_default().into(),
                     keys: action.shortcut(),
-                    run: Box::new(move |this, win, app| action.run(this, win, app)),
+                    run: Box::new(move |this, win, app| action.run(None, this, win, app)),
                 })
                 .collect()
         })

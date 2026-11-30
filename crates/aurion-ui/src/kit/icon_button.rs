@@ -58,8 +58,7 @@ pub(crate) fn action_button(
     let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
     icon_button(id, (action.icon(), theme::ICON, tip), state, screen, cx).on_click(cx.listener(
         move |this, event: &ClickEvent, win, cx| {
-            this.pressed = Some(Anchor::of(event));
-            action.run(this, win, cx);
+            action.run(Some(Anchor::of(event)), this, win, cx);
         },
     ))
 }

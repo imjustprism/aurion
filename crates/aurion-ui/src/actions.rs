@@ -209,9 +209,11 @@ impl Action {
         }
     }
 
-    /// Does the action.
+    /// Does the action; a menu it opens opens from `at`, the button pressed, or from its own
+    /// place when the action came from the keyboard, a menu or the palette ([`menu_anchor`]).
     pub(crate) fn run(
         self,
+        at: Option<Anchor>,
         lights: &mut Lights,
         window: &mut Window,
         cx: &mut Context<'_, Lights>,
@@ -227,8 +229,7 @@ impl Action {
             }
             Self::Motion => lights.toggle_motion(cx),
             Self::ProfileMenu => {
-                let under = Anchor::Under(point(theme::SPACE_8, theme::TITLEBAR));
-                lights.chooser.menu = Some(lights.pressed.take().unwrap_or(under));
+                lights.chooser.menu = Some(menu_anchor(at));
                 cx.notify();
             }
             Self::Select(row) => lights.select(row, window, cx),
@@ -253,6 +254,12 @@ impl Action {
             }
         }
     }
+}
+
+/// Returns where a menu an action opens is placed: under the button pressed, `at`, else
+/// under the titlebar's left end.
+fn menu_anchor(at: Option<Anchor>) -> Anchor {
+    at.unwrap_or(Anchor::Under(point(theme::SPACE_8, theme::TITLEBAR)))
 }
 
 /// What the buttons of the strips show as on: where the user is and what is open.
@@ -472,6 +479,20 @@ mod tests {
         };
         assert_eq!(name(Base::Dark).as_deref(), Some("Light"));
         assert_eq!(name(Base::Light).as_deref(), Some("Dark"));
+    }
+
+    /// Checks where an action's menu opens: under the button pressed, else under the
+    /// titlebar's left end, whatever was pressed before.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_menu_opens_from_its_own_press() {
+        use gpui_kit::px;
+        let press = Anchor::Press(point(px(148.), px(740.)));
+        assert_eq!(menu_anchor(Some(press)), press);
+        assert_eq!(menu_anchor(None), Anchor::Under(point(px(8.), px(32.))));
     }
 
     /// Checks which buttons show as on: the page shown, open panels and popovers, the settings

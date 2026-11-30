@@ -342,8 +342,6 @@ pub(crate) struct Lights {
     pub(crate) settings: SettingsState,
     /// Where the main window was when last drawn, which the preferences keep.
     pub(crate) place: Option<WindowPlace>,
-    /// Where the last strip button was pressed, for a menu its action opens there.
-    pub(crate) pressed: Option<Anchor>,
     /// The command palette while it is open.
     pub(crate) finder: Option<Finder>,
     /// The device whose menu is open, and where.
@@ -520,7 +518,6 @@ impl Lights {
             chooser: Chooser::default(),
             app_menu: None,
             settings: SettingsState::default(),
-            pressed: None,
             place: None,
             finder: None,
             _subscriptions: subscriptions,
@@ -842,7 +839,7 @@ impl Lights {
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
         let keystroke = &event.keystroke;
         if let Some(action) = Action::of_keystroke(keystroke) {
-            action.run(self, window, cx);
+            action.run(None, self, window, cx);
         } else if keystroke.key == "tab" && !keystroke.modifiers.control {
             if keystroke.modifiers.shift {
                 window.focus_prev(cx);
