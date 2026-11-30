@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui_kit::base::animation::ease_out_cubic;
-use gpui_kit::{App, ElementId, Global, Rgba};
+use gpui_kit::{ElementId, Rgba};
 
 use crate::colour;
 use crate::selection::Selection;
@@ -23,7 +23,7 @@ pub(crate) const COLOUR_FADE: Duration = Duration::from_millis(140);
 pub(crate) const DOCK_FADE: Duration = Duration::from_millis(160);
 
 /// Whether the interface's own transitions run, as the system's reduced-motion setting said
-/// when the app started.
+/// when the theme was installed, which hands it to the app's view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Transitions {
     /// They run for their whole length.
@@ -33,11 +33,6 @@ pub(crate) enum Transitions {
 }
 
 impl Transitions {
-    /// Returns what the theme kept from the system at start, or [`Self::Run`] before that.
-    pub(crate) fn of(cx: &App) -> Self {
-        cx.try_global::<Self>().copied().unwrap_or(Self::Run)
-    }
-
     /// Returns how long a transition `full` long takes.
     pub(crate) const fn length(self, full: Duration) -> Duration {
         match self {
@@ -46,8 +41,6 @@ impl Transitions {
         }
     }
 }
-
-impl Global for Transitions {}
 
 /// The end of the 0 to 1 range a fade heads for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

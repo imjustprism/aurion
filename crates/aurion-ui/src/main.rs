@@ -175,7 +175,8 @@ fn main() {
         .with_assets(icons::Icons)
         .run(move |cx| {
             gpui_kit::init(cx);
-            if let Err(error) = theme::install(&palette::DARK, cx) {
+            let (transitions, fonts) = theme::install(&palette::DARK, cx);
+            if let Err(error) = fonts {
                 report(&error);
             }
             let (min_width, min_height) = theme::WINDOW_MIN;
@@ -196,6 +197,7 @@ fn main() {
                 config,
                 shelf,
                 fps: args.fps,
+                transitions,
             };
             if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
                 live::root(devices, boot, window, cx)

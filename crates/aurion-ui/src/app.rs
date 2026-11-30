@@ -91,6 +91,8 @@ pub(crate) struct Boot {
     pub(crate) shelf: Shelf,
     /// Whether the page header shows the frame rate.
     pub(crate) fps: Fps,
+    /// Whether the interface's transitions run, as the system's reduced-motion setting said.
+    pub(crate) transitions: Transitions,
 }
 
 /// Where the Lighting dock's changes go while a device is selected; [`VariantArray::VARIANTS`]
@@ -492,7 +494,7 @@ impl Lights {
             motion: defaults.motion,
             epoch: cx.background_executor().now(),
             clock: Duration::ZERO,
-            fades: Fades::new(Transitions::of(cx)),
+            fades: Fades::new(boot.transitions),
             page: boot.page,
             apply_to: ApplyTo::ThisDevice,
             selects: Selects::new(cx),

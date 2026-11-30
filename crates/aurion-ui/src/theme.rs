@@ -297,14 +297,12 @@ fn family(installed: &[String], wanted: &'static str, fallbacks: &[&'static str]
 /// Loads the bundled fonts and installs the component theme in `palette`; the system's fonts
 /// are listed only when the bundled ones did not load, to find the fallbacks.
 ///
-/// It keeps the system's reduced-motion setting as the [`Transitions`] global before turning
-/// the components' own motion off.
+/// It returns the system's reduced-motion setting as [`Transitions`], read before the
+/// components' own motion is turned off, with whether the bundled fonts loaded.
 ///
-/// # Errors
-///
-/// The text system's error when the bundled fonts could not be added; the theme is still
-/// installed, set in the fallback families.
-pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
+/// The second part is the text system's error when the bundled fonts could not be added; the
+/// theme is still installed, set in the fallback families.
+pub(crate) fn install(palette: &Palette, cx: &mut App) -> (Transitions, gpui_kit::Result<()>) {
     let loaded = cx
         .text_system()
         .add_fonts(FONTS.map(Cow::Borrowed).to_vec());
@@ -322,7 +320,6 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
     } else {
         Transitions::Run
     };
-    cx.set_global(transitions);
     set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |theme| {
@@ -334,7 +331,7 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
         theme.focus_ring = false;
     });
     use_palette(palette, cx);
-    loaded
+    (transitions, loaded)
 }
 
 /// Makes `palette` the active one, for the views and for the component theme the inputs and
