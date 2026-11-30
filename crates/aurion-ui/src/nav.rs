@@ -1,11 +1,13 @@
-//! The left dock's navigation tabs as one table: each tab's name, icon, shortcut and place,
-//! and the app's other shortcut, the one that folds the dock.
+//! The left dock's navigation tabs as one table: each tab's name, icon and place. Their
+//! shortcuts are in [`crate::actions`].
 
 use gpui_kit::assets::IconName;
 use strum::VariantArray as _;
 
-/// A navigation tab of the left dock; its `&'static str` is the word the preference file
-/// writes for it.
+/// A navigation tab of the left dock.
+///
+/// [`strum::VariantArray::VARIANTS`] gives them in the order the dock shows them and their
+/// shortcuts number them; its `&'static str` is the word the preference file writes for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray, strum::IntoStaticStr)]
 #[strum(serialize_all = "snake_case")]
 pub(crate) enum Nav {
@@ -28,24 +30,14 @@ pub(crate) enum Place {
     Bottom,
 }
 
-/// The modifier every shortcut of the app is held with, as its key caps write it.
-const CTRL: &str = "Ctrl+";
-/// The shortcut that folds the left dock to its rail and opens it again.
-pub(crate) const FOLD_KEYS: &str = "Ctrl+B";
-
-/// Returns the key `keys` presses with [`CTRL`], lower case as GPUI names it.
-pub(crate) fn key_of(keys: &str) -> Option<String> {
-    keys.strip_prefix(CTRL).map(str::to_lowercase)
-}
-
 impl Nav {
-    /// Returns the tab's name, icon, shortcut and place in the dock.
-    const fn facts(self) -> (&'static str, IconName, &'static str, Place) {
+    /// Returns the tab's name, icon and place in the dock.
+    const fn facts(self) -> (&'static str, IconName, Place) {
         match self {
-            Self::Devices => ("Devices", IconName::LayoutGrid, "Ctrl+1", Place::Top),
-            Self::Effects => ("Effects", IconName::Sun, "Ctrl+2", Place::Top),
-            Self::Layout => ("Layout", IconName::PanelsTopLeft, "Ctrl+3", Place::Top),
-            Self::Settings => ("Settings", IconName::Settings, "Ctrl+4", Place::Bottom),
+            Self::Devices => ("Devices", IconName::LayoutGrid, Place::Top),
+            Self::Effects => ("Effects", IconName::Sun, Place::Top),
+            Self::Layout => ("Layout", IconName::PanelsTopLeft, Place::Top),
+            Self::Settings => ("Settings", IconName::Settings, Place::Bottom),
         }
     }
 
@@ -59,14 +51,9 @@ impl Nav {
         self.facts().1
     }
 
-    /// Returns the tab's shortcut, as its key cap writes it.
-    pub(crate) const fn keys(self) -> &'static str {
-        self.facts().2
-    }
-
     /// Returns where the tab sits in the dock.
     pub(crate) const fn place(self) -> Place {
-        self.facts().3
+        self.facts().2
     }
 
     /// Returns the tab's position in [`Nav::VARIANTS`], keying its row.
@@ -77,41 +64,28 @@ impl Nav {
             .and_then(|index| u64::try_from(index).ok())
             .unwrap_or(0)
     }
-
-    /// Returns the tab whose shortcut presses `key` with [`CTRL`].
-    pub(crate) fn of_key(key: &str) -> Option<Self> {
-        Self::VARIANTS
-            .iter()
-            .copied()
-            .find(|nav| key_of(nav.keys()).is_some_and(|own| own == key))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Checks the navigation table: each tab sits at its place in [`Nav::VARIANTS`] once, its
-    /// shortcut leads back to it, and the fold key is no tab's.
+    /// Checks the navigation table: every tab in its order with its name, Settings alone at
+    /// the bottom.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn every_tab_is_listed_once_with_its_shortcut() {
-        let position = |nav: Nav| match nav {
-            Nav::Devices => 0,
-            Nav::Effects => 1,
-            Nav::Layout => 2,
-            Nav::Settings => 3,
-        };
-        for (index, nav) in Nav::VARIANTS.iter().copied().enumerate() {
-            assert_eq!(position(nav), index);
-            assert_eq!(Nav::of_key(&(index + 1).to_string()), Some(nav));
-        }
-        assert_eq!(Nav::Settings.keys(), "Ctrl+4");
-        assert_eq!(key_of(FOLD_KEYS).as_deref(), Some("b"));
-        assert_eq!(Nav::of_key("b"), None);
-        assert_eq!(Nav::of_key("5"), None);
+    fn every_tab_is_listed_in_order() {
+        let names: Vec<&str> = Nav::VARIANTS.iter().map(|nav| nav.name()).collect();
+        assert_eq!(names, ["Devices", "Effects", "Layout", "Settings"]);
+        let bottom: Vec<Nav> = Nav::VARIANTS
+            .iter()
+            .copied()
+            .filter(|nav| nav.place() == Place::Bottom)
+            .collect();
+        assert_eq!(bottom, [Nav::Settings]);
+        assert_eq!(Nav::Layout.index(), 2);
     }
 }

@@ -27,10 +27,10 @@ impl Tip {
         }
     }
 
-    /// Returns this tooltip with the shortcut `keys` after its text.
+    /// Returns this tooltip with the shortcut `keys`, when there is one, after its text.
     #[must_use]
-    pub(crate) const fn keys(mut self, keys: &'static str) -> Self {
-        self.keys = Some(keys);
+    pub(crate) const fn keys(mut self, keys: Option<&'static str>) -> Self {
+        self.keys = keys;
         self
     }
 

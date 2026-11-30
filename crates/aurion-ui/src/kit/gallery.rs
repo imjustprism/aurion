@@ -7,6 +7,8 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
+use crate::actions::Action;
+use crate::app::Side;
 use crate::app::{Lights, Motion, RightTab};
 use crate::colour;
 use crate::kit::badge::{Badge, Dot, badge};
@@ -24,7 +26,7 @@ use crate::kit::slider::slider;
 use crate::kit::swatch::{colour_dot, swatch};
 use crate::kit::switch::switch;
 use crate::kit::tooltip::Tip;
-use crate::nav::{FOLD_KEYS, Nav};
+use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
@@ -93,13 +95,25 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 ))
                 .child(icon_button(
                     "kit-on",
-                    (IconName::Pause, theme::ICON, Tip::new("On").keys("Ctrl+P")),
+                    (
+                        IconName::Pause,
+                        theme::ICON,
+                        Tip::new("On").keys(Some("Ctrl+P")),
+                    ),
                     Selection::Selected,
                     screen,
                     cx,
                 ))
-                .child(kbd(FOLD_KEYS, cx))
-                .child(kbd(Nav::Devices.keys(), cx)),
+                .children(
+                    Action::Toggle(Side::Left)
+                        .shortcut()
+                        .map(|keys| kbd(keys, cx)),
+                )
+                .children(
+                    Action::Go(Nav::Devices)
+                        .shortcut()
+                        .map(|keys| kbd(keys, cx)),
+                ),
         )
         .child(line().children(badges))
         .child(

@@ -23,23 +23,25 @@ use gpui_kit::{
     Render, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
 
+use crate::actions::Action;
 use crate::chooser::Chooser;
 use crate::colour;
 use crate::fade::{DOCK_FADE, End, Fade, Fades};
+use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::select::SelectState;
 use crate::lighting::{LEVELS, level, percent};
 use crate::live::{self, Board};
 use crate::model::{self, Accent, Pick};
-use crate::nav::{FOLD_KEYS, Nav, key_of};
+use crate::nav::Nav;
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
-use crate::{centre, left, lists, right, sample, status, theme, titlebar};
+use crate::{centre, finder, left, lists, right, sample, status, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
 /// What the app starts with.
@@ -109,8 +111,8 @@ pub(crate) struct Selects {
     pub(crate) profile: SelectState,
 }
 
-/// A side of the window with a dock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A side of the window with a dock; [`VariantArray::VARIANTS`] lists them left first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum Side {
     /// The left dock.
     Left,
@@ -290,6 +292,8 @@ pub(crate) struct Lights {
     pub(crate) shelf: Shelf,
     /// The profile chooser's popovers and its last refusal.
     pub(crate) chooser: Chooser,
+    /// The command palette while it is open.
+    pub(crate) finder: Option<Finder>,
     /// The device whose menu is open, and where.
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
     /// Whether the left button went down on the colour ring and is still held.
@@ -446,6 +450,7 @@ impl Lights {
             saver: Saver::new(boot.config.as_deref()),
             shelf: boot.shelf,
             chooser: Chooser::default(),
+            finder: None,
             _subscriptions: subscriptions,
         };
         screen.restore(&boot.prefs, window, cx);
@@ -765,17 +770,18 @@ impl Lights {
         }
     }
 
-    /// Handles the app's shortcuts: each navigation tab's shows its tab, and [`FOLD_KEYS`]
-    /// opens or closes the left dock.
-    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<'_, Self>) {
-        if !event.keystroke.modifiers.control {
-            return;
-        }
-        let key = event.keystroke.key.as_str();
-        if key_of(FOLD_KEYS).is_some_and(|fold| fold == key) {
-            self.toggle_dock(Side::Left, cx);
-        } else if let Some(nav) = Nav::of_key(key) {
-            self.go_to(nav, cx);
+    /// Handles the keys no control took: an action's shortcut from [`Action::of_keystroke`]
+    /// runs it, and Tab and Shift+Tab move the focus to the next or previous control.
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let keystroke = &event.keystroke;
+        if let Some(action) = Action::of_keystroke(keystroke) {
+            action.run(self, window, cx);
+        } else if keystroke.key == "tab" && !keystroke.modifiers.control {
+            if keystroke.modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
         } else {
             return;
         }
@@ -860,7 +866,9 @@ impl Render for Lights {
             .bg(pal(cx).center)
             .font_family(cx.theme().font_family.clone())
             .text_color(pal(cx).text)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
+            .on_key_down(
+                cx.listener(|this, event: &KeyDownEvent, win, cx| this.on_key(event, win, cx)),
+            )
             .on_mouse_move(
                 cx.listener(|this, event: &MouseMoveEvent, win, cx| this.on_move(event, win, cx)),
             )
@@ -880,7 +888,8 @@ impl Render for Lights {
                 Page::Kit => gallery::page(self, window, cx),
             })
             .child(status::bar(self, cx))
-            .children(lists::device_menu(self, cx));
+            .children(lists::device_menu(self, cx))
+            .children(finder::finder(self, window, cx));
         if self.fades.take_moving() || self.left_fade.moving(self.clock, DOCK_FADE) {
             window.request_animation_frame();
         }

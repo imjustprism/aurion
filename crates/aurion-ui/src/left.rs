@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use strum::VariantArray as _;
 
+use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::fade::DOCK_FADE;
 use crate::icons::icon;
@@ -23,7 +24,7 @@ use crate::kit::section::divider;
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot, kind_icon};
 use crate::model;
-use crate::nav::{FOLD_KEYS, Nav, Place};
+use crate::nav::{Nav, Place};
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
@@ -110,7 +111,7 @@ fn inset(row: Button) -> Div {
 /// lists, and opens the layout and settings tabs.
 fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let key = ElementId::NamedInteger("nav".into(), nav.index());
-    let tip = Tip::new(nav.name()).keys(nav.keys());
+    let tip = Tip::new(nav.name()).keys(Action::Go(nav).shortcut());
     let row = rail_row(
         (&key, nav.icon(), tip, Caption::Beside),
         (Selection::of(&nav, &screen.nav), open),
@@ -131,7 +132,7 @@ fn fold_row(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         (
             &key,
             glyph,
-            Tip::new(name).keys(FOLD_KEYS),
+            Tip::new(name).keys(Action::Toggle(Side::Left).shortcut()),
             Caption::Tooltip,
         ),
         (Selection::Unselected, open),

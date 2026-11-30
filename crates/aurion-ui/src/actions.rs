@@ -1,0 +1,292 @@
+//! Every action the app offers, as one table: what it says, its icon, its shortcut and what it
+//! does.
+//!
+//! The command palette lists it, the shortcuts are matched against it, and the navigation
+//! rows, dock toggles and their tooltips read their words and key caps from it.
+//!
+//! The actions with shortcuts are built from the navigation tabs and the dock sides; the rest
+//! from the devices, effects, themes and profiles on offer. Adding a page, a dock, an effect,
+//! a theme or a profile adds its action with no list here to keep.
+
+use aurion_core::{EffectKind, VariantArray as _};
+use gpui_kit::assets::IconName;
+use gpui_kit::{App, Context, Keystroke, SharedString, Window};
+
+use crate::app::{Choice, Lights, Side};
+use crate::lists::kind_icon;
+use crate::model;
+use crate::nav::Nav;
+use crate::palette::SYSTEM;
+use crate::profiles::ProfileId;
+use crate::workspace::Row;
+
+/// One thing the user can ask the app to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    /// Shows a navigation tab and its page.
+    Go(Nav),
+    /// Opens or closes the dock on a side.
+    Toggle(Side),
+    /// Opens the command palette.
+    Palette,
+    /// Selects a row of the devices tree: All lights or a device.
+    Select(Row),
+    /// Gives the selected lights an effect.
+    Effect(EffectKind),
+    /// Chooses a theme.
+    Theme(Choice),
+    /// Shows a profile.
+    Profile(ProfileId),
+}
+
+impl Action {
+    /// Returns the shortcuts that run the action, as key caps write them; the first is the one
+    /// shown.
+    pub(crate) const fn keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Go(Nav::Devices) => &["Ctrl+1"],
+            Self::Go(Nav::Effects) => &["Ctrl+2"],
+            Self::Go(Nav::Layout) => &["Ctrl+3"],
+            Self::Go(Nav::Settings) => &["Ctrl+4"],
+            Self::Toggle(Side::Left) => &["Ctrl+B"],
+            Self::Toggle(Side::Right) => &["Ctrl+Alt+B"],
+            Self::Palette => &["Ctrl+Shift+P", "Ctrl+K"],
+            Self::Select(_) | Self::Effect(_) | Self::Theme(_) | Self::Profile(_) => &[],
+        }
+    }
+
+    /// Returns the shortcut a key cap shows for the action, if it has one.
+    pub(crate) fn shortcut(self) -> Option<&'static str> {
+        self.keys().first().copied()
+    }
+
+    /// Returns the actions that have shortcuts: each navigation tab, each dock, the palette.
+    fn bound() -> impl Iterator<Item = Self> {
+        Nav::VARIANTS
+            .iter()
+            .map(|nav| Self::Go(*nav))
+            .chain(Side::VARIANTS.iter().map(|side| Self::Toggle(*side)))
+            .chain(std::iter::once(Self::Palette))
+    }
+
+    /// Returns the action whose shortcut `keystroke` presses.
+    pub(crate) fn of_keystroke(keystroke: &Keystroke) -> Option<Self> {
+        Self::bound().find(|action| action.keys().iter().any(|keys| pressed(keys, keystroke)))
+    }
+
+    /// Returns the action's icon.
+    pub(crate) fn icon(self) -> IconName {
+        match self {
+            Self::Go(nav) => nav.icon(),
+            Self::Toggle(Side::Left) => IconName::PanelLeft,
+            Self::Toggle(Side::Right) => IconName::PanelRight,
+            Self::Palette => IconName::Search,
+            Self::Select(_) => Nav::Devices.icon(),
+            Self::Effect(_) => Nav::Effects.icon(),
+            Self::Theme(_) => IconName::Palette,
+            Self::Profile(_) => IconName::Save,
+        }
+    }
+
+    /// Returns what the action says in the palette, or `None` when what it acts on is gone.
+    pub(crate) fn label(self, screen: &Lights, cx: &App) -> Option<String> {
+        Some(match self {
+            Self::Go(Nav::Settings) => "Open settings".to_owned(),
+            Self::Go(nav) => format!("Go to {}", nav.name()),
+            Self::Toggle(Side::Left) => "Toggle sidebar".to_owned(),
+            Self::Toggle(Side::Right) => "Toggle lighting dock".to_owned(),
+            Self::Palette => "Open the command palette".to_owned(),
+            Self::Select(Row::All) => "Select All lights".to_owned(),
+            Self::Select(Row::Device(id) | Row::Zone(id, _)) => {
+                let device = screen.model.read(cx).get(id)?;
+                format!("Select {}", model::friendly_name(device))
+            }
+            Self::Effect(effect) => format!("Set effect: {}", effect.name()),
+            Self::Theme(Choice::System) => format!("Theme: {SYSTEM}"),
+            Self::Theme(Choice::Theme(id)) => format!("Theme: {}", screen.themes.get(id)?.name),
+            Self::Profile(id) => format!("Profile: {}", screen.shelf.get(id)?.name),
+        })
+    }
+
+    /// Returns the icon to show for a device row's action, its kind's, else the action's.
+    pub(crate) fn glyph(self, screen: &Lights, cx: &App) -> IconName {
+        match self {
+            Self::Select(Row::Device(id) | Row::Zone(id, _)) => screen
+                .model
+                .read(cx)
+                .get(id)
+                .map_or_else(|| self.icon(), |device| kind_icon(device.kind)),
+            Self::Go(_)
+            | Self::Toggle(_)
+            | Self::Palette
+            | Self::Select(Row::All)
+            | Self::Effect(_)
+            | Self::Theme(_)
+            | Self::Profile(_) => self.icon(),
+        }
+    }
+
+    /// Does the action.
+    pub(crate) fn run(
+        self,
+        lights: &mut Lights,
+        window: &mut Window,
+        cx: &mut Context<'_, Lights>,
+    ) {
+        match self {
+            Self::Go(nav) => lights.go_to(nav, cx),
+            Self::Toggle(side) => lights.toggle_dock(side, cx),
+            Self::Palette => lights.open_finder(window, cx),
+            Self::Select(row) => lights.select(row, window, cx),
+            Self::Effect(effect) => lights.apply_effect(effect, window, cx),
+            Self::Theme(choice) => lights.choose_theme(choice, window, cx),
+            Self::Profile(id) => lights.pick_profile(id, window, cx),
+        }
+    }
+}
+
+/// Returns every action the palette lists, with its words, in the table's order: the pages,
+/// the docks, each device, each effect, each theme and each profile.
+pub(crate) fn listed(screen: &Lights, cx: &App) -> Vec<(SharedString, Action)> {
+    let devices = screen
+        .model
+        .read(cx)
+        .devices()
+        .iter()
+        .map(|device| Action::Select(Row::Device(device.id())));
+    let themes = std::iter::once(Choice::System)
+        .chain(screen.themes.iter().map(|(id, _)| Choice::Theme(id)))
+        .map(Action::Theme);
+    Action::bound()
+        .filter(|action| *action != Action::Palette)
+        .chain(std::iter::once(Action::Select(Row::All)))
+        .chain(devices)
+        .chain(
+            EffectKind::VARIANTS
+                .iter()
+                .map(|effect| Action::Effect(*effect)),
+        )
+        .chain(themes)
+        .chain(screen.shelf.iter().map(|(id, _)| Action::Profile(id)))
+        .filter_map(|action| Some((action.label(screen, cx)?.into(), action)))
+        .collect()
+}
+
+/// Returns whether `keystroke` presses the shortcut `keys`, written as `Ctrl+Shift+P`: the
+/// same key with exactly the same modifiers.
+fn pressed(keys: &str, keystroke: &Keystroke) -> bool {
+    let mut parts = keys.rsplit('+');
+    let key = parts.next().map(str::to_lowercase);
+    let held: Vec<&str> = parts.collect();
+    let got = keystroke.modifiers;
+    key.as_deref() == Some(keystroke.key.as_str())
+        && held.contains(&"Ctrl") == got.control
+        && held.contains(&"Alt") == got.alt
+        && held.contains(&"Shift") == got.shift
+        && !got.platform
+        && !got.function
+}
+
+/// The most characters of a palette query looked at, so each keystroke's work is bounded.
+pub(crate) const MAX_QUERY: usize = 64;
+
+/// Returns how well `label` matches `query`, higher better, or `None` when it does not.
+///
+/// Every query character must appear in order, ignoring case; a match at a word's start or
+/// right after the last one scores more.
+pub(crate) fn score(label: &str, query: &str) -> Option<u32> {
+    let mut score = 0_u32;
+    let mut wanted = query
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(MAX_QUERY)
+        .flat_map(char::to_lowercase)
+        .peekable();
+    let mut previous: Option<char> = None;
+    let mut last_hit = false;
+    for c in label.chars().flat_map(char::to_lowercase) {
+        let Some(want) = wanted.peek() else {
+            break;
+        };
+        if c == *want {
+            let start = previous.is_none_or(|before| !before.is_alphanumeric());
+            score = score
+                .saturating_add(1)
+                .saturating_add(if start { 8 } else { 0 })
+                .saturating_add(if last_hit { 4 } else { 0 });
+            wanted.next();
+            last_hit = true;
+        } else {
+            last_hit = false;
+        }
+        previous = Some(c);
+    }
+    wanted.peek().is_none().then_some(score)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks the shortcuts: each page's and dock's, the palette's two, and a key with an
+    /// extra or a missing modifier running nothing.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn shortcuts_find_their_actions() {
+        let key = |written: &'static str| Action::of_keystroke(&Keystroke::parse(written).unwrap());
+        assert_eq!(key("ctrl-1"), Some(Action::Go(Nav::Devices)));
+        assert_eq!(key("ctrl-4"), Some(Action::Go(Nav::Settings)));
+        assert_eq!(key("ctrl-b"), Some(Action::Toggle(Side::Left)));
+        assert_eq!(key("ctrl-alt-b"), Some(Action::Toggle(Side::Right)));
+        assert_eq!(key("ctrl-shift-p"), Some(Action::Palette));
+        assert_eq!(key("ctrl-k"), Some(Action::Palette));
+        assert_eq!(key("ctrl-p"), None);
+        assert_eq!(key("ctrl-shift-1"), None);
+        assert_eq!(key("b"), None);
+        assert_eq!(key("ctrl-5"), None);
+    }
+
+    /// Checks that every bound action has a shortcut and no two share one.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_shortcut_is_one_actions() {
+        let all: Vec<&str> = Action::bound()
+            .flat_map(|action| action.keys().iter().copied())
+            .collect();
+        assert_eq!(all.len(), 8);
+        for (index, keys) in all.iter().enumerate() {
+            assert!(
+                all.iter().skip(index + 1).all(|other| other != keys),
+                "{keys}"
+            );
+        }
+        assert_eq!(Action::Go(Nav::Layout).shortcut(), Some("Ctrl+3"));
+        assert_eq!(Action::Effect(EffectKind::Wave).shortcut(), None);
+    }
+
+    /// Checks the fuzzy match: letters in order match, a word start and a run score more, and
+    /// letters out of order or missing do not match.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn queries_match_letters_in_order() {
+        assert_eq!(score("Set effect: Rainbow", "rain"), Some(24));
+        assert_eq!(score("Toggle sidebar", "ts"), Some(18));
+        assert!(score("Go to Layout", "lay") > score("Toggle lighting dock", "lay"));
+        assert_eq!(score("Theme: Light", "thx"), None);
+        assert_eq!(score("Go to Effects", "sg"), None);
+        assert_eq!(score("Anything", ""), Some(0));
+        assert_eq!(
+            score("Theme: LIGHT", "light"),
+            score("Theme: Light", "LIGHT")
+        );
+    }
+}

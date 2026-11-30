@@ -2,19 +2,18 @@
 //! refused on the left; the frame rate while something moves, the LED total and the version on
 //! the right.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::{
     ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
+use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
 use crate::live;
 use crate::model;
-use crate::nav::FOLD_KEYS;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
@@ -24,23 +23,15 @@ const FPS_WIDTH: Pixels = px(56.);
 
 /// Returns the toggle for the dock on `side`, bright while the dock is open.
 fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let (id, glyph, tip, shown) = match side {
-        Side::Left => (
-            "toggle-left",
-            IconName::PanelLeft,
-            Tip::new("Toggle sidebar").keys(FOLD_KEYS),
-            screen.left.shown,
-        ),
-        Side::Right => (
-            "toggle-right",
-            IconName::PanelRight,
-            Tip::new("Toggle lighting dock"),
-            screen.right.shown,
-        ),
+    let (id, shown) = match side {
+        Side::Left => ("toggle-left", screen.left.shown),
+        Side::Right => ("toggle-right", screen.right.shown),
     };
+    let action = Action::Toggle(side);
+    let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
     icon_button(
         id,
-        (glyph, theme::SMALL_ICON, tip),
+        (action.icon(), theme::SMALL_ICON, tip),
         Selection::of(&shown, &Shown::Open),
         screen,
         cx,

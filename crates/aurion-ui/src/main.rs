@@ -4,12 +4,14 @@
 //! animates them through `aurion-engine` in [`render`]. It never touches a device. Started with
 //! `--no-devices`, it shows the empty state until the user looks again.
 
+mod actions;
 mod app;
 mod centre;
 mod chooser;
 mod colour;
 mod fade;
 mod files;
+mod finder;
 mod icons;
 mod kit;
 mod leds;
