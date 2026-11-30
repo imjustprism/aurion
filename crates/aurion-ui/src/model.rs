@@ -4,7 +4,7 @@
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
     Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
-    NotReady, ProtoError,
+    NotReady, ProtoError, Status,
 };
 use gpui_kit::assets::IconName;
 
@@ -169,12 +169,22 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// Returns the LEDs of `list` whose count Aurion knows.
-pub(crate) fn known_leds(list: &DeviceList) -> usize {
+/// Returns the LEDs of `list` that can light: those of the devices ready to light. A device
+/// Aurion cannot drive, or one whose counts are not set, adds none.
+pub(crate) fn lit_leds(list: &DeviceList) -> usize {
     list.devices()
         .iter()
+        .filter(|device| device.ready_lighting().is_some())
         .filter_map(Device::led_count)
         .fold(0, usize::saturating_add)
+}
+
+/// Returns how many devices of `list` wait for their LED counts.
+pub(crate) fn needing_counts(list: &DeviceList) -> usize {
+    list.devices()
+        .iter()
+        .filter(|device| device.status() == Status::NeedsSetup)
+        .count()
 }
 
 /// Returns whether `device` has a strip, whose LED count the user enters.
@@ -463,6 +473,21 @@ mod tests {
             Accent::Lit(Rgb8::new(255, 122, 0))
         );
         assert_eq!(accent(&list, Pick::Device(DeviceId::new(3))), Accent::Unlit);
+    }
+
+    /// Checks the LEDs that can light on the samples: the hub's 240; the card Aurion cannot
+    /// drive adds its one LED to none of them, and the board waiting for counts is counted
+    /// as waiting.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_lights_that_can_light_are_counted() {
+        let list = crate::sample::devices().unwrap();
+        assert_eq!(lit_leds(&list), 240);
+        assert_eq!(needing_counts(&list), 1);
+        assert_eq!(lit_leds(&DeviceList::default()), 0);
     }
 
     /// Checks refusals: each names the device or header by its name, never by its id.

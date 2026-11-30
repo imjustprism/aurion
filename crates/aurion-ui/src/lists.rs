@@ -114,7 +114,7 @@ fn tree_row(
 }
 
 /// Returns the list row of `device`: chevron, its live or status colour as a quiet dot, its
-/// name, and its known LED count at the right.
+/// name, and at the right its LED count while it can light.
 fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let id = device.id();
     let open = screen.expanded.contains(&id);
@@ -149,7 +149,8 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
             .child(row_name(model::friendly_name(device), level, cx))
             .children(
                 device
-                    .led_count()
+                    .ready_lighting()
+                    .and_then(|_| device.led_count())
                     .map(|count| row_count(count.to_string(), cx)),
             )
     };

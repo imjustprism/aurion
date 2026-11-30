@@ -80,11 +80,16 @@ fn crumb(
     let devices = || model::counted(list.devices().len(), "device", "devices");
     match doc {
         Doc::Lights(Pick::All) => {
-            format!(
-                "{} \u{b7} {}",
-                devices(),
-                leds(Some(model::known_leds(list)))
-            )
+            let lights = leds(Some(model::lit_leds(list)));
+            match model::needing_counts(list) {
+                0 => format!("{} \u{b7} {lights}", devices()),
+                waiting => format!(
+                    "{} \u{b7} {lights} \u{b7} {} {} LED counts",
+                    devices(),
+                    model::counted(waiting, "device", "devices"),
+                    if waiting == 1 { "needs" } else { "need" }
+                ),
+            }
         }
         Doc::Lights(Pick::Device(id)) => list.get(id).map_or_else(String::new, |device| {
             let zone = match row {
@@ -354,7 +359,7 @@ mod tests {
         };
         assert_eq!(
             at(Doc::Lights(Pick::All), Row::All),
-            "3 devices \u{b7} 241 LEDs"
+            "3 devices \u{b7} 240 LEDs \u{b7} 1 device needs LED counts"
         );
         assert_eq!(
             at(Doc::Lights(Pick::Device(hub)), Row::Device(hub)),

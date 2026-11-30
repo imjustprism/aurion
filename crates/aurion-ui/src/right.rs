@@ -377,7 +377,7 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let rows: Vec<Div> = match device {
         None => vec![
             key_value("Devices", list.devices().len().to_string(), cx),
-            key_value("LEDs", model::known_leds(list).to_string(), cx),
+            key_value("LEDs", model::lit_leds(list).to_string(), cx),
         ],
         Some(device) => {
             let leds = device
