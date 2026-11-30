@@ -587,8 +587,18 @@ impl Lights {
 
     /// Shows page `doc` in the centre.
     pub(crate) fn open_doc(&mut self, doc: Doc, cx: &mut Context<'_, Self>) {
-        self.doc = doc;
+        self.show_page(doc);
         cx.notify();
+    }
+
+    /// Makes `doc` the page shown; a refusal said on another page is forgotten, so it never
+    /// stands over a page it is not about.
+    fn show_page(&mut self, doc: Doc) {
+        if self.doc != doc {
+            self.refusal = None;
+            self.chooser.failed = None;
+        }
+        self.doc = doc;
     }
 
     /// Selects tree row `row`, shows its lights' stage, and its lighting in the right dock;
@@ -597,7 +607,7 @@ impl Lights {
         self.row = row;
         self.apply_to = ApplyTo::ThisDevice;
         let pick = row.pick();
-        self.doc = Doc::Lights;
+        self.show_page(Doc::Lights);
         let pending = match pick {
             Pick::All => None,
             Pick::Device(id) => {
@@ -726,7 +736,7 @@ impl Lights {
         if self.row.pick() != Pick::Device(id) {
             self.select(Row::Device(id), window, cx);
         }
-        self.doc = Doc::Lights;
+        self.show_page(Doc::Lights);
         self.setup = Some(SetupForm::new(self, id, window, cx));
         cx.notify();
     }

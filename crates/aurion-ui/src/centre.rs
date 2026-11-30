@@ -141,31 +141,28 @@ pub(crate) fn on_title_line(tall: Pixels) -> Pixels {
 /// The room the frame rate takes, painted by the live layer while something moves: "999 fps".
 const FPS_WIDTH: Pixels = px(56.);
 
-/// Returns the last change the model or the profile chooser refused, in the red text, while
-/// one is unanswered: the user would not otherwise see that nothing changed.
-fn refusals(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
-    let line = |text: String| {
+/// Returns the one refusal the header says: the model's when it refused the last change, else
+/// the profile chooser's, so the header never needs a second line.
+fn refusal_line(model: Option<String>, chooser: Option<String>) -> Option<String> {
+    model.or(chooser)
+}
+
+/// Returns the last change the model or the profile chooser refused, in red, while one is
+/// unanswered: the user would not otherwise see that nothing changed.
+fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
+    let model = screen.refusal.map(|refusal| {
+        let said = model::refusal(screen.model.read(cx), &refusal);
+        format!("Not changed: {said}.")
+    });
+    let chooser = screen.chooser.failed.as_ref().map(ToString::to_string);
+    refusal_line(model, chooser).map(|text| {
         Face::Small
             .apply(div(), cx)
             .min_w_0()
             .truncate()
             .text_color(pal(cx).red)
             .child(text)
-    };
-    let model = screen.refusal.map(|refusal| {
-        let said = model::refusal(screen.model.read(cx), &refusal);
-        line(format!("Not changed: {said}."))
-    });
-    model
-        .into_iter()
-        .chain(
-            screen
-                .chooser
-                .failed
-                .clone()
-                .map(|failed| line(failed.to_string())),
-        )
-        .collect()
+    })
 }
 
 /// Returns the page's header, with no line under it.
@@ -174,8 +171,8 @@ fn refusals(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
 /// unanswered) at the left; the frame rate when asked for and the details and animation
 /// toggles sit at the right.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let refused = refusals(screen, cx);
-    let facts = refused.is_empty().then(|| {
+    let refused = refusal(screen, cx);
+    let facts = refused.is_none().then(|| {
         Face::Small
             .apply(div(), cx)
             .text_color(pal(cx).text_3)
@@ -328,6 +325,20 @@ mod tests {
     use aurion_proto::DeviceId;
 
     use super::*;
+
+    /// Checks that the header says one refusal: the model's over the chooser's, either alone,
+    /// or none.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn one_refusal_is_said() {
+        let said = |text: &str| Some(text.to_owned());
+        assert_eq!(refusal_line(said("model"), said("chooser")), said("model"));
+        assert_eq!(refusal_line(None, said("chooser")), said("chooser"));
+        assert_eq!(refusal_line(None, None), None);
+    }
 
     /// Checks the inspector's control against the title line: a 28 px control 10 px down,
     /// a 24 px one 12 px down, so both centre where the 18/24 title does.
