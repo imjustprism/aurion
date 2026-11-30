@@ -692,7 +692,7 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
 
 /// Returns the window's whole body, built over the app's state in `window`.
 fn body(screen: &mut Lights, window: &mut Window, cx: &mut Context<'_, Lights>) -> AnyElement {
-    screen.fades.draw_on(Surface::Settings);
+    let drawing = screen.fades.draw_on(Surface::Settings);
     screen.clock = cx
         .background_executor()
         .now()
@@ -731,7 +731,7 @@ fn body(screen: &mut Lights, window: &mut Window, cx: &mut Context<'_, Lights>) 
         )
         .into_any_element();
     screen.keep_prefs(cx);
-    if screen.fades.take_moving(Surface::Settings) {
+    if screen.fades.take_moving(drawing) {
         live::ask_frame(&screen.live, crate::pace::FULL, window);
     }
     element

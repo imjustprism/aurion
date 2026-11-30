@@ -947,7 +947,7 @@ impl Lights {
 impl Render for Lights {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         live::clear(&self.live);
-        self.fades.draw_on(Surface::Main);
+        let drawing = self.fades.draw_on(Surface::Main);
         self.form_area.set(None);
         self.clock = cx
             .background_executor()
@@ -1000,7 +1000,7 @@ impl Render for Lights {
         let moving = [self.left, self.right]
             .iter()
             .any(|panel| panel.moving(self.clock));
-        if self.fades.take_moving(Surface::Main) || moving {
+        if self.fades.take_moving(drawing) || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }
         self.place_window(window);
