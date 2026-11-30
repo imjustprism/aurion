@@ -8,6 +8,36 @@ to an icon rail, with timed hover fades of our own; no marker bars or nav fills,
 crisper icons; and a component kit with a denser layout. Sections 1 to 3 are kept as written and
 describe the first direction; sections 4 to 8 describe the build as it is now and govern.
 
+**Restyle, 2026-11-30 (round four, governs).** The owner found the docked build too like the
+Zed editor and asked for something "more modern and minimal but clean", then "more greyish,
+like a brighter colour palette". The workspace is now a calm product app, not an editor:
+
+- **No tabs, no status bar.** The centre shows one page at a time (`workspace::Doc`); the left
+  navigation (Devices, Effects, Layout, Settings, Ctrl+1 to Ctrl+4) and selecting a device or
+  zone in the list choose it. There is no back, forward or close, and no tab history. The
+  status bar's jobs moved: the LED count to the page header, the version to Settings > About
+  only, the frame rate to the page header and only with `--fps`, the sample marker to a quiet
+  "Sample devices" label in the titlebar shown while there are devices, the two panel toggles
+  to the titlebar (Ctrl+B, Ctrl+Alt+B), and a refused change to the header's facts line, in
+  red, until a change is taken.
+- **One calm header per page** (64 px): the page or device name in the Page face (Sans 600,
+  18/24), under it the facts line in text 3 (`centre::crumb`), the details and pause buttons at
+  the right; no line under it.
+- **Panels, not docks.** The window is one tone (`panel`); the titlebar, sidebar and inspector
+  sit on it with no border lines. The page's body is a card inset 16 px (`theme::GUTTER`) on
+  its sides and bottom, radius 12 (`theme::RADIUS_CARD`): on the stage colour for the lights,
+  the `center` colour for every other page, in every theme. Sections are separated by space
+  and small muted labels; the inspector, sidebar and Settings have no dividers. The resize
+  handles stay, unseen until the pointer is over them.
+- **A plain device list.** All lights, then each device: chevron, its quiet live or status dot,
+  its name, and at the right its LED count while it can light; zones open as indented plain
+  rows with their header id and count. No indent guides, no boxed badges.
+- **Type and shape.** Mono only for hex and ids (USB id, header names such as `D_LED1`); every
+  other number uses the sans faces' tabular figures. One radius scale: 6 small (badges, key
+  caps, swatches, segments), 8 controls, 12 cards, menus and popovers. Rows and fields are 28.
+- **A brighter grey Dark.** Neutral greys, no tint; Midnight keeps the old near-black look.
+
+
 Status: direction chosen by the owner on 2026-11-29. This document replaces the first brief
 ("Aurion Ink", violet-to-teal aurora, hero banner, card grid). Treat everything built from that
 brief as disposable. The reference the owner picked is the look of the opencode.ai console page:
@@ -237,14 +267,22 @@ nothing else.
 
 | Role | Dark (default) | Light |
 | --- | --- | --- |
-| centre, stage | `#000000`, `#000000` | `#FFFFFF`, `#0A0A0A` |
-| panel, field | `#0A0A0A`, `#0A0A0A` | `#FAFAFA`, `#FFFFFF` |
-| elevated, selected | `#111111`, `#1A1A1A` | `#F2F2F2`, `#EBEBEB` |
-| border, border strong | `#1F1F1F`, `#2E2E2E` | `#EAEAEA`, `#D4D4D4` |
-| control | `#6B6B6B` | `#8F8F8F` |
-| text, text 2, text 3, off | `#EDEDED`, `#A1A1A1`, `#8F8F8F`, `#525252` | `#171717`, `#4D4D4D`, `#6B6B6B`, `#A8A8A8` |
+| centre (cards, popovers), stage | `#232323`, `#121212` | `#FFFFFF`, `#0A0A0A` |
+| panel (the window), field | `#1C1C1C`, `#262626` | `#FAFAFA`, `#FFFFFF` |
+| elevated (hover), selected | `#2B2B2B`, `#333333` | `#F2F2F2`, `#EBEBEB` |
+| border, border soft, border strong | `#2E2E2E`, `#292929`, `#3E3E3E` | `#EAEAEA`, `#EAEAEA`, `#D4D4D4` |
+| control | `#7A7A7A` | `#8F8F8F` |
+| text, text 2, text 3, off | `#EDEDED`, `#ADADAD`, `#999999`, `#5C5C5C` | `#171717`, `#4D4D4D`, `#6B6B6B`, `#A8A8A8` |
 | ok, warn, red | `#3DD68C`, `#F5A623`, `#FF6166` | `#1F8A4C`, `#A35200`, `#CB2A2F` |
-| primary on primary | `#EDEDED` on `#0A0A0A` | `#171717` on `#FFFFFF` |
+| primary on primary | `#EDEDED` on `#1C1C1C` | `#171717` on `#FFFFFF` |
+
+The Dark contrast, worked out on 2026-11-30 (WCAG 2.1): text 10.8 to 16.0:1 on every fill;
+text 2 5.6 to 8.4:1; text 3 (muted labels) 4.4:1 on selected, 5.0 to 6.6:1 on the others;
+control 3.3 to 4.4:1 on the window, cards, inputs, hover and stage (2.9:1 on selected, where
+no control boundary sits); warn 6.2 to 9.2:1; red 4.3 to 6.4:1. The palette test checks the
+pairs of the contrast rule below for every built-in theme and passes. Midnight keeps the old
+near-black values (`themes/midnight.toml` sets every field), so the very dark look stays one
+choice away.
 
 - **The stage is dark in every theme.** In Light it sits inset by 12 px with a 1 px strong
   border and radius 8. Everything drawn on the stage or the Layout canvas (placeholders,
@@ -293,29 +331,29 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
 
 | Face | Family, weight, size/line | Colour | Use |
 | --- | --- | --- | --- |
+| Page | Sans 600, 18/24 | text | a page's title in its header |
 | Title | Sans 600, 15/20 | text | a stage message's heading |
 | Strong | Sans 500, 13/18 | text | the name in the titlebar |
-| Ui | Sans 400, 13/18 | text | rows, tabs, settings |
+| Ui | Sans 400, 13/18 | text | rows, settings, typed words and counts |
 | Label | Sans 500, 12.5/16 | text | button labels, sentence case |
-| Small | Sans 400, 12/16 | text 2 | breadcrumb, details, lines under controls |
+| Small | Sans 400, 12/16 | text 2 | the header's facts, details, counts, values, fps |
 | Heading | Sans 500, 11/14 | text 3 | section headers, sentence case |
-| Badge | Sans 500, 11/14 | per badge | badges |
-| Key | Mono 400, 11/14 | text 2 | key caps, count badges |
-| Data | Mono 400, 12/16 | text 2 | hex, positions, fps, version |
+| Badge | Sans 500, 11/14 | per badge | badges, key caps |
+| Data | Mono 400, 12/16 | text 2 | hex colours and ids (USB id, header names) only |
 
 ### 4.3 Size, space, shape, motion
 
-- **Heights.** Titlebar 32, tab bar and dock headers 30, toolbar 28, status bar 24; rows (list,
-  tree, menu, option) 26; key-value rows and section headers 24; compact buttons and icon
-  buttons 24; form buttons 28; inputs, select triggers and segmented controls 26; badges and key
-  caps 18.
+- **Heights.** Titlebar 32, page header 64, the inspector's header 30; rows (list, menu,
+  option) 28; key-value rows and section headers 24; compact buttons and icon buttons 24; form
+  buttons 28; inputs, select triggers and segmented controls 28; badges and key caps 18.
 - **Icons.** Lucide, every one served with a 1.5 stroke: 18 px in the left navigation, 16 px in
-  rows, tabs, toolbars and the titlebar, 14 px in the status bar and inside buttons and selects.
+  rows, headers and the titlebar, 14 px inside buttons and selects.
   Sizes are even so icons centre on whole pixels.
-- **Space.** 2, 4, 6, 8, 12, 24. At least 6 px between two controls; 12 px section padding and
-  gutters; 8 px dock insets.
-- **Radii.** 6 for buttons, icon buttons, inputs, selects, rows and tooltips; 4 for badges, key
-  caps, swatches and segments; 8 for menus, popovers and stage blocks.
+- **Space.** 2, 4, 6, 8, 12, 16, 24. At least 6 px between two controls; 12 px section
+  padding; the 16 px gutter round the page card and in its header; 8 px panel insets.
+- **Radii.** One scale: 6 for badges, key caps, swatches and segments; 8 for buttons, icon
+  buttons, inputs, selects, segmented trays, rows and tooltips; 12 for cards, menus, popovers
+  and stage blocks.
 - **Lines.** Every border, divider and focus outline is 1 px. Focus is shown only for keyboard
   focus, as a 1 px strong-border outline.
 - **Motion.** Timed transitions of our own (`fade.rs`): the hover, focus and selection colour
@@ -340,7 +378,7 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
   the layer asks for frames only while a slot in view moves: a still effect, a device scrolled
   out of view or a page with nothing moving asks for none. A block drawn over a slot (a device
   dragged onto another on the Layout page) leaves that slot painted still under it. The frame
-  rate in the status bar is painted by the layer too, from the gap between frames averaged
+  rate in the page header (with `--fps`) is painted by the layer too, from the gap between frames averaged
   (a tenth of each new gap), its text rebuilt only when the number changes.
 - **Frame cap.** GPUI offers a frame at every display tick and caps no window in use, so
   every animation (the live layer, the fades, the dock) asks through one helper
@@ -356,22 +394,24 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
 
 ### 5.1 Window
 
-A 32 px titlebar (the mark in the accent, "Aurion", the profile chooser of section 10, the drag
-area, the window buttons), then three columns: the
-left dock, the centre, the right "Lighting" dock; a 24 px status bar under them. Docks resize by
-dragging their inner edge (left 200 to 420, right 260 to 460).
+A 32 px titlebar (the mark in the accent, "Aurion", the profile chooser of section 10, the quiet
+"Sample devices" label while there are devices, the drag area, the sidebar and inspector
+toggles, the window buttons), then three columns on one tone: the sidebar, the centre, the
+right "Lighting" inspector. Panels resize by dragging their inner edge (left 200 to 420, right
+260 to 460), the handle seen only under the pointer.
 
 ### 5.2 Left dock
 
-- **Open (248 px).** Devices, Effects and Layout, a divider, the shown list,
-  and Settings pinned at the bottom. The Devices list is the tree: `Devices` header, All lights,
-  each device (chevron, type icon, name, its effect as a badge when ready, its live colour as a
-  dot) and, when open, its zones (name, header label, LED count badge, `—` while unset).
+- **Open (248 px).** Devices, Effects and Layout, a gap, the shown list, and Settings pinned
+  at the bottom. The Devices list: `Devices` label, All lights, each device (chevron, its live
+  or status colour as a quiet dot, name, its LED count at the right while it can light) and,
+  when open, its zones as indented plain rows (name, header id, count, `—` while unset).
 - **Closed (48 px rail).** The same icons in the same places, 32 x 32 hit areas, names in
-  tooltips with their shortcuts; under the divider one button per device with its live colour
-  as a dot at the corner.
-- **Toggling.** The status-bar toggle and Ctrl+B (no row of its own in the dock); the width fades over 160 ms
-  and the labels fade with it. Dragging the edge stays instant.
+  tooltips with their shortcuts; under them one button per device with its live colour as a
+  dot at the corner.
+- **Toggling.** The titlebar toggle and Ctrl+B; the width fades over 160 ms, the labels with
+  it, and the list and the rail buttons cross-fade through the middle (`left::body_at`).
+  Dragging the edge stays instant.
 - **States.** Icons and labels are dim by default (text 3, text 2) and fade to the text colour
   while hovered, focused or selected; nothing else changes on navigation rows. A selected tree
   row also keeps a faint elevated fill.
@@ -382,12 +422,14 @@ dragging their inner edge (left 200 to 420, right 260 to 460).
 
 ### 5.3 Centre
 
-Tabs with back and forward. The active tab is the centre fill and bright text; the others are on
-the panel fill and dim; tabs shrink to 96 px when the bar is full. The breadcrumb row holds what
-the tab's title does not say (`centre::crumb`: the devices and LEDs shown, a device's model,
-zones and LEDs or the zone picked, whom a click on the Effects page sets, an effect's
-options, where the preferences are saved), then Show details and Reduce LED animation.
-Bodies:
+One page at a time, under its header: the title, then what the title does not say
+(`centre::crumb`): on All lights the devices, the LEDs that can light (`model::lit_leds`: only
+ready devices count) and how many devices wait for their counts; a device's model, zones and
+LEDs or the zone picked; on Effects whom a click sets, from the Lighting dock's real target and
+each device's readiness (`centre::effects_line`); an effect's options; on Settings where the
+preferences are saved, the account's folders shown as `%APPDATA%` or `%USERPROFILE%`
+(`prefs::shown_path`), or the last failed write's cause. Show details and Reduce LED animation
+sit at the right. Bodies, each in the page card:
 
 - **Stage** (All lights or one device): the selected lights drawn flat. A device that lights is
   drawn from its zones, whatever its kind: a column per zone of fans with its real number of
@@ -404,16 +446,16 @@ Bodies:
   badge, empty with the header's range as its placeholder until a count is entered, so saving
   never records a count nobody typed; Up, Down and the wheel step within the header's range).
   A refusal is said under the form, one line per cause.
-- **Effects** (Ctrl+2 or the Effects tab): a gallery, every effect as one row at least 48 px
+- **Effects** (Ctrl+2): a gallery, every effect as one row at least 48 px
   tall: a live 16-LED strip, its name over one line on what it looks like (wrapping, never cut,
   on a narrow window), and a check on the effect the selected lights run, whose row is filled
   (`lists::running`: none while they differ). A row brightens and fills under the pointer;
   clicking it sets its effect on the selection through the same command as the Lighting dock.
-  The left dock's effects list opens an effect's tab instead; its rows carry no icon and the
-  same check.
-- **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
-  use it, one line on what it looks like, and Apply to all devices.
-- **Layout**: the canvas fills the tab body, less its 12 px padding and the line under it; the
+  The left dock's effects list opens an effect's page instead; its rows carry no icon and the
+  same check. Only a ready device's effect is marked (`lighting::shown_of`).
+- **Effect**: a live preview on a fan and a strip, a badge saying how many devices use it, one
+  line on what it looks like, and Apply to all devices; the name is the header's.
+- **Layout**: the canvas fills the page card, less its 12 px padding and the line under it; the
   layout space (560 x 400 units, grown on a side only to hold a device box larger than that,
   such as a zone of sixteen fans; `DeviceList::space`) is scaled to the largest that fits it with 16 px round it and
   room for a name under it, keeping its shape, centred, never under half size, and its dot grid
@@ -479,23 +521,23 @@ states: run with `--kit`.
 
 | Component | Module | Sizes and look | Used in |
 | --- | --- | --- | --- |
-| Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost; optional 14 px leading icon; radius 6; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
-| Icon button | `icon_button` | 24 x 24, radius 6, ghost, icon 16 (14 in the status bar); cannot be built without its `Tip` | back, forward, tab close (16 px, shown on the active tab, under the pointer or with keyboard focus), Show details, Reduce LED animation, dock toggles, profile actions |
-| Badge | `badge` | 18 tall, radius 4, 6 px sides, optional 6 px dot; neutral, warn, info, count (mono); `for_status` maps a device status to one | effect name on a device row, LED counts, header labels, Needs setup and Not supported yet on the stage and in the Lighting dock, Sample in the status bar, uses of an effect |
-| Select | `select` | 26 trigger with value, an optional trailing piece (the effect strip) and chevron; a flat popover under it (radius 8, 1 px border, panel fill) of 26 px rows with the same trailing piece and a check on the chosen one, scrolling past ten rows; keyboard and type-ahead; options are values, not indices | theme, Apply to, the Lighting dock's effect, the kit page |
-| Menu | `menu` | the select's popover a row under the press (`kit::menu::below`), so it never covers the row's label; rows with a 14 px leading icon | device row context menu, profile actions |
-| Tooltip | `tooltip` | panel fill, 1 px border, radius 6, Small face, optional key cap | every icon-only control, swatches, header labels, effect rows |
-| Key cap | `kbd` | 18 tall, Key face, 1 px strong border, radius 4 | tooltips of the navigation and the dock toggles |
-| Segmented control | `segmented` | 26 tall, field tray, chosen segment elevated, radius 4 segments | Lighting / Details |
-| Text and number input | `input` | 26 tall, field fill, words in the Ui face and hex and numbers in Data, 1 px border, strong border while focused, red when refused; the number input steps on Up, Down and the wheel; `parse_count` and `stepped` hold the typed range | hex colour, LED counts, profile names, the command palette's query |
+| Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost; optional 14 px leading icon; radius 8; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
+| Icon button | `icon_button` | 24 x 24, radius 8, ghost, icon 16; cannot be built without its `Tip` | Show details, Reduce LED animation, the sidebar and inspector toggles, profile actions |
+| Badge | `badge` | 18 tall, radius 6, 6 px sides, optional 6 px dot; neutral, warn, info, code (an id, mono); `for_status` maps a device status to one | header ids in the count form, Needs setup and Not supported yet on the stage and in the Lighting dock, uses of an effect |
+| Select | `select` | 28 trigger with value, an optional trailing piece (the effect strip) and chevron; a popover under it of 28 px rows with the same trailing piece and a check on the chosen one, scrolling past ten rows; keyboard and type-ahead; options are values, not indices | theme, Apply to, the Lighting dock's effect, the kit page |
+| Menu | `menu` | the popover opened from an `Anchor`: a row under a press (so it opens below the row, unless the window's bottom pushes it up), or under the button from the keyboard; rows with a 14 px leading icon | device row context menu, profile actions |
+| Tooltip | `tooltip` | panel fill, 1 px border, radius 8, Small face, optional key cap | every icon-only control, swatches, header labels, effect rows |
+| Key cap | `kbd` | 18 tall, Badge face, 1 px strong border, radius 6 | tooltips of the navigation and the panel toggles |
+| Segmented control | `segmented` | 28 tall, field tray radius 8, chosen segment elevated, radius 6 segments | Lighting / Details |
+| Text and number input | `input` | 28 tall, field fill, its `Script` choosing the face (words and counts in Ui, hex in Data), 1 px border, strong border while focused, red when refused; the number input steps on Up, Down and the wheel; `parse_count` and `stepped` hold the typed range | hex colour, LED counts, profile names, the command palette's query |
 | Switch | `switch` | 28 x 16, the accent when on | Reduce LED animation |
-| Slider | `slider` | 4 px track in the accent, 12 px thumb, 14 px while dragged | Brightness |
-| Swatch, colour dot | `swatch` | 16 px swatch, radius 4, text-colour ring with a 1 px gap when chosen; round dots 6 or 10 | presets; live colours in the tree and on the rail |
-| Section header, section, key-value row, divider | `section` | header 24 tall, Heading face, optional right action; section padding 12 by 10; key-value rows 24; 1 px border-colour divider | the Lighting dock, Details, Settings |
-| List and tree row, menu row | `row` | 26 tall, radius 6, icon 16, name, trailing slot; indent 16 with a guide | tree, effects, layout and settings lists, Lighting effect rows, menus |
-| Popover | `popover` | radius 8, 1 px border, panel fill, no shadow, no motion | select and menu |
+| Slider | `slider` | 4 px track in the accent, 12 px thumb, 14 px while dragged | option and Brightness rows (`params::slider_row`) |
+| Swatch, colour dot | `swatch` | 16 px swatch, radius 6, text-colour ring with a 1 px gap when chosen; round dots 6 or 10 | presets; live colours in the list and on the rail |
+| Section header, section, key-value row | `section` | header 24 tall, Heading face, optional right action; section padding 12 by 10 (`padded`); key-value rows 24, an id's value in mono (`key_code`); no dividers between sections | the Lighting dock, Details, Settings |
+| List row, menu row | `row` | 28 tall, radius 8, icon 16, name, trailing slot; indent 16, no guide | device, effects, layout and settings lists, Lighting effect rows, menus |
+| Popover | `popover` | radius 12, 1 px border, centre fill, no shadow; fades in over 140 ms each time it opens, keyed by `Popover` | select, menu, palette, profile popovers |
 | Empty state | `empty` | one line and one quiet button, left-aligned | no devices, unsupported devices, a device that is not ready |
-| State colours | `ink` | `lit` reports hover to a fade and returns its level; `icon_ink` and `label_ink` mix dim to bright | every row, navigation item, icon button, tab and segment |
+| State colours | `ink` | `lit` reports hover to a fade and returns its level; `icon_ink` and `label_ink` mix dim to bright | every row, navigation item, icon button and segment |
 
 ### 6.1 Effects and parameters
 
@@ -544,7 +586,7 @@ refused command changes nothing and names why (`CommandError`: unknown device, n
 counts not set, no device ready for an all-devices command, a parameter the targeted effect
 does not take, or the model's own refusal such as a count over a named header's limit; a value
 of the wrong type cannot be written, since `SetParam` carries a `Param`); the UI says a refusal in plain words that name the device and header
-(`model::refusal`), never an id, once in the status bar until a command is taken. No view
+(`model::refusal`), never an id, in the page header until a command is taken. No view
 changes a device any other way; the one other write is Look again, which replaces the whole
 list with the devices found (`Lights::look_again`), as a service reporting its devices will.
 A service and an assistant will send the same commands.
@@ -581,6 +623,14 @@ fade mid-way), `ws-kit.png`; `ws-settings-light.png`, `ws-hub-solid-light.png`;
 before and after the 1.5 stroke).
 
 ---
+
+Restyle round four shots are `target/ui-shots/m4-*.png`, 1180 x 760 unless named `min` (1040 x
+680), in the new grey Dark unless named: `m4-dark-all.png`, `-device.png` (the hub selected),
+`-effects.png`, `-layout.png`, `-settings.png`, `-select.png` (effect select open) and
+`-palette.png`; `m4-device-menu.png`, `m4-no-devices.png`, `m4-setup.png` (count form),
+`m4-light-all.png`, `m4-light-effects.png`, `m4-paper-all.png`, `m4-midnight-all.png` (the old
+near-black look), `m4-min-dark-all.png`, `m4-min-dark-effects.png`,
+`m4-sidebar-collapsed.png` and `m4-inspector-hidden.png`.
 
 Polish round three shots are `target/ui-shots/p3-*.png`, 1180 x 760 unless named `min` (1040
 x 680): `p3-dark-all.png`, `-effects.png` (the gallery, a row under the pointer),
@@ -660,6 +710,12 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   animation effects off, so every fade of this round was skipped (`Transitions::Skip`) in
   the shots and the measure; the fades with animation on are covered by `fade.rs`'s tests
   only.
+- **Restyle round four cost.** Measured on 2026-11-30 the same way, two runs each alternately:
+  Rainbow on All lights 6.0 to 6.3% of one core on this build, 6.9 to 7.3% on the round-two
+  build; Solid 0.6% both, asking for no frames. The fades (popovers, docks) were not measured
+  with animation on: this machine has Windows' animation effects off, so the app skips them.
+  Each popover open or dock toggle rebuilds the cached workspace per frame for the fade (about
+  ten renders); that cost stays unmeasured.
 - **Click-through.** That a press on a menu row no longer reaches a control under it was checked
   in the app (picking Wave over the Direction control left it at Forward). The decisions are
   tested as pure functions (`right::pressed_hue`, `lighting::dragged_hue`,
@@ -675,13 +731,14 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   `$HOME/.config/aurion` (`prefs::config_dir`, absolute paths only); `--config-dir <path>`
   replaces it, which every screenshot and test run uses.
 - **Preferences.** `preferences.toml`: the theme by name, LED animation, each dock's width and
-  open or closed state, the right dock's tab, the navigation tab, the open tabs and the active
-  one (`all`, `device:<id>`, `effects`, `effect:<word>`, `layout`, `settings`), the profile
+  open or closed state, the right dock's tab, the navigation tab, the page shown (`page`:
+  `all`, `device:<id>`, `effects`, `effect:<word>`, `layout`, `settings`; a file from the tab
+  bar's days with `tabs` and `active_tab` still loads, those keys passed over), the profile
   shown, and the window's bounds and whether it was maximised. The file is read capped at
   64 KiB; every value is checked and held to its range (dock widths to the dock's range, the
-  window to 1040 x 680 up to 16384, at most 32 tabs), a value that is not one keeps its
+  window to 1040 x 680 up to 16384), a value that is not one keeps its
   default, unknown keys are ignored, and a file that is not UTF-8 TOML gives the defaults and
-  one line on stderr. A tab whose device is gone is dropped, a theme no longer on offer is
+  one line on stderr. A page whose device is gone gives All lights, a theme no longer on offer is
   reported and Dark used, and a window whose titlebar has less than 64 x 16 px on any display
   opens centred. The file is written whole through a file beside it and a rename, 500 ms after
   the last change (so dragging a dock edge writes once), from a task, never while painting; a
@@ -697,7 +754,7 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   device it names that is gone is kept in the file and reported. The chooser in the titlebar is
   a select ("No profile" while none is shown) with a dot while the lights differ from the
   profile shown, and a menu (Save as new profile, Save, Rename, Duplicate, Delete) whose naming
-  and delete popovers sit under it; a failed change is said in the status bar.
+  and delete popovers sit under it; a failed change is said in the page header.
 - **The action table.** `actions.rs` holds every action: go to a page, toggle a dock, open the
   palette, select All lights or a device, set an effect, choose a theme, show a profile. Its
   shortcuts are matched by `Action::of_keystroke`; the navigation rows, dock toggles and their
@@ -710,7 +767,7 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 
 - **A device kind.** Add the `DeviceKind` variant in `crates/aurion-proto/src/lib.rs` and its row
   in `kind_facts` in `crates/aurion-ui/src/model.rs` (name, short word, icon); the tree, rail,
-  tabs, palette and refusals read it from there.
+  headers, palette and refusals read it from there.
 - **A topology.** Add the `Topology` variant in `crates/aurion-core/src/device.rs` with its LED
   count and places, and its `Lane` variant in `crates/aurion-core/src/layout.rs` (a lane holds
   its zone's counts, so a lane never pairs with a zone of another shape, and `Lane::leds` gives
@@ -729,7 +786,8 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   profile file needs its key in `crates/aurion-ui/src/profiles.rs`.
 - **A page.** Add the `Nav` variant in `crates/aurion-ui/src/nav.rs` (name, icon, place), its
   shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` and its body
-  function, matched in `centre.rs`; its list in `left.rs` if it has one.
+  function, matched in `centre.rs` with its title, facts line and card colour; its word in
+  `prefs::doc_word`; its list in `left.rs` if it has one.
 - **A theme field.** Add the field to the `palette!` list in `crates/aurion-ui/src/palette.rs`
   and its value in `DARK` and `LIGHT`; theme files can set it at once.
 - **A command.** Add the `Command` variant in `crates/aurion-proto/src/command.rs` and its arm
