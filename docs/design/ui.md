@@ -620,8 +620,10 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   (more frames, as asked); Solid 0.6% both, asking for no frames. A 240 Hz display was not
   available; the pacer's tests cover it.
 - **Click-through.** That a press on a menu row no longer reaches a control under it was checked
-  in the app (picking Wave over the Direction control left it at Forward); there is no
-  automated test, since one needs GPUI's test-support build.
+  in the app (picking Wave over the Direction control left it at Forward). The decisions are
+  tested as pure functions (`right::pressed_hue`, `lighting::dragged_hue`,
+  `pages::stage::stage_click`); the event wiring around them is not, since that needs GPUI's
+  test-support build, which pulls crates the gate does not build today.
 - **Window-button tooltips and dragging on Linux.** Not tried.
 
 ---
@@ -675,8 +677,10 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   lists every match that must take it. The Layout page draws every LED at `Lane::leds`, fans'
   bodies at `Lane::fan_centre`, and the stage draws its rings at the layout's radii.
 - **An effect.** Add the `EffectKind` variant with its descriptors in
-  `crates/aurion-core/src/effect.rs` and its function in `crates/aurion-engine/src/effects.rs`;
-  the dock, the effect pages, the palette and profile files need no change.
+  `crates/aurion-core/src/effect.rs`, and in `crates/aurion-engine/src/effects.rs` its `Now`
+  arm (what every LED shares at a time, worked out once a frame) and its function of a spot;
+  say in `EffectKind::animates` and `spatial` what it does, which a test checks against the
+  function. The dock, the effect pages, the palette and profile files need no change.
 - **A parameter.** Add the `ParamId` and `Param` variants (and for a step, its `steps!` type
   with its range) and its field in `EffectParams` in `crates/aurion-core/src/effect.rs`; the
   compiler lists every match. The dock gives a step parameter a slider and a colour one a
@@ -690,3 +694,16 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 - **A command.** Add the `Command` variant in `crates/aurion-proto/src/command.rs` and its arm
   in `DeviceList::apply`, returning the `Change` records; give it an `Action` in `actions.rs`
   when the user can ask for it directly.
+- **A device action.** Add the `Action` variant in `actions.rs` (icon, words, what it runs) and
+  its row in `actions::of_device`; the device menu and the palette both show it.
+
+## 12. Open decisions for the owner
+
+- **The UI and the engine.** CLAUDE.md's crate graph says aurion-ui talks to the service only
+  over IPC, and puts aurion-engine under the service. The UI today depends on aurion-engine
+  directly: with no service yet, it renders every preview and the sample devices' LEDs itself
+  (`render.rs`, on GPUI's frame clock in `live.rs`). That keeps one engine and no maths of the
+  UI's own, but it is outside the graph as written. Either the graph allows the UI to use the
+  engine for previews (the stage's LEDs would still come from the service once it exists), or
+  the previews move behind the IPC boundary too. This needs your call; the rules were not
+  edited.
