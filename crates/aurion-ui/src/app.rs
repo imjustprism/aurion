@@ -23,6 +23,7 @@ use gpui_kit::{
     Render, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
 
+use crate::chooser::Chooser;
 use crate::colour;
 use crate::fade::{DOCK_FADE, End, Fade, Fades};
 use crate::kit::gallery;
@@ -35,6 +36,7 @@ use crate::nav::{FOLD_KEYS, Nav, key_of};
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::prefs::{Prefs, Saver};
+use crate::profiles::Shelf;
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
 use crate::{centre, left, lists, right, sample, status, theme, titlebar};
@@ -71,6 +73,8 @@ pub(crate) struct Boot {
     pub(crate) prefs: Prefs,
     /// The config folder the preferences are kept in; `None` keeps nothing.
     pub(crate) config: Option<PathBuf>,
+    /// The profiles read at start.
+    pub(crate) shelf: Shelf,
 }
 
 /// Where the Lighting dock's changes go while a device is selected; [`VariantArray::VARIANTS`]
@@ -101,6 +105,8 @@ pub(crate) struct Selects {
     pub(crate) apply: SelectState,
     /// The effect choice in the Lighting dock, and on the kit page.
     pub(crate) effect: SelectState,
+    /// The profile chooser in the titlebar.
+    pub(crate) profile: SelectState,
 }
 
 /// A side of the window with a dock.
@@ -280,6 +286,10 @@ pub(crate) struct Lights {
     pub(crate) refusal: Option<CommandError>,
     /// Writes the preferences once they stop changing.
     pub(crate) saver: Saver,
+    /// The profiles on offer and the one shown.
+    pub(crate) shelf: Shelf,
+    /// The profile chooser's popovers and its last refusal.
+    pub(crate) chooser: Chooser,
     /// The device whose menu is open, and where.
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
     /// Whether the left button went down on the colour ring and is still held.
@@ -428,11 +438,14 @@ impl Lights {
                 theme: SelectState::new(cx.focus_handle().tab_stop(true)),
                 apply: SelectState::new(cx.focus_handle().tab_stop(true)),
                 effect: SelectState::new(cx.focus_handle().tab_stop(true)),
+                profile: SelectState::new(cx.focus_handle().tab_stop(true)),
             },
             menu: None,
             ring: Press::Idle,
             refusal: None,
             saver: Saver::new(boot.config.as_deref()),
+            shelf: boot.shelf,
+            chooser: Chooser::default(),
             _subscriptions: subscriptions,
         };
         screen.restore(&boot.prefs, window, cx);

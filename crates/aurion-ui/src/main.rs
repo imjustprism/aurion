@@ -6,6 +6,7 @@
 
 mod app;
 mod centre;
+mod chooser;
 mod colour;
 mod fade;
 mod files;
@@ -23,6 +24,7 @@ mod pages;
 mod palette;
 mod params;
 mod prefs;
+mod profiles;
 mod render;
 mod right;
 mod sample;
@@ -155,6 +157,11 @@ fn main() {
         .config
         .or_else(|| prefs::config_dir(|name| std::env::var_os(name)));
     let prefs = read_prefs(config.as_deref());
+    let (shelf, skipped) = profiles::Shelf::load(config.as_deref());
+    for (path, error) in skipped {
+        let shown = path.display().to_string();
+        report(&format!("profile {}: {error}", shown.escape_debug()));
+    }
     gpui_kit::application()
         .with_assets(icons::Icons)
         .run(move |cx| {
@@ -178,6 +185,7 @@ fn main() {
                 },
                 prefs,
                 config,
+                shelf,
             };
             if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
                 live::root(devices, boot, window, cx)

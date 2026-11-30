@@ -95,7 +95,8 @@ steps!(
 
 /// Which way an effect travels along the LEDs; [`VariantArray::VARIANTS`] lists them in the
 /// order a control shows them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum Direction {
     /// From the first LED towards the last, or left to right across the layout.
     Forward,
@@ -115,7 +116,8 @@ impl Direction {
 }
 
 /// What an effect runs along: each device on its own, or the whole layout as one space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum RunAcross {
     /// Along each ring and strip of each device, by LED index.
     EachDevice,

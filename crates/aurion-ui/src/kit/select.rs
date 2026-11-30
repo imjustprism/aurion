@@ -28,8 +28,8 @@ use crate::theme::{self, Face};
 const TYPE_AHEAD_PAUSE: Duration = Duration::from_millis(1000);
 /// The rows a menu shows before it scrolls.
 pub(crate) const MENU_ROWS: f32 = 10.;
-/// What the trigger says while the selection holds several values.
-const MIXED: &str = "Mixed";
+/// What a trigger says while the selection holds several values.
+pub(crate) const MIXED: &str = "Mixed";
 
 /// Whether a select's menu shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,6 +192,8 @@ pub(crate) struct Wiring<T> {
     /// What each menu row shows after its label, and what the trigger shows after the chosen
     /// value's; `None` for labels alone.
     pub(crate) trails: Option<(Trail<T>, Trail<T>)>,
+    /// What the trigger says while no option is chosen, such as [`MIXED`].
+    pub(crate) none: &'static str,
 }
 
 /// Applies `step` to the select `wiring` reaches, whose options hold `values`.
@@ -262,8 +264,8 @@ fn menu<T: Copy + PartialEq + 'static>(
     .with_priority(1)
 }
 
-/// Returns the select `id` over `options` with `chosen` showing, or [`MIXED`] when it is
-/// `None`, its state `state`, wired by `wiring`.
+/// Returns the select `id` over `options` with `chosen` showing, or the words `wiring` gives
+/// for none, such as [`MIXED`], when it is `None`; its state `state`, wired by `wiring`.
 pub(crate) fn select<T: Copy + PartialEq + 'static>(
     id: &'static str,
     (options, chosen): (Vec<(SharedString, T)>, Option<T>),
@@ -272,9 +274,10 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
     cx: &Context<'_, Lights>,
 ) -> Div {
     let at = options.iter().position(|(_, value)| Some(*value) == chosen);
-    let shown = at
-        .and_then(|index| options.get(index))
-        .map_or_else(|| SharedString::from(MIXED), |(label, _)| label.clone());
+    let shown = at.and_then(|index| options.get(index)).map_or_else(
+        || SharedString::from(wiring.none),
+        |(label, _)| label.clone(),
+    );
     let at = at.unwrap_or(0);
     let keyed: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
     let values: Rc<[T]> = options.iter().map(|(_, each)| *each).collect();

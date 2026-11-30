@@ -21,6 +21,7 @@ use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
 use crate::fade::{End, Fade};
 use crate::files::{self, FileError, from_word, word};
 use crate::model::Pick;
+use crate::names;
 use crate::nav::Nav;
 use crate::pages::layout::units;
 use crate::palette::SYSTEM;
@@ -92,6 +93,8 @@ pub(crate) struct Prefs {
     pub(crate) active: Doc,
     /// Where the window was; checked against the displays when the window opens.
     pub(crate) window: Option<WindowPlace>,
+    /// The name of the profile shown; applied again at start when it is still on offer.
+    pub(crate) profile: Option<String>,
 }
 
 /// Returns a dock open at the opening width of `(width, least, most)`.
@@ -114,6 +117,7 @@ impl Default for Prefs {
             tabs: vec![Doc::Lights(Pick::All)],
             active: Doc::Lights(Pick::All),
             window: None,
+            profile: None,
         }
     }
 }
@@ -206,6 +210,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
             .and_then(doc_of)
             .unwrap_or(defaults.active),
         window: table.get("window").and_then(window_place),
+        profile: text_of(&table, "profile")
+            .and_then(|name| names::checked(name).ok())
+            .map(str::to_owned),
     })
 }
 
@@ -339,6 +346,9 @@ pub(crate) fn to_toml(prefs: &Prefs) -> Result<String, toml::ser::Error> {
     table.insert("active_tab".to_owned(), doc_word(prefs.active).into());
     table.insert("left".to_owned(), dock(prefs.left));
     table.insert("right".to_owned(), dock(prefs.right));
+    if let Some(name) = &prefs.profile {
+        table.insert("profile".to_owned(), name.clone().into());
+    }
     if let Some(place) = prefs.window {
         let mut window = Table::new();
         let origin = place.bounds.origin;
@@ -407,6 +417,11 @@ impl Lights {
             tabs: self.tabs.docs().to_vec(),
             active: self.tabs.active(),
             window: Some(WindowPlace { bounds, state }),
+            profile: self
+                .shelf
+                .active
+                .and_then(|id| self.shelf.get(id))
+                .map(|profile| profile.name.clone()),
         }
     }
 
@@ -450,6 +465,13 @@ impl Lights {
         };
         let tabs = prefs.tabs.iter().copied().filter(here);
         self.tabs = Tabs::restored(tabs, prefs.active);
+        if let Some(id) = prefs
+            .profile
+            .as_deref()
+            .and_then(|name| self.shelf.named(name))
+        {
+            self.pick_profile(id, window, cx);
+        }
         match self.tabs.active() {
             Doc::Lights(Pick::Device(id)) => self.select(Row::Device(id), window, cx),
             Doc::Lights(Pick::All)
@@ -521,6 +543,7 @@ mod tests {
     /// Returns preferences that differ from the defaults in every value.
     fn changed() -> Prefs {
         Prefs {
+            profile: Some("Evening".to_owned()),
             theme: "Light".to_owned(),
             motion: Motion::Reduced,
             left: Dock {

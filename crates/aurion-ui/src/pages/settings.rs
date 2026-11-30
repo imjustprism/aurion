@@ -8,7 +8,7 @@ use strum::VariantArray as _;
 
 use crate::app::{Choice, Lights, Motion};
 use crate::kit::section::{divider, key_value, section};
-use crate::kit::select::{Wiring, select};
+use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::switch::switch;
 use crate::palette::SYSTEM;
 use crate::selection::Selection;
@@ -66,6 +66,7 @@ fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         state: |this| &mut this.selects.theme,
         pick: Lights::choose_theme,
         trails: None,
+        none: MIXED,
     };
     let theme = select(
         "theme",

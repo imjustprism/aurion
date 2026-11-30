@@ -91,6 +91,14 @@ pub(crate) fn bar(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
                 .text_color(pal(cx).red)
                 .child(format!("Not changed: {said}."))
         }))
+        .children(screen.chooser.failed.clone().map(|failed| {
+            Face::Small
+                .apply(div(), cx)
+                .min_w_0()
+                .truncate()
+                .text_color(pal(cx).red)
+                .child(failed)
+        }))
         .child(div().flex_1())
         .child(fps)
         .child(data(leds))

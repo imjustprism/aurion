@@ -5,11 +5,12 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Window, WindowControlArea, div, px,
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, px,
 };
 
 use crate::app::Lights;
+use crate::chooser::chooser;
 use crate::colour;
 use crate::icons::icon;
 use crate::kit::tooltip::Tip;
@@ -44,8 +45,13 @@ fn window_button(
         .child(icon(glyph, theme::ICON))
 }
 
-/// Returns the titlebar of `screen` in `window`.
-pub(crate) fn titlebar(screen: &Lights, window: &Window, cx: &App) -> impl IntoElement {
+/// Returns the titlebar of `screen` in `window`: the mark and name, the profile chooser, the
+/// drag area and the window buttons.
+pub(crate) fn titlebar(
+    screen: &Lights,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> impl IntoElement {
     let (restore, restore_name) = if window.is_maximized() {
         (IconName::Copy, "Restore")
     } else {
@@ -61,14 +67,14 @@ pub(crate) fn titlebar(screen: &Lights, window: &Window, cx: &App) -> impl IntoE
         .border_color(pal(cx).border)
         .child(
             div()
-                .id("drag")
+                .id("drag-name")
                 .window_control_area(WindowControlArea::Drag)
                 .flex()
-                .flex_1()
                 .h_full()
                 .items_center()
                 .gap(theme::SPACE_8)
                 .pl(theme::SPACE_12)
+                .pr(theme::SPACE_24)
                 .child(
                     div()
                         .size(theme::MARK)
@@ -77,6 +83,14 @@ pub(crate) fn titlebar(screen: &Lights, window: &Window, cx: &App) -> impl IntoE
                         .border_color(colour::to_hsla(screen.accent)),
                 )
                 .child(Face::Strong.apply(div(), cx).child("Aurion")),
+        )
+        .child(chooser(screen, window, cx))
+        .child(
+            div()
+                .id("drag")
+                .window_control_area(WindowControlArea::Drag)
+                .flex_1()
+                .h_full(),
         )
         .child(window_button(
             WindowControlArea::Min,

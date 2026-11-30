@@ -11,7 +11,19 @@ use gpui_kit::assets::{Assets, IconName, icon_assets};
 use gpui_kit::component::Icon;
 use gpui_kit::{AssetSource, Pixels, SharedString, Styled as _};
 
-icon_assets!(Added, [LayoutGrid, PanelsTopLeft, Fan, CircuitBoard, Gpu]);
+icon_assets!(
+    Added,
+    [
+        LayoutGrid,
+        PanelsTopLeft,
+        Fan,
+        CircuitBoard,
+        Gpu,
+        Save,
+        Pencil,
+        Trash
+    ]
+);
 
 /// The stroke every bundled Lucide icon is drawn with.
 const LUCIDE_STROKE: &str = "stroke-width=\"2\"";

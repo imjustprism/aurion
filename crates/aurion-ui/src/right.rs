@@ -21,7 +21,7 @@ use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, text_input};
 use crate::kit::section::{divider, key_value, section};
 use crate::kit::segmented::{choices, segmented};
-use crate::kit::select::{Wiring, select};
+use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::left::resizer;
@@ -165,6 +165,7 @@ pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     .into_any_element()
             },
         )),
+        none: MIXED,
     };
     select(
         "effect",
@@ -342,6 +343,7 @@ fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
             state: |this| &mut this.selects.apply,
             pick: Lights::set_apply_to,
             trails: None,
+            none: MIXED,
         };
         let select = select(
             "apply-to",
