@@ -62,7 +62,7 @@ impl Anchor {
     /// Returns the menu's corner: a row's height under a press, so the menu opens below the
     /// row or button pressed, or the point under the button itself. Near the window's bottom
     /// the menu is pushed up to stay in it, and may then cover the row.
-    fn corner(self) -> Point<Pixels> {
+    pub(crate) fn corner(self) -> Point<Pixels> {
         match self {
             Self::Press(pointer) => point(pointer.x, pointer.y + theme::ROW),
             Self::Under(corner) => corner,

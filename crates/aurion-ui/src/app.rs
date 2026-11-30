@@ -27,7 +27,7 @@ use gpui_kit::{
 };
 
 use crate::actions::{Action, Lit};
-use crate::chooser::Chooser;
+use crate::chooser::{self, Chooser};
 use crate::colour;
 use crate::fade::{DOCK_FADE, Fades, Surface, Transitions};
 use crate::finder::Finder;
@@ -701,7 +701,10 @@ impl Lights {
     /// Opens or closes the dock on `side`.
     pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
         let shown = match side {
-            Side::Left => self.left.shown(),
+            Side::Left => {
+                self.chooser.fold();
+                self.left.shown()
+            }
             Side::Right => self.right.shown(),
         };
         self.show_dock(side, shown.toggled(), cx);
@@ -987,11 +990,12 @@ impl Render for Lights {
                     .border(theme::HAIRLINE)
                     .border_color(pal(cx).border)
                     .bg(material::at(pal(cx).panel, self.alphas().container))
-                    .children(left::dock(self, window, cx))
+                    .children(left::dock(self, cx))
                     .child(centre::content(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),
             })
             .children(lists::device_menu(self, cx))
+            .children(chooser::popovers(self, window, cx))
             .children(finder::finder(self, window, cx));
         let moving = [self.left, self.right]
             .iter()

@@ -1,9 +1,7 @@
-//! The left dock, which opens to its lists and closes to an icon rail.
+//! The sidebar: the page's list from [`crate::lists`] and, at its foot, the profile chooser.
 //!
-//! The navigation sits at its top, a strip of small icon buttons (the settings window, the
-//! theme switch) at its bottom, and between them the page's list from [`crate::lists`]; the titlebar's
-//! toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one button per device; the
-//! icons keep their places while it opens and closes, and the strip wraps into a column.
+//! The titlebar's toggle and Ctrl+B fold it to an icon rail with one button per device; the
+//! profiles are then in the app menu and the command palette.
 
 use aurion_proto::Device;
 use gpui_kit::assets::IconName;
@@ -12,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    Styled as _, div, px,
 };
 
 use crate::app::{Lights, Shown, Side};
@@ -121,14 +119,14 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
 
 /// Returns the sidebar's footer: the profile chooser, while the list shows; on the rail the
 /// profiles are in the app menu and the palette.
-fn footer(open: f32, screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Option<Div> {
+fn footer(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
     match body_at(open) {
         Body::List(faded) => Some(
             div()
                 .flex_shrink_0()
                 .p(theme::SPACE_8)
                 .opacity(faded)
-                .child(chooser(screen, window, cx)),
+                .child(chooser(screen, cx)),
         ),
         Body::Rail(_) => None,
     }
@@ -222,7 +220,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 /// The shown list fills it from the top, or on the rail one button per device, and the
 /// profile chooser sits at the bottom. Its width fades between the rail and its full width;
 /// only the full dock resizes. The pages are reached from the titlebar.
-pub(crate) fn dock(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
+pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left.open(screen.clock);
     let panel = div()
         .flex()
@@ -240,7 +238,7 @@ pub(crate) fn dock(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
                 .pt(theme::SPACE_8 + theme::SPACE_2)
                 .child(body(open, screen, cx)),
         )
-        .children(footer(open, screen, window, cx));
+        .children(footer(open, screen, cx));
     let edge = match screen.left.shown() {
         Shown::Open => resizer(Side::Left, cx).into_any_element(),
         Shown::Closed => div()

@@ -1,7 +1,9 @@
 //! The profile chooser at the foot of the sidebar: a select of the profiles with a mark while the lights
 //! differ from the one shown, and a menu to save, save as, rename, duplicate and delete.
 //!
-//! Naming a profile and confirming a delete open small popovers under the chooser. Every change
+//! Naming a profile and confirming a delete open small popovers where the menu opened; the
+//! window's root draws the menu and the popovers, so they open with the sidebar folded too.
+//! Every change
 //! goes through [`crate::profiles::Shelf`], which writes the files; applying a profile goes
 //! through the model's commands.
 
@@ -9,8 +11,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString, Styled as _,
-    Subscription, Window, anchored, deferred, div, px,
+    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
+    Styled as _, Subscription, Window, anchored, deferred, div, point, px,
 };
 
 use crate::app::Lights;
@@ -55,12 +57,22 @@ pub(crate) struct Naming {
 pub(crate) struct Chooser {
     /// The actions menu while it is open, and where.
     pub(crate) menu: Option<Anchor>,
+    /// Where the actions menu last opened from, where the naming and delete popovers open.
+    pub(crate) from: Option<Anchor>,
     /// The naming popover while it is open.
     pub(crate) naming: Option<Naming>,
     /// The profile whose delete waits for a yes.
     pub(crate) confirm: Option<ProfileId>,
     /// The last change to the profiles that failed, said in the page header until the next.
     pub(crate) failed: Option<SharedString>,
+}
+
+impl Chooser {
+    /// Closes the actions menu when the sidebar holding the chooser folds or opens, so no
+    /// menu opened from where the chooser was stays open over a sidebar that moved.
+    pub(crate) const fn fold(&mut self) {
+        self.menu = None;
+    }
 }
 
 impl Lights {
@@ -181,6 +193,12 @@ impl Lights {
         cx.notify();
     }
 
+    /// Opens the actions menu from `at`, where its popovers open too.
+    pub(crate) fn open_profile_menu(&mut self, at: Anchor) {
+        self.chooser.menu = Some(at);
+        self.chooser.from = Some(at);
+    }
+
     /// Closes the chooser's popovers without changing anything.
     fn close_chooser(&mut self, cx: &mut Context<'_, Self>) {
         self.chooser.naming = None;
@@ -251,26 +269,30 @@ fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement 
     )
 }
 
-/// Returns a popover under the chooser holding `content`, closed by a press outside it.
+/// Returns a popover holding `content` where the actions menu opened, closed by a press
+/// outside it.
 fn under(content: Div, screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
     deferred(
-        anchored().snap_to_window_with_margin(theme::SPACE_8).child(
-            popover(Popover::ProfileForm, screen, cx)
-                .mt(theme::SPACE_4)
-                .w(px(POPOVER_WIDTH))
-                .p(theme::SPACE_12)
-                .gap(theme::SPACE_8)
-                .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.close_chooser(cx);
-                }))
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                    if event.keystroke.key == "escape" {
+        anchored()
+            .position(form_corner(screen.chooser.from))
+            .snap_to_window_with_margin(theme::SPACE_8)
+            .child(
+                popover(Popover::ProfileForm, screen, cx)
+                    .mt(theme::SPACE_4)
+                    .w(px(POPOVER_WIDTH))
+                    .p(theme::SPACE_12)
+                    .gap(theme::SPACE_8)
+                    .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         this.close_chooser(cx);
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(content),
-        ),
+                    }))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        if event.keystroke.key == "escape" {
+                            this.close_chooser(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(content),
+            ),
     )
     .with_priority(2)
 }
@@ -363,7 +385,7 @@ fn confirm(id: ProfileId, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the chooser: the profile select, the actions button, and whichever of its popovers
 /// is open.
-pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
+pub(crate) fn chooser(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let options = screen
         .shelf
         .iter()
@@ -382,23 +404,74 @@ pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>
         screen,
         cx,
     );
-    let popup = match (&screen.chooser.naming, screen.chooser.confirm) {
+    div()
+        .flex()
+        .items_center()
+        .child(div().flex_1().min_w_0().child(picker))
+}
+
+/// Returns the chooser's open popovers: the actions menu and the naming or delete popover.
+///
+/// They are drawn by the window's root, not inside the chooser, so they open whether the
+/// sidebar holding the chooser shows or is folded.
+pub(crate) fn popovers(
+    screen: &Lights,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> impl Iterator<Item = AnyElement> {
+    let form = match (&screen.chooser.naming, screen.chooser.confirm) {
         (Some(open), _) => Some(under(naming(open, window, cx), screen, cx).into_any_element()),
         (None, Some(id)) => Some(under(confirm(id, screen, cx), screen, cx).into_any_element()),
         (None, None) => None,
     };
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_4)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(picker)
-                .children(popup.map(|open| div().child(open))),
-        )
-        .children(screen.chooser.menu.map(|at| actions(at, screen, cx)))
+    let menu = screen.chooser.menu.map(|at| actions(at, screen, cx));
+    menu.into_iter().chain(form)
+}
+
+/// Returns where the naming and delete popovers open: where the actions menu last opened,
+/// else under the titlebar's left end.
+fn form_corner(from: Option<Anchor>) -> Point<Pixels> {
+    from.map_or(point(theme::SPACE_8, theme::TITLEBAR), Anchor::corner)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::*;
+
+    /// Checks where the naming and delete popovers open: where the actions menu last opened,
+    /// a row under a press or at the keyboard's point, and under the titlebar's left end when
+    /// the menu never opened.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_forms_open_where_the_menu_did() {
+        assert_eq!(form_corner(None), point(px(8.), px(40.)));
+        let under = Anchor::Under(point(px(300.), px(200.)));
+        assert_eq!(form_corner(Some(under)), point(px(300.), px(200.)));
+        let press = Anchor::Press(point(px(30.), px(700.)));
+        assert_eq!(form_corner(Some(press)), point(px(30.), px(728.)));
+    }
+
+    /// Checks that folding the sidebar closes the actions menu and keeps where it opened, so a
+    /// form it started still has its place.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn folding_the_sidebar_closes_the_menu() {
+        let at = Anchor::Under(point(px(8.), px(40.)));
+        let mut chooser = Chooser {
+            menu: Some(at),
+            from: Some(at),
+            ..Chooser::default()
+        };
+        chooser.fold();
+        assert_eq!(chooser.menu, None);
+        assert_eq!(chooser.from, Some(at));
+    }
 }

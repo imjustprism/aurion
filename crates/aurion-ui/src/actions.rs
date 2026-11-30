@@ -245,7 +245,7 @@ impl Action {
             Self::ProfileMenu => {
                 let at = menu_anchor(at);
                 if at.reopens(lights.dismissed.take()) {
-                    lights.chooser.menu = Some(at);
+                    lights.open_profile_menu(at);
                 }
                 cx.notify();
             }
