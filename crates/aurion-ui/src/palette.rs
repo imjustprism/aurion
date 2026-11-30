@@ -24,16 +24,6 @@ pub(crate) enum Base {
     Light,
 }
 
-/// Whether the stage sits inset in the centre with its own frame, as it must on a light
-/// centre, or fills it edge to edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StageFrame {
-    /// The stage fills the centre.
-    Edge,
-    /// The stage is inset with a hairline and rounded corners, a dark viewport.
-    Inset,
-}
-
 /// Declares [`Palette`] with its colour fields, and [`field_mut`] and the tests' `FIELD_NAMES`
 /// from the same list, so a field added to the palette is one a theme file can set.
 macro_rules! palette {
@@ -44,8 +34,6 @@ macro_rules! palette {
             /// The palette the theme starts from, which decides how the accent is kept
             /// readable.
             pub(crate) base: Base,
-            /// How the stage sits in the centre.
-            pub(crate) frame: StageFrame,
             $($(#[doc = $doc])* pub(crate) $field: Rgba,)*
         }
 
@@ -136,7 +124,6 @@ const fn channel(value: u8) -> f32 {
 /// near-black look.
 pub(crate) const DARK: Palette = Palette {
     base: Base::Dark,
-    frame: StageFrame::Edge,
     center: hex(0x23_2323),
     panel: hex(0x1C_1C1C),
     stage: hex(0x12_1212),
@@ -162,7 +149,6 @@ pub(crate) const DARK: Palette = Palette {
 /// The built-in "Light" palette: white docks around a dark stage.
 pub(crate) const LIGHT: Palette = Palette {
     base: Base::Light,
-    frame: StageFrame::Inset,
     center: hex(0xFF_FFFF),
     panel: hex(0xFA_FAFA),
     stage: hex(0x0A_0A0A),
@@ -241,13 +227,12 @@ pub(crate) fn on_stage<R>(cx: &App, build: impl FnOnce() -> R) -> R {
     result
 }
 
-/// Returns the palette of what is drawn on the stage under `palette`: the theme's own when its
-/// centre is dark, else "Dark" on the theme's stage colour, so nothing light glares on it.
+/// Returns the palette of what is drawn on the stage under `palette`: the theme's own when it
+/// is a dark theme, else "Dark" on the theme's stage colour, so nothing light glares on it.
 pub(crate) const fn stage_palette(palette: &Palette) -> Palette {
-    match palette.frame {
-        StageFrame::Edge => *palette,
-        StageFrame::Inset => Palette {
-            frame: StageFrame::Edge,
+    match palette.base {
+        Base::Dark => *palette,
+        Base::Light => Palette {
             center: palette.stage,
             stage: palette.stage,
             ..DARK
@@ -275,7 +260,8 @@ pub(crate) fn contrast(a: Rgb8, b: Rgb8) -> f32 {
 const MIDDLE: f32 = 0.179;
 
 /// Returns whether a theme whose centre is `center` is light or dark, so its accent is kept
-/// readable in the right direction and its stage framed as that kind of theme frames it.
+/// readable in the right direction and what is drawn on its stage takes dark colours when it
+/// is light.
 fn base_of(center: Rgb8) -> Base {
     if luminance(center) > MIDDLE {
         Base::Light
@@ -498,10 +484,6 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
         *slot = colour::to_rgba(colour);
     }
     palette.base = base_of(colour::from_rgba(palette.center));
-    palette.frame = match palette.base {
-        Base::Dark => StageFrame::Edge,
-        Base::Light => StageFrame::Inset,
-    };
     if taken
         .iter()
         .any(|theme| theme.name.eq_ignore_ascii_case(name))
@@ -777,7 +759,8 @@ mod tests {
     }
 
     /// Checks that a theme is light or dark by its centre, not by the `base` it starts from: a
-    /// dark base with a white centre keeps its accent readable on white, and frames its stage.
+    /// dark base with a white centre keeps its accent readable on white, and draws on its stage
+    /// in the Dark palette.
     ///
     /// # Panics
     ///
@@ -791,7 +774,7 @@ mod tests {
         .unwrap()
         .palette;
         assert_eq!(white.base, Base::Light);
-        assert_eq!(white.frame, StageFrame::Inset);
+        assert_eq!(stage_palette(&white).text, DARK.text);
         let orange = Rgb8::new(255, 122, 26);
         let surface = Rgb8::new(255, 255, 255);
         assert!(contrast(readable(orange, surface, white.base), surface) >= 3.);
@@ -802,7 +785,7 @@ mod tests {
         .unwrap()
         .palette;
         assert_eq!(ink.base, Base::Dark);
-        assert_eq!(ink.frame, StageFrame::Edge);
+        assert_eq!(stage_palette(&ink), ink);
     }
 
     /// Checks a good theme: fields it sets change, the rest come from its base.
