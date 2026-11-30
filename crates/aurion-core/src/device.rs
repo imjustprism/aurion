@@ -170,6 +170,16 @@ pub enum Topology {
 }
 
 impl Topology {
+    /// Returns the strip's length when the topology is a strip, whose count the user enters;
+    /// `None` for fans or a single light.
+    #[must_use]
+    pub const fn strip(self) -> Option<StripLength> {
+        match self {
+            Self::Strip(length) => Some(length),
+            Self::Fans { .. } | Self::Single => None,
+        }
+    }
+
     /// Returns how many LEDs the topology has, or `None` for a strip whose length is not set.
     #[must_use]
     pub fn led_count(self) -> Option<usize> {
@@ -300,6 +310,9 @@ mod tests {
         assert_eq!(unset.places().count(), 0);
         assert_eq!(Topology::Single.led_count(), Some(1));
         assert_eq!(fans(3).led_count(), Some(15));
+        assert_eq!(unset.strip(), Some(StripLength::unset(leds(1024))));
+        assert_eq!(fans(3).strip(), None);
+        assert_eq!(Topology::Single.strip(), None);
     }
 
     /// Checks the fan order: fan by fan, the inner ring then the outer, each from its own 0,

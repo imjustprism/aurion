@@ -8,7 +8,7 @@
 
 use aurion_core::{
     Brightness, DeviceId, EffectKind, LedCount, Lighting, Param, ParamId, RoomPoint, RunAcross,
-    StripLength, Topology,
+    StripLength,
 };
 
 use crate::{Device, DeviceList, NotReady, ProtoError};
@@ -167,10 +167,7 @@ fn strips(device: &Device) -> Vec<StripLength> {
     device
         .zones()
         .iter()
-        .filter_map(|zone| match zone.topology() {
-            Topology::Strip(length) => Some(length),
-            Topology::Fans { .. } | Topology::Single => None,
-        })
+        .filter_map(|zone| zone.topology().strip())
         .collect()
 }
 

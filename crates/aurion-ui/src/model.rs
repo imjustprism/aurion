@@ -4,7 +4,7 @@
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
     Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
-    NotReady, ProtoError, Topology,
+    NotReady, ProtoError,
 };
 use gpui_kit::assets::IconName;
 
@@ -179,10 +179,10 @@ pub(crate) fn known_leds(list: &DeviceList) -> usize {
 
 /// Returns whether `device` has a strip, whose LED count the user enters.
 pub(crate) fn has_strips(device: &Device) -> bool {
-    device.zones().iter().any(|zone| match zone.topology() {
-        Topology::Strip(_) => true,
-        Topology::Fans { .. } | Topology::Single => false,
-    })
+    device
+        .zones()
+        .iter()
+        .any(|zone| zone.topology().strip().is_some())
 }
 
 /// What the selected lights give the accent.

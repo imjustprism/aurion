@@ -305,7 +305,7 @@ impl Device {
         let strips = self
             .zones
             .iter()
-            .filter(|zone| matches!(zone.topology, Topology::Strip(_)))
+            .filter(|zone| zone.topology.strip().is_some())
             .count();
         if strips != counts.len() {
             return Err(ProtoError::StripCountMismatch {
@@ -317,10 +317,7 @@ impl Device {
             .zones
             .iter()
             .enumerate()
-            .filter_map(|(zone, part)| match part.topology {
-                Topology::Strip(length) => Some((zone, length)),
-                Topology::Fans { .. } | Topology::Single => None,
-            })
+            .filter_map(|(zone, part)| Some((zone, part.topology.strip()?)))
             .zip(counts)
             .map(|((zone, length), count)| {
                 length
@@ -338,7 +335,7 @@ impl Device {
         let strip_zones = self
             .zones
             .iter_mut()
-            .filter(|zone| matches!(zone.topology, Topology::Strip(_)));
+            .filter(|zone| zone.topology.strip().is_some());
         for (zone, length) in strip_zones.zip(lengths) {
             zone.topology = Topology::Strip(length);
             zone.leds = vec![Rgb8::BLACK; length.count().map_or(0, LedCount::get)];
