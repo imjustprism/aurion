@@ -582,6 +582,12 @@ before and after the 1.5 stroke).
 
 ---
 
+Polish round three shots are `target/ui-shots/p3-*.png`, 1180 x 760 unless named `min` (1040
+x 680): `p3-dark-all.png`, `-effects.png` (the gallery, a row under the pointer),
+`-settings.png`, `-select.png` (effect select open), `-palette.png` and `-layout.png`;
+`p3-device-menu.png`, `p3-no-devices.png`, `p3-light-all.png`, `p3-light-effects.png`,
+`p3-paper-effects.png`, `p3-min-dark-all.png` and `p3-min-dark-effects.png`.
+
 Fix round two shots are `target/ui-shots/f2-*.png`, 1180 x 760 unless named `min` (1040 x
 680, the smallest window): for each of Dark, Light and Paper `f2-<theme>-all.png`,
 `-select.png` (effect select open), `-layout.png`, `-effects.png`, `-settings.png` and
@@ -647,6 +653,13 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   (the round-two build, run again in the same session, 14.3 to 14.9% at 249 fps: the display
   ran at a higher rate in that run), reduced 3.8 to 3.9% at 30 fps, Solid 0.6%. The pacer's
   tests cover 60, 144 and 240 Hz displays; only what this machine's display gave was run.
+- **Polish round three cost.** Measured on 2026-11-30 the same way (release build, focused,
+  1180 x 760, Rainbow on All lights, 10 s samples): 7.1 to 7.3% of one core at 60 fps; the
+  round-two tip, run alternately in the same session, 7.3 to 7.5%, so the 6.8 to
+  6.9% recorded above was a quieter machine, not a cheaper build. This machine has Windows'
+  animation effects off, so every fade of this round was skipped (`Transitions::Skip`) in
+  the shots and the measure; the fades with animation on are covered by `fade.rs`'s tests
+  only.
 - **Click-through.** That a press on a menu row no longer reaches a control under it was checked
   in the app (picking Wave over the Direction control left it at Forward). The decisions are
   tested as pure functions (`right::pressed_hue`, `lighting::dragged_hue`,
