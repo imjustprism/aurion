@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray as _};
-use aurion_proto::{Device, Status};
+use aurion_proto::{Device, DeviceId, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Div, ElementId,
@@ -68,6 +68,13 @@ fn device_badge(device: &Device, cx: &App) -> Option<Div> {
         .map(|lighting| badge(Badge::Neutral, lighting.effect.name(), Dot::Hidden, cx))
 }
 
+/// Returns the key of zone `index` of device `device`, unique over every device and zone: the
+/// id in the high 32 bits, the index in the low.
+fn zone_key(device: DeviceId, index: usize) -> u64 {
+    let index = u32::try_from(index).unwrap_or(u32::MAX);
+    (u64::from(device.get()) << 32) | u64::from(index)
+}
+
 /// Returns tree row `row` holding what `content` makes: selected when the tree has it,
 /// selecting it when clicked, and opening the device menu on a right click.
 fn tree_row(
@@ -83,10 +90,11 @@ fn tree_row(
             0,
             Some(device),
         ),
-        Row::Zone(device, index) => {
-            let key = u64::from(device.get()) * 64 + u64::try_from(index).unwrap_or(0);
-            (ElementId::NamedInteger("tree-zone".into(), key), 1, None)
-        }
+        Row::Zone(device, index) => (
+            ElementId::NamedInteger("tree-zone".into(), zone_key(device, index)),
+            1,
+            None,
+        ),
     };
     list_row(
         (&id, depth),
@@ -398,4 +406,25 @@ pub(crate) fn settings(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 cx.listener(|this, _: &ClickEvent, _, cx| this.open_doc(Doc::Settings, cx)),
             )
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks that zone keys never collide: the 65th zone of device 1 and the first of device 2
+    /// differ, as they did not when a device had room for 64 zones.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn zone_keys_are_unique() {
+        assert_eq!(zone_key(DeviceId::new(1), 64), 4_294_967_360);
+        assert_eq!(zone_key(DeviceId::new(2), 0), 8_589_934_592);
+        assert_ne!(
+            zone_key(DeviceId::new(1), 64),
+            zone_key(DeviceId::new(2), 0)
+        );
+    }
 }

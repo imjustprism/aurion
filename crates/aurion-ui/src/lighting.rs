@@ -5,7 +5,7 @@ use aurion_core::{Density, EffectKind, ParamId, ParamValue, Rgb8, RunAcross, Siz
 use aurion_proto::{Brightness, Command, Lighting, Target};
 use gpui_kit::{App, Context, KeyDownEvent, Window};
 
-use crate::app::{ApplyTo, Lights};
+use crate::app::{ApplyTo, Lights, Press};
 use crate::colour;
 use crate::kit::input::Entry;
 use crate::model::{Pick, Shared, Together, together};
@@ -189,6 +189,14 @@ impl Lights {
     /// Applies the fully saturated colour at `hue` turns around the wheel, red at 0.
     pub(crate) fn set_hue(&mut self, hue: f32, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.apply_colour(colour::from_hue(hue), window, cx);
+    }
+
+    /// Applies the colour at `hue` while a press that began on the colour ring is held.
+    pub(crate) fn drag_hue(&mut self, hue: f32, window: &mut Window, cx: &mut Context<'_, Self>) {
+        match self.ring {
+            Press::Held => self.set_hue(hue, window, cx),
+            Press::Idle => {}
+        }
     }
 
     /// Runs the selected row's effect along each device or across the whole layout.

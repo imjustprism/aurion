@@ -30,6 +30,9 @@ impl Doc {
     }
 }
 
+/// The most tabs the back history remembers; older ones are forgotten first.
+const HISTORY: usize = 64;
+
 /// The open tabs, the active one, and the history the back and forward buttons walk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Tabs {
@@ -85,6 +88,9 @@ impl Tabs {
             return;
         }
         self.back.push(left);
+        if self.back.len() > HISTORY {
+            self.back.remove(0);
+        }
         self.forward.clear();
         self.show(doc);
     }
@@ -99,6 +105,11 @@ impl Tabs {
         self.forward.retain(|seen| *seen != doc);
         if self.active >= index {
             self.active = self.active.saturating_sub(1);
+        }
+        let shown = self.active();
+        self.back.dedup();
+        while self.back.last() == Some(&shown) {
+            self.back.pop();
         }
     }
 
@@ -217,6 +228,42 @@ mod tests {
         tabs.close(1);
         assert_eq!(tabs.docs(), &[Doc::Lights(Pick::All), Doc::Layout]);
         assert_eq!(tabs.active(), Doc::Lights(Pick::All));
+    }
+
+    /// Checks closing the active tab: Back then goes to the tab before the one now shown, not
+    /// to the one already shown.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn back_after_a_close_moves() {
+        let mut tabs = Tabs::default();
+        tabs.open(Doc::Layout);
+        tabs.open(Doc::Settings);
+        tabs.close(2);
+        assert_eq!(tabs.active(), Doc::Layout);
+        assert!(tabs.go_back());
+        assert_eq!(tabs.active(), Doc::Lights(Pick::All));
+    }
+
+    /// Checks that the back history keeps only the last 64 tabs left.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn history_is_capped() {
+        let mut tabs = Tabs::default();
+        for turn in 0..70 {
+            tabs.open(if turn % 2 == 0 {
+                Doc::Layout
+            } else {
+                Doc::Settings
+            });
+        }
+        assert_eq!(tabs.back.len(), 64);
+        assert_eq!(tabs.back.first(), Some(&Doc::Settings));
     }
 
     /// Checks that back and forward walk the tabs shown, and a new open clears forward.

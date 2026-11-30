@@ -12,7 +12,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, SharedString,
+    IntoElement, KeyDownEvent, Keystroke, MouseDownEvent, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div,
 };
 
@@ -151,6 +151,13 @@ pub(crate) fn type_ahead(labels: &[SharedString], typed: &str, from: usize) -> O
                 .get(index)
                 .is_some_and(|label| label.to_lowercase().starts_with(typed))
         })
+}
+
+/// Returns whether `keystroke` is a key alone or with Shift, which the select takes; a key
+/// held with Ctrl, Alt or the platform key is a shortcut, which it leaves alone.
+fn plain(keystroke: &Keystroke) -> bool {
+    let held = keystroke.modifiers;
+    !(held.control || held.alt || held.platform || held.function)
 }
 
 /// A select's state: its trigger's focus and its menu.
@@ -300,6 +307,9 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
                 .background_executor()
                 .now()
                 .saturating_duration_since(this.epoch);
+            if !plain(&event.keystroke) {
+                return;
+            }
             let key = event.keystroke.key.as_str();
             let step = (wiring.state)(this).listing.key(key, (&keyed, at), now);
             apply(step, (wiring, &values), this, win, cx);
@@ -354,6 +364,21 @@ mod tests {
         assert_eq!(type_ahead(&labels, "da", 0), Some(1));
         assert_eq!(type_ahead(&labels, "x", 0), None);
         assert_eq!(type_ahead(&[], "a", 0), None);
+    }
+
+    /// Checks which keys reach the select: a letter alone or with Shift does; one held with
+    /// Ctrl, Alt or the platform key is a shortcut and does not, so Ctrl+A never picks.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn shortcuts_pass_by() {
+        assert!(plain(&Keystroke::parse("a").unwrap()));
+        assert!(plain(&Keystroke::parse("shift-a").unwrap()));
+        assert!(!plain(&Keystroke::parse("ctrl-a").unwrap()));
+        assert!(!plain(&Keystroke::parse("alt-1").unwrap()));
+        assert!(!plain(&Keystroke::parse("ctrl-b").unwrap()));
     }
 
     /// Checks the keys: Down opens on the chosen option and moves, Enter picks and shuts,

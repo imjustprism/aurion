@@ -151,6 +151,15 @@ pub(crate) enum Choice {
     Theme(usize),
 }
 
+/// Whether a press began on a control and the button is still down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Press {
+    /// No press began on it.
+    Idle,
+    /// The button went down on it and is still down.
+    Held,
+}
+
 /// A device being dragged on the layout canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Drag {
@@ -240,6 +249,8 @@ pub(crate) struct Lights {
     pub(crate) refusal: Option<CommandError>,
     /// The device whose menu is open, and where.
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
+    /// Whether the left button went down on the colour ring and is still held.
+    pub(crate) ring: Press,
     /// The sliders, hex input, window visibility and appearance subscriptions, held for the
     /// app's life.
     _subscriptions: Vec<Subscription>,
@@ -382,6 +393,7 @@ impl Lights {
                 effect: SelectState::new(cx.focus_handle().tab_stop(true)),
             },
             menu: None,
+            ring: Press::Idle,
             refusal: None,
             _subscriptions: subscriptions,
         };
@@ -593,6 +605,7 @@ impl Lights {
 
     /// Ends a divider or layout drag.
     fn on_release(&mut self, cx: &mut Context<'_, Self>) {
+        self.ring = Press::Idle;
         if self.resizing.take().is_some() || self.drag.take().is_some() {
             cx.notify();
         }

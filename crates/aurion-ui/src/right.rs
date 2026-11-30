@@ -13,7 +13,7 @@ use gpui_kit::{
     fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
-use crate::app::{ApplyTo, Lights, RightTab, Shown, Side};
+use crate::app::{ApplyTo, Lights, Press, RightTab, Shown, Side};
 use crate::colour;
 use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
@@ -94,8 +94,11 @@ fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, alpha: f32, window:
     }
 }
 
-/// Returns the colour ring with the current colour in its middle; clicking or dragging on the
-/// ring sets the hue through `entity`. It is dimmed and inert when `live` is unselected.
+/// Returns the colour ring with the current colour in its middle, setting the hue through
+/// `entity`.
+///
+/// Clicking on the ring sets it, and so does dragging from a press that began on it. It is
+/// dimmed and inert when `live` is unselected.
 fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElement {
     let middle = colour::to_hsla(current);
     canvas(
@@ -115,7 +118,10 @@ fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElem
                 if let (true, Some(hue)) =
                     (phase.bubble(), hue_at(centre, outer, inner, event.position))
                 {
-                    down.update(cx, |this, cx| this.set_hue(hue, window, cx));
+                    down.update(cx, |this, cx| {
+                        this.ring = Press::Held;
+                        this.set_hue(hue, window, cx);
+                    });
                 }
             });
             let drag = entity;
@@ -126,7 +132,7 @@ fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElem
                     pressed,
                     hue_at(centre, outer, inner, event.position),
                 ) {
-                    drag.update(cx, |this, cx| this.set_hue(hue, window, cx));
+                    drag.update(cx, |this, cx| this.drag_hue(hue, window, cx));
                 }
             });
         },
