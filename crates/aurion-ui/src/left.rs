@@ -76,7 +76,7 @@ fn rail_row(
                 .justify_center()
                 .size(theme::RAIL_BUTTON)
                 .text_color(icon_ink(level, cx))
-                .child(icon(glyph, theme::NAV_ICON)),
+                .child(icon(glyph, theme::ICON)),
         )
         .child(
             div()
@@ -109,8 +109,8 @@ fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Di
 }
 
 /// Where a rail button's live colour dot sits, from its top and left: the icon box's top
-/// right corner, the dot's centre on the 18 px icon's edge.
-const DOT_AT: (Pixels, Pixels) = (px(5.), px(22.));
+/// right corner, the dot's centre on the 16 px icon's corner.
+const DOT_AT: (Pixels, Pixels) = (px(5.), px(21.));
 
 /// Returns the rail's button for `device`: its type icon with its live colour as a dot at the
 /// corner, named in a tooltip, selecting it when clicked.

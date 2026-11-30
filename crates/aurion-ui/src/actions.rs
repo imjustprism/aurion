@@ -95,7 +95,7 @@ impl Action {
             Self::Counts(_) => IconName::Settings2,
             Self::CopyUsb(_) => IconName::Copy,
             Self::Effect(_) => Nav::Effects.icon(),
-            Self::Theme(_) => IconName::Palette,
+            Self::Theme(_) => IconName::Contrast,
             Self::Profile(_) => IconName::Save,
         }
     }

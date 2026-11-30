@@ -202,8 +202,6 @@ pub(crate) const BADGE: Pixels = px(18.);
 /// An icon in a row, a header or the titlebar; even, so it centres on
 /// whole pixels.
 pub(crate) const ICON: Pixels = px(16.);
-/// A navigation icon in the left dock.
-pub(crate) const NAV_ICON: Pixels = px(18.);
 /// An icon inside a button or a select.
 pub(crate) const SMALL_ICON: Pixels = px(14.);
 /// One tree level's indent.
