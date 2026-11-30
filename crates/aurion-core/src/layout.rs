@@ -187,31 +187,110 @@ pub fn clamp(at: RoomPoint, size: RoomSize) -> RoomPoint {
     )
 }
 
-/// Returns whether a box of `size` at `at` comes within [`CLEARANCE`] of the box `other`.
-fn crowds(at: RoomPoint, size: RoomSize, (other, other_size): (RoomPoint, RoomSize)) -> bool {
-    at.x < other.x + other_size.width + CLEARANCE
-        && other.x < at.x + size.width + CLEARANCE
-        && at.y < other.y + other_size.height + CLEARANCE
-        && other.y < at.y + size.height + CLEARANCE
+/// Returns the grid steps from 0 that fit in `room` units: `0..=room / PLACE_STEP`, none when
+/// `room` is negative.
+fn steps(room: i32) -> usize {
+    usize::try_from(room / PLACE_STEP)
+        .ok()
+        .map_or(0, |last| last.saturating_add(1))
+}
+
+/// Returns the grid steps whose places `low..high` (both exclusive) lie in, held to `0..count`.
+fn step_range(low: i32, high: i32, count: usize) -> std::ops::Range<usize> {
+    let first = low.div_euclid(PLACE_STEP).saturating_add(1).max(0);
+    let end = high
+        .saturating_sub(1)
+        .div_euclid(PLACE_STEP)
+        .saturating_add(1)
+        .max(0);
+    let held = |step: i32| usize::try_from(step).unwrap_or(0).min(count);
+    held(first)..held(end)
 }
 
 /// Returns the first free place for a box of `size`, reading top to bottom then left to right
-/// in steps of [`PLACE_STEP`], kept [`CLEARANCE`] from every box in `taken`; the top-left
-/// corner when the space is full.
+/// in steps of [`PLACE_STEP`], kept [`CLEARANCE`] from every box in `taken`; `None` when the
+/// space has no such place.
+///
+/// Each box in `taken` marks once the grid places it crowds, so the work is the grid plus the
+/// marks, never the grid times the boxes.
 #[must_use]
-pub fn free_place(size: RoomSize, taken: &[(RoomPoint, RoomSize)]) -> RoomPoint {
-    let columns = (0..=SPACE_WIDTH - size.width).step_by(usize::try_from(PLACE_STEP).unwrap_or(1));
-    for x in columns {
-        let rows =
-            (0..=SPACE_HEIGHT - size.height).step_by(usize::try_from(PLACE_STEP).unwrap_or(1));
-        for y in rows {
-            let at = RoomPoint::new(x, y);
-            if !taken.iter().any(|other| crowds(at, size, *other)) {
-                return at;
+pub fn free_place(size: RoomSize, taken: &[(RoomPoint, RoomSize)]) -> Option<RoomPoint> {
+    let columns = steps(SPACE_WIDTH.saturating_sub(size.width));
+    let rows = steps(SPACE_HEIGHT.saturating_sub(size.height));
+    let mut crowded = vec![false; columns.saturating_mul(rows)];
+    for (other, other_size) in taken {
+        let across = step_range(
+            other.x.saturating_sub(size.width).saturating_sub(CLEARANCE),
+            other
+                .x
+                .saturating_add(other_size.width)
+                .saturating_add(CLEARANCE),
+            columns,
+        );
+        let down = step_range(
+            other
+                .y
+                .saturating_sub(size.height)
+                .saturating_sub(CLEARANCE),
+            other
+                .y
+                .saturating_add(other_size.height)
+                .saturating_add(CLEARANCE),
+            rows,
+        );
+        for column in across {
+            for row in down.clone() {
+                if let Some(mark) = crowded.get_mut(column.saturating_mul(rows).saturating_add(row))
+                {
+                    *mark = true;
+                }
             }
         }
     }
-    RoomPoint::new(0, 0)
+    let free = crowded.iter().position(|mark| !mark)?;
+    let at = |step: usize| i32::try_from(step).unwrap_or(0).saturating_mul(PLACE_STEP);
+    Some(RoomPoint::new(
+        at(free / rows.max(1)),
+        at(free % rows.max(1)),
+    ))
+}
+
+/// Returns places for boxes of `sizes` spread over the layout space.
+///
+/// They fill a grid of as many columns as the square root of their count rounds up to, each
+/// box centred in its cell, in order across then down; `None` when two boxes would come
+/// within [`CLEARANCE`] of each other.
+#[must_use]
+pub fn spread(sizes: &[RoomSize]) -> Option<Vec<RoomPoint>> {
+    let count = i32::try_from(sizes.len()).ok()?;
+    let columns = (1..=count.max(1))
+        .find(|columns| columns.saturating_mul(*columns) >= count)
+        .unwrap_or(1);
+    let rows = count.saturating_add(columns - 1) / columns;
+    let (cell_width, cell_height) = (SPACE_WIDTH / columns, SPACE_HEIGHT / rows.max(1));
+    let mut placed: Vec<(RoomPoint, RoomSize)> = Vec::with_capacity(sizes.len());
+    for (index, size) in (0..count).zip(sizes) {
+        let (column, row) = (index % columns, index / columns);
+        let centred = RoomPoint::new(
+            column.saturating_mul(cell_width) + (cell_width - size.width) / 2,
+            row.saturating_mul(cell_height) + (cell_height - size.height) / 2,
+        );
+        let at = clamp(centred, *size);
+        if placed.iter().any(|other| crowds(at, *size, *other)) {
+            return None;
+        }
+        placed.push((at, *size));
+    }
+    Some(placed.into_iter().map(|(at, _)| at).collect())
+}
+
+/// Returns whether a box of `size` at `at` comes within [`CLEARANCE`] of the box `other`.
+fn crowds(at: RoomPoint, size: RoomSize, (other, other_size): (RoomPoint, RoomSize)) -> bool {
+    let reach = |start: i32, length: i32| start.saturating_add(length).saturating_add(CLEARANCE);
+    at.x < reach(other.x, other_size.width)
+        && other.x < reach(at.x, size.width)
+        && at.y < reach(other.y, other_size.height)
+        && other.y < reach(at.y, size.height)
 }
 
 #[cfg(test)]
@@ -333,19 +412,57 @@ mod tests {
             width: 160,
             height: 42,
         };
-        assert_eq!(free_place(hub, &[]), RoomPoint::new(0, 0));
+        assert_eq!(free_place(hub, &[]), Some(RoomPoint::new(0, 0)));
         let first = [(RoomPoint::new(0, 0), hub)];
-        assert_eq!(free_place(board, &first), RoomPoint::new(0, 180));
+        assert_eq!(free_place(board, &first), Some(RoomPoint::new(0, 180)));
         let three = [
             (RoomPoint::new(0, 0), hub),
             (RoomPoint::new(0, 180), board),
             (RoomPoint::new(0, 280), board),
         ];
-        assert_eq!(free_place(board, &three), RoomPoint::new(220, 0));
+        assert_eq!(free_place(board, &three), Some(RoomPoint::new(220, 0)));
         let huge = RoomSize {
             width: 590,
             height: 400,
         };
-        assert_eq!(free_place(huge, &first), RoomPoint::new(0, 0));
+        assert_eq!(free_place(huge, &first), None);
+        let hubs: Vec<(RoomPoint, RoomSize)> = [(0, 0), (220, 0), (0, 180), (220, 180)]
+            .map(|(x, y)| (RoomPoint::new(x, y), hub))
+            .to_vec();
+        assert_eq!(free_place(hub, &hubs), None);
+        assert_eq!(free_place(board, &hubs), None);
+    }
+
+    /// Checks spreading: three boxes take three cells of a two by two grid, each centred, and
+    /// boxes too large for their cells give none rather than overlap.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn spread_boxes_fill_the_space() {
+        let hub = RoomSize {
+            width: 152,
+            height: 112,
+        };
+        let board = RoomSize {
+            width: 160,
+            height: 42,
+        };
+        let card = RoomSize {
+            width: 160,
+            height: 14,
+        };
+        assert_eq!(
+            spread(&[hub, board, card]),
+            Some(vec![
+                RoomPoint::new(64, 44),
+                RoomPoint::new(340, 79),
+                RoomPoint::new(60, 293),
+            ])
+        );
+        assert_eq!(spread(&[board]), Some(vec![RoomPoint::new(200, 179)]));
+        assert_eq!(spread(&[]), Some(Vec::new()));
+        assert_eq!(spread(&[hub; 5]), None);
     }
 }

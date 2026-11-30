@@ -327,6 +327,9 @@ pub const MAX_DEVICES: usize = 64;
 /// supported controller has.
 pub const MAX_ZONES: usize = 32;
 
+/// How far apart, in layout units, the devices the space has no free place for are put.
+const CROWD_STEP: i32 = 20;
+
 /// Why device data could not be built or changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProtoError {
@@ -435,6 +438,8 @@ pub struct DeviceList {
     /// Each device's position in `devices`, by id; built with the list, which never adds or
     /// removes a device afterwards.
     index: HashMap<DeviceId, usize>,
+    /// The devices the space had no free place for, in the order they were placed.
+    crowded: Vec<DeviceId>,
 }
 
 impl DeviceList {
@@ -466,14 +471,32 @@ impl DeviceList {
                 return Err(ProtoError::DuplicateDevice(device.id));
             }
         }
-        let mut list = Self { devices, index };
+        let mut list = Self {
+            devices,
+            index,
+            crowded: Vec::new(),
+        };
         list.place_all();
         Ok(list)
     }
 
-    /// Keeps every place inside the layout space, and gives each device without one the first
-    /// free place, in list order.
+    /// Keeps every place inside the layout space and gives each device without one a place.
+    ///
+    /// When no device has a place, they are spread over the space as [`layout::spread`] lays
+    /// them out; otherwise each without one, in list order, gets the first free place. A device
+    /// for which the space has no free place is put at a staggered corner place and named in
+    /// [`DeviceList::crowded`], never stacked silently on another.
     fn place_all(&mut self) {
+        self.crowded.clear();
+        if self.devices.iter().all(|device| device.place.is_none()) {
+            let sizes: Vec<RoomSize> = self.devices.iter().map(Device::footprint).collect();
+            if let Some(spots) = layout::spread(&sizes) {
+                for (device, at) in self.devices.iter_mut().zip(spots) {
+                    device.place = Some(at);
+                }
+                return;
+            }
+        }
         let mut taken: Vec<(RoomPoint, RoomSize)> = self
             .devices
             .iter()
@@ -484,16 +507,42 @@ impl DeviceList {
             .collect();
         for device in &mut self.devices {
             let size = device.footprint();
-            let at = device.place.map_or_else(
-                || {
-                    let free = layout::free_place(size, &taken);
-                    taken.push((free, size));
-                    free
-                },
-                |at| layout::clamp(at, size),
-            );
-            device.place = Some(at);
+            if let Some(at) = device.place {
+                device.place = Some(layout::clamp(at, size));
+                continue;
+            }
+            let free = layout::free_place(size, &taken).unwrap_or_else(|| {
+                let step = i32::try_from(self.crowded.len())
+                    .unwrap_or(0)
+                    .saturating_mul(CROWD_STEP);
+                self.crowded.push(device.id);
+                layout::clamp(RoomPoint::new(step, step), size)
+            });
+            taken.push((free, size));
+            device.place = Some(free);
         }
+    }
+
+    /// Returns the devices the layout space had no free place for when they were placed,
+    /// which overlap others until moved.
+    #[must_use]
+    pub fn crowded(&self) -> &[DeviceId] {
+        &self.crowded
+    }
+
+    /// Places every device afresh, as a list given no places does, and returns each device
+    /// with the place it had before.
+    pub fn reset_places(&mut self) -> Vec<(DeviceId, RoomPoint)> {
+        let before: Vec<(DeviceId, RoomPoint)> = self
+            .devices
+            .iter()
+            .filter_map(|device| Some((device.id, device.place?)))
+            .collect();
+        for device in &mut self.devices {
+            device.place = None;
+        }
+        self.place_all();
+        before
     }
 
     /// Moves device `id` to `at`, kept inside the layout space.
@@ -508,6 +557,7 @@ impl DeviceList {
             .and_then(|position| self.devices.get_mut(*position))
             .ok_or(ProtoError::UnknownDevice(id))?;
         device.place = Some(layout::clamp(at, device.footprint()));
+        self.crowded.retain(|crowded| *crowded != id);
         Ok(())
     }
 
@@ -801,25 +851,65 @@ mod tests {
         device(id, 10)
     }
 
-    /// Checks that a list places every device: four devices, given none, each get a place
-    /// inside the space clear of the others, top to bottom then the next column.
+    /// Checks that a list given no places spreads its devices over the space: four strips
+    /// take the four cells of a two by two grid, each centred in its cell.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn a_fourth_device_gets_a_free_place() {
+    fn devices_without_places_are_spread() {
         let list = DeviceList::new((1..=4).map(strip_device).collect()).unwrap();
         let places: Vec<Option<RoomPoint>> = list.devices().iter().map(Device::place).collect();
         assert_eq!(
             places,
             vec![
-                Some(RoomPoint::new(0, 0)),
-                Some(RoomPoint::new(0, 80)),
-                Some(RoomPoint::new(0, 160)),
-                Some(RoomPoint::new(0, 240)),
+                Some(RoomPoint::new(60, 93)),
+                Some(RoomPoint::new(340, 93)),
+                Some(RoomPoint::new(60, 293)),
+                Some(RoomPoint::new(340, 293)),
             ]
         );
+        assert_eq!(list.crowded(), &[]);
+    }
+
+    /// Checks a full space: a device the space has no free place for is placed apart from the
+    /// corner and named as crowded, and moving it takes the name off.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_device_with_no_room_is_named() {
+        let tall = |id: u32, at: RoomPoint| {
+            bare(id)
+                .with_zone(Zone::new(
+                    "Fans".to_owned(),
+                    Topology::Fans {
+                        fans: FanCount::new(9).unwrap(),
+                        inner: LedCount::clamped(8),
+                        outer: LedCount::clamped(12),
+                    },
+                ))
+                .with_place(at)
+        };
+        let full = vec![
+            tall(1, RoomPoint::new(0, 0)),
+            tall(2, RoomPoint::new(150, 0)),
+            tall(3, RoomPoint::new(300, 0)),
+            tall(4, RoomPoint::new(450, 0)),
+            strip_device(5),
+            strip_device(6),
+        ];
+        let mut list = DeviceList::new(full).unwrap();
+        assert_eq!(list.crowded(), &[DeviceId::new(5), DeviceId::new(6)]);
+        assert_eq!(
+            list.get(DeviceId::new(6)).and_then(Device::place),
+            Some(RoomPoint::new(20, 20))
+        );
+        list.set_place(DeviceId::new(5), RoomPoint::new(9, 9))
+            .unwrap();
+        assert_eq!(list.crowded(), &[DeviceId::new(6)]);
     }
 
     /// Checks that a device arriving later gets a free place, not the corner another holds.

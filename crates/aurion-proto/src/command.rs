@@ -76,6 +76,8 @@ pub enum Command {
         /// Where its box's top-left corner goes.
         at: RoomPoint,
     },
+    /// Places every device afresh, as a list given no places does.
+    ResetLayout,
     /// Gives every device that is ready to light the whole lighting of one device.
     ApplyToAll {
         /// The device whose lighting is copied.
@@ -357,6 +359,17 @@ impl DeviceList {
                     .into_iter()
                     .collect())
             }
+            Command::ResetLayout => {
+                let before = self.reset_places();
+                Ok(before
+                    .into_iter()
+                    .filter(|(id, was)| self.get(*id).and_then(Device::place) != Some(*was))
+                    .map(|(device, was)| Change {
+                        device,
+                        was: Was::Place(was),
+                    })
+                    .collect())
+            }
             Command::ApplyToAll { from } => {
                 let lighting = ready(self.get(*from).ok_or(CommandError::UnknownDevice(*from))?)?;
                 self.edit(Target::AllDevices, |each| *each = lighting)
@@ -542,7 +555,7 @@ mod tests {
         assert_eq!(device.status(), Status::Ready);
     }
 
-    /// Checks a move: from its free place at the top-left column to 120, 40, and past the
+    /// Checks a move: from its spread place to 120, 40, and past the
     /// bottom-right edge to the last place its 160 by 14 box fits.
     ///
     /// # Panics
@@ -553,7 +566,7 @@ mod tests {
         let mut list = list();
         assert_eq!(
             list.get(OTHER).and_then(Device::place),
-            Some(RoomPoint::new(0, 80))
+            Some(RoomPoint::new(340, 93))
         );
         list.apply(&Command::SetLayoutPosition {
             device: OTHER,
@@ -864,6 +877,31 @@ mod tests {
         });
         assert_eq!(changes.map(|all| all.len()), Ok(1));
         assert_eq!(lighting(&mixed, OTHER).params.colour, Rgb8::new(7, 8, 9));
+    }
+
+    /// Checks a reset: moved devices go back to their spread places, the record holds where
+    /// each moved one was, and a second reset changes nothing.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn reset_layout_spreads_the_devices_again() {
+        let mut list = list();
+        let fresh = list.clone();
+        let at = RoomPoint::new(7, 7);
+        list.apply(&Command::SetLayoutPosition { device: CARD, at })
+            .unwrap();
+        let changes = list.apply(&Command::ResetLayout);
+        assert_eq!(
+            changes,
+            Ok(vec![Change {
+                device: CARD,
+                was: Was::Place(at)
+            }])
+        );
+        assert_eq!(list, fresh);
+        assert_eq!(list.apply(&Command::ResetLayout), Ok(Vec::new()));
     }
 
     /// Checks that a duplicate id keeps its own cause through a command's error, not taken for
