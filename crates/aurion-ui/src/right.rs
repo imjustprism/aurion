@@ -20,7 +20,7 @@ use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, text_input};
 use crate::kit::section::{divider, key_value, section};
-use crate::kit::segmented::segmented;
+use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{Wiring, select};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
@@ -335,9 +335,10 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
 /// Returns the "Apply to" section while a device is selected.
 fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
     matches!(screen.pick(), Pick::Device(_)).then(|| {
-        let options = ApplyTo::ALL
+        let options = choices(ApplyTo::name)
+            .into_iter()
             .map(|(label, target)| (SharedString::from(label), target))
-            .to_vec();
+            .collect();
         let wiring = Wiring {
             state: |this| &mut this.selects.apply,
             pick: Lights::set_apply_to,
@@ -421,7 +422,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .border_color(pal(cx).border)
         .child(segmented(
             "right-tab",
-            &RightTab::ALL,
+            &choices(RightTab::name),
             screen.right_tab,
             |this, tab, _, cx| this.show_right_tab(tab, cx),
             (screen, cx),

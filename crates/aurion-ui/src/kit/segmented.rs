@@ -12,6 +12,17 @@ use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
+/// Returns every value of `T` with its words from `name`, in declaration order, as a
+/// segmented control or a select lists them.
+pub(crate) fn choices<T: strum::VariantArray + Copy>(
+    name: fn(T) -> &'static str,
+) -> Vec<(&'static str, T)> {
+    T::VARIANTS
+        .iter()
+        .map(|value| (name(*value), *value))
+        .collect()
+}
+
 /// Returns the segmented control `id` over `options`, each a label and its value, with
 /// `chosen` raised; clicking an option calls `pick` with its value.
 pub(crate) fn segmented<T: Copy + PartialEq + 'static>(

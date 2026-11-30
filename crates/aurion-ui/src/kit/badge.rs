@@ -8,7 +8,7 @@ use crate::palette::pal;
 use crate::theme::{self, Face};
 
 /// What a badge says, which sets its colours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
 pub(crate) enum Badge {
     /// A plain fact, such as an effect's name.
     Neutral,

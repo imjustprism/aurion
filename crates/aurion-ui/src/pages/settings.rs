@@ -4,6 +4,7 @@ use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, px,
 };
+use strum::VariantArray as _;
 
 use crate::app::{Choice, Lights, Motion};
 use crate::kit::section::{divider, key_value, section};
@@ -15,8 +16,9 @@ use crate::theme::{self, Face};
 /// The width of a setting's control column.
 const CONTROL_WIDTH: f32 = 200.;
 
-/// A group of settings, a section of the Settings tab and a row of its list in the left dock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A group of settings, a section of the Settings tab and a row of its list in the left dock;
+/// [`strum::VariantArray::VARIANTS`] lists them in the tab's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
 pub(crate) enum Section {
     /// The theme.
     Appearance,
@@ -27,9 +29,6 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    /// Every section, in the order the tab shows them.
-    pub(crate) const ALL: [Self; 3] = [Self::Appearance, Self::General, Self::About];
-
     /// Returns the section's title.
     pub(crate) const fn name(self) -> &'static str {
         match self {
@@ -121,8 +120,9 @@ fn about(cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the Settings tab.
 pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let sections = Section::ALL
-        .into_iter()
+    let sections = Section::VARIANTS
+        .iter()
+        .copied()
         .enumerate()
         .map(|(index, section)| {
             let body = match section {
@@ -145,7 +145,7 @@ pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 mod tests {
     use super::*;
 
-    /// Checks that each section sits at its place in [`Section::ALL`] once.
+    /// Checks that every section is listed, in the order the tab shows them.
     ///
     /// # Panics
     ///
@@ -157,7 +157,7 @@ mod tests {
             Section::General => 1,
             Section::About => 2,
         };
-        for (index, section) in Section::ALL.into_iter().enumerate() {
+        for (index, section) in Section::VARIANTS.iter().copied().enumerate() {
             assert_eq!(position(section), index);
         }
     }

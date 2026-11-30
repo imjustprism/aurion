@@ -71,8 +71,9 @@ pub(crate) struct Boot {
     pub(crate) config: Option<PathBuf>,
 }
 
-/// Where the Lighting dock's changes go while a device is selected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Where the Lighting dock's changes go while a device is selected; [`VariantArray::VARIANTS`]
+/// lists them in the order the "Apply to" select does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum ApplyTo {
     /// The selected device.
     ThisDevice,
@@ -81,11 +82,13 @@ pub(crate) enum ApplyTo {
 }
 
 impl ApplyTo {
-    /// Every choice with its words, in the order the "Apply to" select lists them.
-    pub(crate) const ALL: [(&'static str, Self); 2] = [
-        ("This device", Self::ThisDevice),
-        ("All devices", Self::AllDevices),
-    ];
+    /// Returns the choice's words in the "Apply to" select.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::ThisDevice => "This device",
+            Self::AllDevices => "All devices",
+        }
+    }
 }
 
 /// The selects' states.
@@ -147,9 +150,14 @@ pub(crate) enum RightTab {
 }
 
 impl RightTab {
-    /// Every tab with its name, in the order the dock's header shows them.
-    pub(crate) const ALL: [(&'static str, Self); 2] =
-        [("Lighting", Self::Lighting), ("Details", Self::Details)];
+    /// Returns the tab's name in the dock's header, which shows them in
+    /// [`VariantArray::VARIANTS`] order.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Lighting => "Lighting",
+            Self::Details => "Details",
+        }
+    }
 }
 
 /// How often the LED previews repaint; its `&'static str` is the word the preference file
@@ -300,14 +308,14 @@ fn expanded_at_start(list: &DeviceList) -> HashSet<DeviceId> {
         .collect()
 }
 
-/// Returns the value a slider event carries, for a change or a release.
-const fn slid(event: &SliderEvent) -> f32 {
-    let (SliderEvent::Change(SliderValue::Single(value))
-    | SliderEvent::Release(SliderValue::Single(value))) = event
-    else {
-        return f32::NAN;
-    };
-    *value
+/// Returns the value a slider event carries, for a change or a release; `None` for a range.
+const fn slid(event: &SliderEvent) -> Option<f32> {
+    match event {
+        SliderEvent::Change(SliderValue::Single(value))
+        | SliderEvent::Release(SliderValue::Single(value)) => Some(*value),
+        SliderEvent::Change(SliderValue::Range(..))
+        | SliderEvent::Release(SliderValue::Range(..)) => None,
+    }
 }
 
 /// Returns the subscriptions the app holds for its life: the brightness and step sliders, the
@@ -321,8 +329,7 @@ fn subscriptions(
 ) -> Vec<Subscription> {
     let mut held = vec![
         cx.subscribe_in(brightness, window, |this, _, event: &SliderEvent, _, cx| {
-            let value = slid(event);
-            if !value.is_nan() {
+            if let Some(value) = slid(event) {
                 this.set_brightness(percent(value), cx);
             }
         }),
@@ -340,7 +347,7 @@ fn subscriptions(
             slider,
             window,
             move |this, _, event: &SliderEvent, _, cx| {
-                if let Some(value) = level(id, slid(event)) {
+                if let Some(value) = slid(event).and_then(|value| level(id, value)) {
                     this.set_param(id, value, cx);
                 }
             },
@@ -870,26 +877,34 @@ impl Render for Lights {
 mod tests {
     use super::*;
 
-    /// Checks the right dock's tabs and the "Apply to" choices: each listed once, in order.
+    /// Checks the right dock's tabs and the "Apply to" choices: every one listed, in order,
+    /// with its words.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn dock_choices_are_listed_once() {
-        let tab = |tab: RightTab| match tab {
-            RightTab::Lighting => 0,
-            RightTab::Details => 1,
-        };
-        for (index, (_, each)) in RightTab::ALL.into_iter().enumerate() {
-            assert_eq!(tab(each), index);
-        }
-        let target = |target: ApplyTo| match target {
-            ApplyTo::ThisDevice => 0,
-            ApplyTo::AllDevices => 1,
-        };
-        for (index, (_, each)) in ApplyTo::ALL.into_iter().enumerate() {
-            assert_eq!(target(each), index);
-        }
+    fn dock_choices_are_listed_in_order() {
+        let tabs: Vec<&str> = RightTab::VARIANTS.iter().map(|tab| tab.name()).collect();
+        assert_eq!(tabs, ["Lighting", "Details"]);
+        let targets: Vec<&str> = ApplyTo::VARIANTS.iter().map(|to| to.name()).collect();
+        assert_eq!(targets, ["This device", "All devices"]);
+    }
+
+    /// Checks what a slider event carries: a single value, never a range.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn slider_events_carry_one_value() {
+        assert_eq!(
+            slid(&SliderEvent::Change(SliderValue::Single(4.5))),
+            Some(4.5)
+        );
+        assert_eq!(
+            slid(&SliderEvent::Release(SliderValue::Range(1., 2.))),
+            None
+        );
     }
 }

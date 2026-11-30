@@ -12,7 +12,7 @@ use crate::palette::pal;
 use crate::theme::{self, Face};
 
 /// How a button looks, by how much it matters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
 pub(crate) enum Variant {
     /// The one main action of a view, in the theme's primary colours.
     Primary,
@@ -20,6 +20,17 @@ pub(crate) enum Variant {
     Secondary,
     /// A quiet action: no outline, a fill under the pointer.
     Ghost,
+}
+
+impl Variant {
+    /// Returns the look's name, as the kit page labels it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Primary => "Primary",
+            Self::Secondary => "Secondary",
+            Self::Ghost => "Ghost",
+        }
+    }
 }
 
 /// How tall a button is.

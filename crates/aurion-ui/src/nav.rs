@@ -2,6 +2,7 @@
 //! and the app's other shortcut, the one that folds the dock.
 
 use gpui_kit::assets::IconName;
+use strum::VariantArray as _;
 
 /// A navigation tab of the left dock; its `&'static str` is the word the preference file
 /// writes for it.
@@ -38,9 +39,6 @@ pub(crate) fn key_of(keys: &str) -> Option<String> {
 }
 
 impl Nav {
-    /// Every tab, in the order the dock shows them and their shortcuts number them.
-    pub(crate) const ALL: [Self; 4] = [Self::Devices, Self::Effects, Self::Layout, Self::Settings];
-
     /// Returns the tab's name, icon, shortcut and place in the dock.
     const fn facts(self) -> (&'static str, IconName, &'static str, Place) {
         match self {
@@ -71,9 +69,9 @@ impl Nav {
         self.facts().3
     }
 
-    /// Returns the tab's position in [`Nav::ALL`], keying its row.
+    /// Returns the tab's position in [`Nav::VARIANTS`], keying its row.
     pub(crate) fn index(self) -> u64 {
-        Self::ALL
+        Self::VARIANTS
             .iter()
             .position(|nav| *nav == self)
             .and_then(|index| u64::try_from(index).ok())
@@ -82,8 +80,9 @@ impl Nav {
 
     /// Returns the tab whose shortcut presses `key` with [`CTRL`].
     pub(crate) fn of_key(key: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
+        Self::VARIANTS
+            .iter()
+            .copied()
             .find(|nav| key_of(nav.keys()).is_some_and(|own| own == key))
     }
 }
@@ -92,7 +91,7 @@ impl Nav {
 mod tests {
     use super::*;
 
-    /// Checks the navigation table: each tab sits at its place in [`Nav::ALL`] once, its
+    /// Checks the navigation table: each tab sits at its place in [`Nav::VARIANTS`] once, its
     /// shortcut leads back to it, and the fold key is no tab's.
     ///
     /// # Panics
@@ -106,7 +105,7 @@ mod tests {
             Nav::Layout => 2,
             Nav::Settings => 3,
         };
-        for (index, nav) in Nav::ALL.into_iter().enumerate() {
+        for (index, nav) in Nav::VARIANTS.iter().copied().enumerate() {
             assert_eq!(position(nav), index);
             assert_eq!(Nav::of_key(&(index + 1).to_string()), Some(nav));
         }

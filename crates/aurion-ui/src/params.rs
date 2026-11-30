@@ -5,7 +5,6 @@
 
 use aurion_core::{
     Direction, EffectKind, EffectParams, ParamId, ParamRange, ParamSpec, ParamValue, RunAcross,
-    VariantArray as _,
 };
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
@@ -14,7 +13,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::colour;
-use crate::kit::segmented::segmented;
+use crate::kit::segmented::{choices, segmented};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::lighting::LEVELS;
@@ -116,10 +115,7 @@ fn direction(
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Div {
-    let options: Vec<(&'static str, Direction)> = Direction::VARIANTS
-        .iter()
-        .map(|direction| (direction.name(), *direction))
-        .collect();
+    let options = choices(Direction::name);
     let control = segmented(
         "direction",
         &options,
@@ -135,9 +131,9 @@ fn direction(
 /// Returns the segmented row that runs the effect along each device or across the whole
 /// layout, with `chosen` raised; nothing is raised while the devices differ.
 fn run_across(chosen: Shared<RunAcross>, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let options: Vec<(&'static str, Shared<RunAcross>)> = RunAcross::VARIANTS
-        .iter()
-        .map(|run| (run.name(), Shared::Same(*run)))
+    let options: Vec<(&'static str, Shared<RunAcross>)> = choices(RunAcross::name)
+        .into_iter()
+        .map(|(name, run)| (name, Shared::Same(run)))
         .collect();
     let control = segmented(
         "run-across",

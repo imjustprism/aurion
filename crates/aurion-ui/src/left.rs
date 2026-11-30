@@ -13,6 +13,7 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, StatefulInteractiveElement as _,
     Styled as _, div, px,
 };
+use strum::VariantArray as _;
 
 use crate::app::{Lights, Shown, Side};
 use crate::fade::DOCK_FADE;
@@ -229,8 +230,9 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left_fade.level(screen.clock, DOCK_FADE);
     let placed = |place| {
-        Nav::ALL
-            .into_iter()
+        Nav::VARIANTS
+            .iter()
+            .copied()
             .filter(move |nav| nav.place() == place)
             .map(|nav| nav_row(nav, open, screen, cx))
     };

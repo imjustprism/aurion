@@ -19,7 +19,7 @@ use crate::kit::popover::popover;
 use crate::kit::row::menu_row;
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
-use crate::kit::segmented::segmented;
+use crate::kit::segmented::{choices, segmented};
 use crate::kit::slider::slider;
 use crate::kit::swatch::{colour_dot, swatch};
 use crate::kit::switch::switch;
@@ -28,6 +28,7 @@ use crate::nav::{FOLD_KEYS, Nav};
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
+use strum::VariantArray as _;
 
 /// The width of one column of the page.
 const COLUMN: f32 = 360.;
@@ -39,13 +40,9 @@ fn line() -> Div {
 
 /// Returns the buttons: each look at both heights, and one led by an icon.
 fn buttons(cx: &Context<'_, Lights>) -> Div {
-    let looks = [
-        ("Primary", Variant::Primary),
-        ("Secondary", Variant::Secondary),
-        ("Ghost", Variant::Ghost),
-    ];
     let row = |height: Height, tag: &'static str| {
-        line().children(looks.map(|(label, variant)| {
+        line().children(Variant::VARIANTS.iter().map(|variant| {
+            let (label, variant) = (variant.name(), *variant);
             button(
                 ElementId::Name(SharedString::from(format!("{tag}-{label}"))),
                 label,
@@ -72,14 +69,14 @@ fn buttons(cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the icon buttons, key caps and badges.
 fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let badges = [Badge::Neutral, Badge::Warn, Badge::Info, Badge::Count].map(|kind| {
+    let badges = Badge::VARIANTS.iter().map(|kind| {
         let text = match kind {
             Badge::Neutral => "Rainbow",
             Badge::Warn => "Needs setup",
             Badge::Info => "Sample",
             Badge::Count => "48",
         };
-        badge(kind, text, Dot::Hidden, cx)
+        badge(*kind, text, Dot::Hidden, cx)
     });
     div()
         .flex()
@@ -114,14 +111,17 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the choosers: segmented controls, a select, a switch both ways and the slider.
 fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
-    let motion = [("Every frame", Motion::Full), ("30 fps", Motion::Reduced)];
+    let motion = choices(|motion| match motion {
+        Motion::Full => "Every frame",
+        Motion::Reduced => "30 fps",
+    });
     div()
         .flex()
         .flex_col()
         .gap(theme::SPACE_6)
         .child(segmented(
             "kit-tabs",
-            &RightTab::ALL,
+            &choices(RightTab::name),
             screen.right_tab,
             |this, tab, _, cx| this.show_right_tab(tab, cx),
             (screen, cx),

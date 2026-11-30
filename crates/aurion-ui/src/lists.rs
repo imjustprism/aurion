@@ -395,7 +395,7 @@ pub(crate) fn settings(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex()
         .flex_col()
         .gap(theme::SPACE_2)
-        .children(Section::ALL.map(|section| {
+        .children(Section::VARIANTS.iter().copied().map(|section| {
             let content = |level| {
                 row_content()
                     .child(row_icon(IconName::Settings, level, cx))
