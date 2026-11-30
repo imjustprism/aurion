@@ -438,25 +438,21 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
         )
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx)))
         .into_any_element(),
-        Setting::Preferences => div()
-            .flex()
-            .flex_col()
-            .items_end()
-            .child(value(
-                screen
-                    .saver
-                    .shown()
-                    .unwrap_or("Not kept: no config folder")
-                    .to_owned()
-                    .into(),
-            ))
-            .child(
-                Face::Small
-                    .apply(div(), cx)
-                    .text_color(pal(cx).text_3)
-                    .child(saving_line(screen.saver.saving())),
-            )
-            .into_any_element(),
+        Setting::Preferences => {
+            let (file, state) = preferences_lines(screen.saver.shown(), screen.saver.saving());
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(value(file.into()))
+                .children(state.map(|state| {
+                    Face::Small
+                        .apply(div(), cx)
+                        .text_color(pal(cx).text_3)
+                        .child(state)
+                }))
+                .into_any_element()
+        }
         Setting::Version => value(env!("CARGO_PKG_VERSION").into()),
         Setting::Interface => value("GPUI through gpui-kit 0.11.0".into()),
         Setting::Fonts => value("IBM Plex, SIL OFL 1.1".into()),
@@ -465,13 +461,18 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
     }
 }
 
-/// Returns whether the preferences' last write took, as `saving` says, in words.
-fn saving_line(saving: Saving<'_>) -> String {
-    match saving {
-        Saving::Off => "Not saved: no config folder".to_owned(),
-        Saving::NotWritten => "Not written yet".to_owned(),
-        Saving::Saved => "Saved".to_owned(),
-        Saving::Failed(cause) => format!("Not saved: {cause}"),
+/// Returns the preferences row's lines: the file as `shown` names it, and under it whether
+/// the last write took, as `saving` says; with no config folder, one line says so.
+fn preferences_lines(shown: Option<&str>, saving: Saving<'_>) -> (String, Option<String>) {
+    let state = match saving {
+        Saving::Off => None,
+        Saving::NotWritten => Some("Not written yet".to_owned()),
+        Saving::Saved => Some("Saved".to_owned()),
+        Saving::Failed(cause) => Some(format!("Not saved: {cause}")),
+    };
+    match (shown, state) {
+        (Some(file), state) => (file.to_owned(), state),
+        (None, _) => ("Not kept: no config folder".to_owned(), None),
     }
 }
 
@@ -741,19 +742,31 @@ mod tests {
         );
     }
 
-    /// Checks the save state's words: one for each outcome, the cause kept.
+    /// Checks the preferences row: the file and one word for each outcome, the cause kept;
+    /// with no config folder, one line alone.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn the_save_state_is_said_truthfully() {
-        assert_eq!(saving_line(Saving::Off), "Not saved: no config folder");
-        assert_eq!(saving_line(Saving::NotWritten), "Not written yet");
-        assert_eq!(saving_line(Saving::Saved), "Saved");
+        let line = |saving| preferences_lines(Some("%APPDATA%/Aurion/preferences.toml"), saving);
+        let file = "%APPDATA%/Aurion/preferences.toml".to_owned();
         assert_eq!(
-            saving_line(Saving::Failed("disk full")),
-            "Not saved: disk full"
+            preferences_lines(None, Saving::Off),
+            ("Not kept: no config folder".to_owned(), None)
+        );
+        assert_eq!(
+            line(Saving::NotWritten),
+            (file.clone(), Some("Not written yet".to_owned()))
+        );
+        assert_eq!(
+            line(Saving::Saved),
+            (file.clone(), Some("Saved".to_owned()))
+        );
+        assert_eq!(
+            line(Saving::Failed("disk full")),
+            (file, Some("Not saved: disk full".to_owned()))
         );
     }
 }
