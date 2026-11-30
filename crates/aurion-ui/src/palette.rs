@@ -11,6 +11,7 @@ use aurion_core::Rgb8;
 use gpui_kit::{App, Global, Rgba, SharedString};
 
 use crate::colour;
+use crate::files::{self, FileError};
 
 /// Which built-in palette a theme starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,74 +250,27 @@ pub(crate) const MAX_THEME_BYTES: usize = 16 * 1024;
 /// Why the themes folder, or one file in it, was not used.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LoadError {
-    /// The folder could not be listed, or an entry in it could not be read.
-    #[error("the folder could not be listed: {0}")]
-    Listing(std::io::Error),
-    /// The folder holds more theme files than are read.
-    #[error("more than {MAX_THEME_FILES} theme files; the rest were skipped")]
-    TooMany,
-    /// The entry is a folder, a device or another thing that is not a plain file.
-    #[error("skipped, not a plain file")]
-    NotAFile,
-    /// The file could not be read.
-    #[error("skipped, could not be read: {0}")]
-    Io(#[from] std::io::Error),
+    /// The folder or the file could not be read.
+    #[error(transparent)]
+    File(#[from] FileError),
     /// The file was read and refused.
     #[error("skipped, {0}")]
     Refused(#[from] ThemeError),
 }
 
-/// Returns the paths of the theme files in `dir`: the first [`MAX_THEME_FILES`] it lists whose
-/// extension is `toml` in any case, in name order, and why any entry was passed over.
-fn theme_files(dir: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, LoadError)>) {
-    let mut refused = Vec::new();
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return (Vec::new(), refused);
-        }
-        Err(error) => {
-            return (
-                Vec::new(),
-                vec![(dir.to_path_buf(), LoadError::Listing(error))],
-            );
-        }
-    };
-    let mut paths = Vec::with_capacity(MAX_THEME_FILES);
-    for entry in entries {
-        let path = match entry {
-            Ok(entry) => entry.path(),
-            Err(error) => {
-                refused.push((dir.to_path_buf(), LoadError::Listing(error)));
-                continue;
-            }
-        };
-        let theme = path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));
-        if !theme {
-            continue;
-        }
-        if paths.len() == MAX_THEME_FILES {
-            refused.push((dir.to_path_buf(), LoadError::TooMany));
-            break;
-        }
-        paths.push(path);
-    }
-    paths.sort();
-    (paths, refused)
-}
-
-/// Returns the user themes in `dir` from [`theme_files`], and each file or folder problem
-/// skipped with why; a missing folder gives none.
+/// Returns the user themes in `dir`, the first [`MAX_THEME_FILES`] of its TOML files in name
+/// order, and each file or folder problem skipped with why; a missing folder gives none.
 pub(crate) fn load_user_themes(dir: &Path) -> (Vec<Theme>, Vec<(PathBuf, LoadError)>) {
-    let (paths, mut refused) = theme_files(dir);
+    let (paths, listing) = files::toml_files(dir, MAX_THEME_FILES);
+    let mut refused: Vec<(PathBuf, LoadError)> = listing
+        .into_iter()
+        .map(|(path, error)| (path, error.into()))
+        .collect();
     let mut themes = Vec::with_capacity(paths.len());
     let mut taken = built_in();
     for path in paths {
-        match read_capped(&path)
-            .and_then(|bytes| parse_theme(&bytes, &taken).map_err(LoadError::from))
-        {
+        let read = files::read_capped(&path, MAX_THEME_BYTES).map_err(LoadError::from);
+        match read.and_then(|bytes| parse_theme(&bytes, &taken).map_err(LoadError::from)) {
             Ok(theme) => {
                 taken.push(theme.clone());
                 themes.push(theme);
@@ -325,28 +279,6 @@ pub(crate) fn load_user_themes(dir: &Path) -> (Vec<Theme>, Vec<(PathBuf, LoadErr
         }
     }
     (themes, refused)
-}
-
-/// Returns the bytes of the plain file at `path`, reading at most one byte past
-/// [`MAX_THEME_BYTES`] so a huge file is never read whole.
-///
-/// # Errors
-///
-/// [`LoadError::NotAFile`] when `path` is not a plain file, so a pipe or a device is never
-/// opened, and [`LoadError::Io`] when it cannot be read.
-fn read_capped(path: &Path) -> Result<Vec<u8>, LoadError> {
-    use std::io::Read as _;
-    if !std::fs::metadata(path)?.is_file() {
-        return Err(LoadError::NotAFile);
-    }
-    let mut bytes = Vec::new();
-    let limit = u64::try_from(MAX_THEME_BYTES)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    std::fs::File::open(path)?
-        .take(limit)
-        .read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 /// The most theme files read from the folder.
@@ -447,6 +379,13 @@ impl Themes {
             .enumerate()
             .map(|(at, theme)| (ThemeId(at), theme))
     }
+
+    /// Returns the id of the theme named `name`, ignoring case.
+    pub(crate) fn named(&self, name: &str) -> Option<ThemeId> {
+        self.iter()
+            .find(|(_, theme)| theme.name.eq_ignore_ascii_case(name))
+            .map(|(id, _)| id)
+    }
 }
 
 /// Returns the built-in themes, "Dark" then "Light".
@@ -523,6 +462,7 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::tests::scratch;
 
     /// The text and surface pairs the views draw, each needing 4.5:1.
     fn text_pairs(palette: &Palette) -> Vec<(&'static str, Rgba, Rgba)> {
@@ -588,6 +528,9 @@ mod tests {
         assert_eq!(dark.as_deref(), Some("Dark"));
         let names: Vec<&str> = themes.iter().map(|(_, theme)| &*theme.name).collect();
         assert_eq!(names, ["Dark", "Light"]);
+        let light = themes.named("LIGHT").and_then(|id| themes.get(id));
+        assert_eq!(light.map(|theme| theme.palette), Some(LIGHT));
+        assert_eq!(themes.named("Slate"), None);
         for (id, theme) in themes.iter() {
             assert_eq!(themes.get(id), Some(theme));
         }
@@ -617,20 +560,6 @@ mod tests {
         );
     }
 
-    /// Returns a new empty folder under the system's temporary folder for test `test`.
-    ///
-    /// # Panics
-    ///
-    /// When the folder cannot be made.
-    fn scratch(test: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("aurion-themes-{test}-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     /// Checks the folder: the first 32 theme files load and the 33rd is reported once.
     ///
     /// The themes load in name order, an upper-case extension counts, a folder named like a
@@ -641,7 +570,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn the_folder_is_read_up_to_its_cap() {
-        let dir = scratch("cap");
+        let dir = scratch("themes-cap");
         for index in 0..33 {
             let text = format!("name = \"T{index:02}\"\nbase = \"dark\"\n");
             std::fs::write(dir.join(format!("t{index:02}.toml")), text).unwrap();
@@ -651,8 +580,11 @@ mod tests {
         assert_eq!(themes.len(), 32);
         assert_eq!(themes[0].name, "T00");
         assert_eq!(refused.len(), 1);
-        assert!(matches!(refused[0], (_, LoadError::TooMany)));
-        let small = scratch("kinds");
+        assert!(matches!(
+            refused[0],
+            (_, LoadError::File(FileError::TooMany(32)))
+        ));
+        let small = scratch("themes-kinds");
         std::fs::write(
             small.join("Upper.TOML"),
             "name = \"Upper\"\nbase = \"light\"\n",
@@ -663,7 +595,10 @@ mod tests {
         assert_eq!(kinds.len(), 1);
         assert_eq!(kinds[0].name, "Upper");
         assert_eq!(passed.len(), 1);
-        assert!(matches!(passed[0], (_, LoadError::NotAFile)));
+        assert!(matches!(
+            passed[0],
+            (_, LoadError::File(FileError::NotAFile))
+        ));
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(small).unwrap();
     }
@@ -676,7 +611,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn folder_failures_are_reported_once() {
-        let dir = scratch("listing");
+        let dir = scratch("themes-listing");
         let (none, quiet) = load_user_themes(&dir.join("missing"));
         assert!(none.is_empty() && quiet.is_empty());
         let file = dir.join("themes");
@@ -684,7 +619,10 @@ mod tests {
         let (themes, refused) = load_user_themes(&file);
         assert_eq!(themes, Vec::new());
         assert_eq!(refused.len(), 1);
-        assert!(matches!(refused[0], (_, LoadError::Listing(_))));
+        assert!(matches!(
+            refused[0],
+            (_, LoadError::File(FileError::Listing(_)))
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

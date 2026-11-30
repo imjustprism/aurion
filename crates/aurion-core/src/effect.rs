@@ -5,7 +5,7 @@
 //! effect is one [`EffectKind`] variant, its descriptor list here and its function in the
 //! engine.
 
-use strum::VariantArray;
+use strum::{IntoStaticStr, VariantArray};
 
 use crate::Rgb8;
 
@@ -306,8 +306,10 @@ const AURORA: &[ParamSpec] = &[
 ];
 
 /// A lighting effect a device can be asked to show; [`VariantArray::VARIANTS`] lists them in the
-/// order a picker shows them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
+/// order a picker shows them, and its `&'static str` is the word a saved file writes for it,
+/// such as `colour_cycle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum EffectKind {
     /// One colour, held.
     Solid,
@@ -609,6 +611,22 @@ mod tests {
         assert_eq!(aurora.density, Density::MIDDLE);
         assert!(EffectKind::Wave.uses(ParamId::Size));
         assert!(!EffectKind::Rainbow.uses(ParamId::Colour));
+    }
+
+    /// Checks the words saved files write for effects: snake case, one per effect.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn effects_have_one_word_each() {
+        assert_eq!(<&str>::from(EffectKind::ColourCycle), "colour_cycle");
+        assert_eq!(<&str>::from(EffectKind::Solid), "solid");
+        for (index, effect) in EffectKind::VARIANTS.iter().enumerate() {
+            for later in EffectKind::VARIANTS.iter().skip(index + 1) {
+                assert_ne!(<&str>::from(*effect), <&str>::from(*later));
+            }
+        }
     }
 
     /// Checks that switching effects keeps what both take and starts the rest at the new

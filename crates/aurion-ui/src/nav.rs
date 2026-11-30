@@ -3,8 +3,10 @@
 
 use gpui_kit::assets::IconName;
 
-/// A navigation tab of the left dock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A navigation tab of the left dock; its `&'static str` is the word the preference file
+/// writes for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub(crate) enum Nav {
     /// The devices tree.
     Devices,

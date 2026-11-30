@@ -7,6 +7,7 @@
 //! which paints the LEDs. It is drawn as a cached view: it rebuilds only when its state changes.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use aurion_core::{Rgb8, RoomPoint};
@@ -31,9 +32,11 @@ use crate::model::{self, Accent, Pick};
 use crate::nav::{FOLD_KEYS, Nav, key_of};
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
+use crate::prefs::{Prefs, Saver};
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
 use crate::{centre, left, lists, right, sample, status, theme, titlebar};
+use strum::{IntoStaticStr, VariantArray};
 
 /// What the app starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +56,19 @@ pub(crate) enum Page {
     Workspace,
     /// Every kit component in every state, for review.
     Kit,
+}
+
+/// What the app starts with besides its devices.
+#[derive(Debug)]
+pub(crate) struct Boot {
+    /// The themes on offer.
+    pub(crate) themes: Themes,
+    /// What the window shows.
+    pub(crate) page: Page,
+    /// The preferences read at start.
+    pub(crate) prefs: Prefs,
+    /// The config folder the preferences are kept in; `None` keeps nothing.
+    pub(crate) config: Option<PathBuf>,
 }
 
 /// Where the Lighting dock's changes go while a device is selected.
@@ -91,8 +107,9 @@ pub(crate) enum Side {
     Right,
 }
 
-/// Whether a dock shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Whether a dock shows; its `&'static str` is the word the preference file writes for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub(crate) enum Shown {
     /// The dock shows.
     Open,
@@ -119,8 +136,9 @@ pub(crate) struct Dock {
     pub(crate) width: Pixels,
 }
 
-/// The tab of the right dock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The tab of the right dock; its `&'static str` is the word the preference file writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub(crate) enum RightTab {
     /// The effect, colour and brightness controls.
     Lighting,
@@ -134,8 +152,10 @@ impl RightTab {
         [("Lighting", Self::Lighting), ("Details", Self::Details)];
 }
 
-/// How often the LED previews repaint.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How often the LED previews repaint; its `&'static str` is the word the preference file
+/// writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub(crate) enum Motion {
     /// Every frame the display shows.
     Full,
@@ -248,6 +268,8 @@ pub(crate) struct Lights {
     pub(crate) selects: Selects,
     /// The last command the model refused, shown in the status bar until one is taken.
     pub(crate) refusal: Option<CommandError>,
+    /// Writes the preferences once they stop changing.
+    pub(crate) saver: Saver,
     /// The device whose menu is open, and where.
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
     /// Whether the left button went down on the colour ring and is still held.
@@ -289,7 +311,7 @@ const fn slid(event: &SliderEvent) -> f32 {
 }
 
 /// Returns the subscriptions the app holds for its life: the brightness and step sliders, the
-/// hex input, and the window's visibility and appearance.
+/// hex input, and the window's visibility, bounds and appearance.
 fn subscriptions(
     brightness: &Entity<SliderState>,
     levels: &[Entity<SliderState>; 3],
@@ -310,6 +332,7 @@ fn subscriptions(
             }
         }),
         cx.observe_window_visibility(window, |_, _, _, cx| cx.notify()),
+        cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
         cx.observe_window_appearance(window, |this, win, cx| this.apply_theme(win, cx)),
     ];
     for (id, slider) in LEVELS.into_iter().zip(levels) {
@@ -327,11 +350,11 @@ fn subscriptions(
 }
 
 impl Lights {
-    /// Returns the app over `model`, laying out its live colours on `live`, with `All lights`
-    /// open and the tree focused.
+    /// Returns the app over `model`, laying out its live colours on `live`, as `boot` says, with
+    /// the preferences it was given shown and the tree focused.
     pub(crate) fn new(
         (model, live): (Entity<DeviceList>, Board),
-        themes: Themes,
+        boot: Boot,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -355,23 +378,27 @@ impl Lights {
             levels: LEVELS.map(|_| handle(cx)),
         };
         window.focus(&focus.tree, cx);
-        let dock = |(width, _, _): (f32, f32, f32)| Dock {
-            shown: Shown::Open,
-            width: px(width),
-        };
+        let lights = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            lights
+                .update(cx, |lights, _| lights.flush_prefs())
+                .unwrap_or_default();
+            true
+        });
+        let defaults = Prefs::default();
         let mut screen = Self {
             expanded: expanded_at_start(model.read(cx)),
             model,
             live,
-            nav: Nav::Devices,
+            nav: defaults.nav,
             tabs: Tabs::default(),
             row: Row::All,
-            left: dock(theme::LEFT_DOCK),
-            right: dock(theme::RIGHT_DOCK),
-            right_tab: RightTab::Lighting,
+            left: defaults.left,
+            right: defaults.right,
+            right_tab: defaults.right_tab,
             resizing: None,
             accent: colour::from_rgba(palette::DARK.accent),
-            themes,
+            themes: boot.themes,
             choice: Choice::Theme(ThemeId::DEFAULT),
             focus,
             brightness,
@@ -381,12 +408,12 @@ impl Lights {
             setup: None,
             drag: None,
             top: None,
-            motion: Motion::Full,
+            motion: defaults.motion,
             epoch: cx.background_executor().now(),
             clock: Duration::ZERO,
             fades: Fades::default(),
             left_fade: Fade::settled(End::High),
-            page: Page::Workspace,
+            page: boot.page,
             apply_to: ApplyTo::ThisDevice,
             selects: Selects {
                 theme: SelectState::new(cx.focus_handle().tab_stop(true)),
@@ -396,9 +423,10 @@ impl Lights {
             menu: None,
             ring: Press::Idle,
             refusal: None,
+            saver: Saver::new(boot.config.as_deref()),
             _subscriptions: subscriptions,
         };
-        screen.select(Row::All, window, cx);
+        screen.restore(&boot.prefs, window, cx);
         screen.apply_theme(window, cx);
         screen
     }
@@ -833,6 +861,7 @@ impl Render for Lights {
         if self.fades.take_moving() || self.left_fade.moving(self.clock, DOCK_FADE) {
             window.request_animation_frame();
         }
+        self.keep_prefs(window, cx);
         root
     }
 }

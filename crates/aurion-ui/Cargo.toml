@@ -15,6 +15,9 @@ aurion-core.workspace = true
 aurion-engine.workspace = true
 aurion-proto.workspace = true
 gpui-kit = "=0.11.0"
+# Derives the variant lists and the words the preference and profile files write, as
+# aurion-core already does.
+strum.workspace = true
 thiserror.workspace = true
 # User theme files are TOML. toml 0.8 is already in the lock file through the GPUI tree, so
 # this adds no new crate to the build.

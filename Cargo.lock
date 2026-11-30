@@ -529,6 +529,7 @@ dependencies = [
  "aurion-engine",
  "aurion-proto",
  "gpui-kit",
+ "strum",
  "thiserror 2.0.21",
  "toml 0.8.23",
 ]

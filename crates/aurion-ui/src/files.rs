@@ -1,0 +1,179 @@
+//! The app's own small files: the TOML files of a folder, read capped because the user or
+//! anything else may have put any bytes there, and a file replaced whole or not at all.
+
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+
+/// The most entries of a folder looked at, TOML or not, so a folder of millions of files is
+/// never walked whole.
+const MAX_ENTRIES: usize = 4096;
+
+/// Why a folder, or one file in it, was not read.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum FileError {
+    /// The folder could not be listed, or an entry in it could not be read.
+    #[error("the folder could not be listed: {0}")]
+    Listing(std::io::Error),
+    /// The folder holds more TOML files than are read.
+    #[error("more than {0} files; the rest were skipped")]
+    TooMany(usize),
+    /// The entry is a folder, a device or another thing that is not a plain file.
+    #[error("skipped, not a plain file")]
+    NotAFile,
+    /// The file could not be read.
+    #[error("skipped, could not be read: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Returns the paths of the TOML files in `dir`: the first `most` it lists whose extension is
+/// `toml` in any case, in name order, and why any entry was passed over; a missing folder
+/// gives none and says nothing.
+pub(crate) fn toml_files(dir: &Path, most: usize) -> (Vec<PathBuf>, Vec<(PathBuf, FileError)>) {
+    let mut refused = Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return (Vec::new(), refused);
+        }
+        Err(error) => {
+            return (
+                Vec::new(),
+                vec![(dir.to_path_buf(), FileError::Listing(error))],
+            );
+        }
+    };
+    let mut paths = Vec::with_capacity(most);
+    for entry in entries.take(MAX_ENTRIES) {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => {
+                refused.push((dir.to_path_buf(), FileError::Listing(error)));
+                continue;
+            }
+        };
+        let toml = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));
+        if !toml {
+            continue;
+        }
+        if paths.len() == most {
+            refused.push((dir.to_path_buf(), FileError::TooMany(most)));
+            break;
+        }
+        paths.push(path);
+    }
+    paths.sort();
+    (paths, refused)
+}
+
+/// Returns the bytes of the plain file at `path`, reading at most one byte past `most`, so a
+/// huge file is never read whole and the caller can tell it is too large.
+///
+/// # Errors
+///
+/// [`FileError::NotAFile`] when `path` is not a plain file, so a pipe or a device is never
+/// opened, and [`FileError::Io`] when it cannot be read.
+pub(crate) fn read_capped(path: &Path, most: usize) -> Result<Vec<u8>, FileError> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(FileError::NotAFile);
+    }
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(FileError::NotAFile);
+    }
+    let mut bytes = Vec::new();
+    let limit = u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1);
+    file.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Replaces the file at `path` with `bytes` whole or not at all: they are written to a file
+/// beside it and flushed, which is then renamed over it. The folder is made when missing.
+///
+/// # Errors
+///
+/// The I/O error of the step that failed; the old file is then left as it was.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let mut file = std::fs::File::create(&temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, path)
+}
+
+/// Returns the value of `T` whose word, as its `&'static str` gives it, is `word`.
+pub(crate) fn from_word<T>(word: &str) -> Option<T>
+where
+    T: strum::VariantArray + Copy + Into<&'static str>,
+{
+    T::VARIANTS
+        .iter()
+        .copied()
+        .find(|value| Into::<&'static str>::into(*value) == word)
+}
+
+/// Returns the word a saved file writes for `value`.
+pub(crate) fn word<T: Into<&'static str>>(value: T) -> &'static str {
+    value.into()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Returns a new empty folder under the system's temporary folder for test `test`.
+    ///
+    /// # Panics
+    ///
+    /// When the folder cannot be made.
+    pub(crate) fn scratch(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("aurion-{test}-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Checks a capped read: a file at the cap is read whole, one past it gives one byte more
+    /// and no further, and a folder is refused as not a file.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn reads_stop_one_past_the_cap() {
+        let dir = scratch("files-cap");
+        let path = dir.join("big.toml");
+        std::fs::write(&path, vec![b'a'; 100]).unwrap();
+        assert_eq!(read_capped(&path, 100).unwrap().len(), 100);
+        assert_eq!(read_capped(&path, 10).unwrap().len(), 11);
+        assert!(matches!(read_capped(&dir, 10), Err(FileError::NotAFile)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Checks an atomic write: it makes the folder, replaces an old file whole, and leaves no
+    /// temporary file behind.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn writes_replace_the_file_whole() {
+        let dir = scratch("files-write");
+        let path = dir.join("nested").join("prefs.toml");
+        write_atomic(&path, b"first = 1\n").unwrap();
+        write_atomic(&path, b"second = 2\n").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second = 2\n");
+        let left: Vec<_> = std::fs::read_dir(dir.join("nested")).unwrap().collect();
+        assert_eq!(left.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

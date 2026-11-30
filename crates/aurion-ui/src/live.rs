@@ -25,9 +25,8 @@ use gpui_kit::{
     TextAlign, Window, canvas, div,
 };
 
-use crate::app::{Lights, Motion, Page};
+use crate::app::{Boot, Lights, Motion};
 use crate::model;
-use crate::palette::Themes;
 use crate::render;
 use crate::theme::Face;
 
@@ -371,22 +370,18 @@ impl Render for Shell {
     }
 }
 
-/// Returns the root view over a new workspace showing `page`, over the model of `list` with
-/// `themes` on offer.
+/// Returns the root view over a new workspace over the model of `list`, started as `boot`
+/// says.
 pub(crate) fn root(
     list: DeviceList,
-    (themes, page): (Themes, Page),
+    boot: Boot,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<Shell> {
     let model = cx.new(|_| list);
     let board = board(model.clone());
     let shared = (model.clone(), Rc::clone(&board));
-    let lights = cx.new(|cx| {
-        let mut lights = Lights::new(shared, themes, window, cx);
-        lights.page = page;
-        lights
-    });
+    let lights = cx.new(|cx| Lights::new(shared, boot, window, cx));
     cx.new(|cx| Shell {
         lights,
         model,

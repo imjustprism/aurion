@@ -58,6 +58,19 @@ impl Default for Tabs {
 }
 
 impl Tabs {
+    /// Returns the tabs `docs` reopened with `active` shown and no history: `All lights` first,
+    /// then each other tab once, in order; `All lights` is shown when `active` is not open.
+    pub(crate) fn restored(docs: impl IntoIterator<Item = Doc>, active: Doc) -> Self {
+        let mut tabs = Self::default();
+        for doc in docs {
+            if !tabs.docs.contains(&doc) {
+                tabs.docs.push(doc);
+            }
+        }
+        tabs.active = tabs.docs.iter().position(|doc| *doc == active).unwrap_or(0);
+        tabs
+    }
+
     /// Returns the open tabs, left to right.
     pub(crate) fn docs(&self) -> &[Doc] {
         &self.docs
@@ -228,6 +241,24 @@ mod tests {
         tabs.close(1);
         assert_eq!(tabs.docs(), &[Doc::Lights(Pick::All), Doc::Layout]);
         assert_eq!(tabs.active(), Doc::Lights(Pick::All));
+    }
+
+    /// Checks reopened tabs: `All lights` first whatever the list says, each tab once, the
+    /// active one shown, and `All lights` shown when the active one is not open.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn tabs_reopen_in_order() {
+        let hub = Doc::Lights(Pick::Device(DeviceId::new(1)));
+        let saved = [Doc::Layout, hub, Doc::Layout, Doc::Lights(Pick::All)];
+        let tabs = Tabs::restored(saved, hub);
+        assert_eq!(tabs.docs(), &[Doc::Lights(Pick::All), Doc::Layout, hub]);
+        assert_eq!(tabs.active(), hub);
+        assert_eq!(tabs.back, Vec::new());
+        let lost = Tabs::restored([Doc::Layout], Doc::Settings);
+        assert_eq!(lost.active(), Doc::Lights(Pick::All));
     }
 
     /// Checks closing the active tab: Back then goes to the tab before the one now shown, not

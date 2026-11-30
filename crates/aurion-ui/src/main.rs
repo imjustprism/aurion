@@ -8,6 +8,7 @@ mod app;
 mod centre;
 mod colour;
 mod fade;
+mod files;
 mod icons;
 mod kit;
 mod leds;
@@ -20,6 +21,7 @@ mod nav;
 mod pages;
 mod palette;
 mod params;
+mod prefs;
 mod render;
 mod right;
 mod sample;
@@ -30,27 +32,111 @@ mod theme;
 mod titlebar;
 mod workspace;
 
-use gpui_kit::component::TitleBar;
-use gpui_kit::{Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
+use std::ffi::OsString;
+use std::path::PathBuf;
 
-use crate::app::{Page, Start};
+use gpui_kit::component::TitleBar;
+use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
+
+use crate::app::{Boot, Page, Start};
+use crate::prefs::Prefs;
 
 /// The argument that starts the app with no devices.
 const NO_DEVICES: &str = "--no-devices";
 /// The argument that starts the app on the component kit's review page.
 const KIT: &str = "--kit";
+/// The argument whose next argument is the config folder, used in place of the user's own.
+const CONFIG_DIR: &str = "--config-dir";
+
+/// What the command line asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Args {
+    /// What the app starts with.
+    start: Start,
+    /// The config folder given with [`CONFIG_DIR`].
+    config: Option<PathBuf>,
+}
+
+/// Why the command line was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+enum ArgError {
+    /// An argument that takes a value came last.
+    #[error("{0} needs a folder after it")]
+    MissingValue(&'static str),
+}
+
+/// Returns what `args`, without the program's name, ask for; arguments it does not know are
+/// passed over.
+///
+/// # Errors
+///
+/// [`ArgError::MissingValue`] when [`CONFIG_DIR`] has nothing after it.
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, ArgError> {
+    let mut parsed = Args {
+        start: Start::Samples,
+        config: None,
+    };
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some(NO_DEVICES) => parsed.start = Start::Empty,
+            Some(KIT) => parsed.start = Start::Kit,
+            Some(CONFIG_DIR) => {
+                let dir = args.next().ok_or(ArgError::MissingValue(CONFIG_DIR))?;
+                parsed.config = Some(PathBuf::from(dir));
+            }
+            Some(_) | None => {}
+        }
+    }
+    Ok(parsed)
+}
+
+/// Returns the preferences in `config`, reporting a file that could not be used.
+fn read_prefs(config: Option<&std::path::Path>) -> Prefs {
+    let Some(dir) = config else {
+        return Prefs::default();
+    };
+    let (prefs, error) = prefs::load(dir);
+    if let Some(error) = error {
+        let shown = dir.join(prefs::FILE).display().to_string();
+        report(&format!(
+            "preferences {}: {error}; using the defaults",
+            shown.escape_debug()
+        ));
+    }
+    prefs
+}
+
+/// Returns the bounds the window opens with: where it was when that is still on a display,
+/// else centred at its opening size.
+fn opening_bounds(prefs: &Prefs, cx: &App) -> WindowBounds {
+    let displays: Vec<_> = cx
+        .displays()
+        .iter()
+        .map(|display| display.bounds())
+        .collect();
+    prefs
+        .window
+        .and_then(|place| prefs::on_screen(place, &displays))
+        .map_or_else(
+            || {
+                let (width, height) = theme::WINDOW_OPEN;
+                WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx))
+            },
+            prefs::WindowPlace::window_bounds,
+        )
+}
 
 /// Opens the main window and runs the app until it closes.
 fn main() {
-    let start = std::env::args_os()
-        .skip(1)
-        .find_map(|arg| match arg.to_str() {
-            Some(NO_DEVICES) => Some(Start::Empty),
-            Some(KIT) => Some(Start::Kit),
-            Some(_) | None => None,
-        })
-        .unwrap_or(Start::Samples);
-    let devices = match app::devices(start) {
+    let args = match parse_args(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(error) => {
+            report(&error);
+            return;
+        }
+    };
+    let devices = match app::devices(args.start) {
         Ok(devices) => devices,
         Err(error) => {
             report(&error);
@@ -64,6 +150,10 @@ fn main() {
     }
     let mut themes = palette::built_in();
     themes.append(&mut found);
+    let config = args
+        .config
+        .or_else(|| prefs::config_dir(|name| std::env::var_os(name)));
+    let prefs = read_prefs(config.as_deref());
     gpui_kit::application()
         .with_assets(icons::Icons)
         .run(move |cx| {
@@ -71,25 +161,25 @@ fn main() {
             if let Err(error) = theme::install(&palette::DARK, cx) {
                 report(&error);
             }
-            let (width, height) = theme::WINDOW_OPEN;
             let (min_width, min_height) = theme::WINDOW_MIN;
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(width), px(height)),
-                    cx,
-                ))),
+                window_bounds: Some(opening_bounds(&prefs, cx)),
                 window_min_size: Some(size(px(min_width), px(min_height))),
                 window_background: WindowBackgroundAppearance::Opaque,
                 app_id: Some("aurion".to_owned()),
                 ..TitleBar::window_options()
             };
-            if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
-                let page = match start {
+            let boot = Boot {
+                themes: palette::Themes::new(themes),
+                page: match args.start {
                     Start::Kit => Page::Kit,
                     Start::Samples | Start::Empty => Page::Workspace,
-                };
-                live::root(devices, (palette::Themes::new(themes), page), window, cx)
+                },
+                prefs,
+                config,
+            };
+            if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
+                live::root(devices, boot, window, cx)
             }) {
                 report(&error);
                 cx.quit();
@@ -98,19 +188,49 @@ fn main() {
 }
 
 /// Returns the folder user themes are read from: `themes` next to the executable.
-fn themes_dir() -> std::path::PathBuf {
+fn themes_dir() -> PathBuf {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("themes")))
-        .unwrap_or_else(|| std::path::PathBuf::from("themes"))
+        .unwrap_or_else(|| PathBuf::from("themes"))
 }
 
-/// Tells the user on stderr what went wrong: the window could not open, the bundled fonts
-/// did not load and the fallback fonts are in use, or a theme file was skipped.
+/// Tells the user on stderr what went wrong, once per cause and never per frame.
+///
+/// The window could not open, the bundled fonts did not load and the fallback fonts are in
+/// use, or a theme, preference or profile file was skipped or could not be saved.
 #[expect(
     clippy::print_stderr,
-    reason = "before the window opens, stderr is the only place left to say why"
+    reason = "the app has no log yet, and stderr is the one place that says why"
 )]
-fn report(error: &dyn std::fmt::Display) {
+pub(crate) fn report(error: &dyn std::fmt::Display) {
     eprintln!("aurion: {error}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns `args` as the command line's arguments.
+    fn line(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    /// Checks the command line: the start and the config folder in any order, unknown
+    /// arguments passed over, and a config folder flag with nothing after it refused.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn arguments_choose_the_start_and_folder() {
+        let both = parse_args(line(&["--config-dir", "shots", "--x", "--no-devices"])).unwrap();
+        assert_eq!(both.start, Start::Empty);
+        assert_eq!(both.config, Some(PathBuf::from("shots")));
+        assert_eq!(parse_args(line(&["--kit"])).unwrap().config, None);
+        assert_eq!(
+            parse_args(line(&["--kit", "--config-dir"])),
+            Err(ArgError::MissingValue("--config-dir"))
+        );
+    }
 }
