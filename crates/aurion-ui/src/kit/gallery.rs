@@ -129,24 +129,18 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         ("Details", RightTab::Details),
     ];
     let motion = [("Every frame", Motion::Full), ("30 fps", Motion::Reduced)];
-    let effects: Vec<SharedString> = EffectKind::VARIANTS
+    let effects: Vec<(SharedString, EffectKind)> = EffectKind::VARIANTS
         .iter()
-        .map(|effect| SharedString::from(effect.name()))
+        .map(|effect| (SharedString::from(effect.name()), *effect))
         .collect();
     let wiring = Wiring {
         state: |this| &mut this.selects.effect,
-        pick: |this, index, win, app| {
-            if let Some(effect) = EffectKind::VARIANTS.get(index) {
-                this.apply_effect(*effect, win, app);
-            }
-        },
+        pick: Lights::apply_effect,
+        trails: None,
     };
     let chosen = match screen.shown(cx).effect {
-        crate::model::Shared::Same(effect) => EffectKind::VARIANTS
-            .iter()
-            .position(|each| *each == effect)
-            .unwrap_or(0),
-        crate::model::Shared::None | crate::model::Shared::Mixed => 0,
+        crate::model::Shared::Same(effect) => Some(effect),
+        crate::model::Shared::None | crate::model::Shared::Mixed => None,
     };
     div()
         .flex()
@@ -264,7 +258,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         let chosen = Selection::of(&index, &0);
         menu_row(
             &key,
-            (Some(glyph), label.into()),
+            (Some(glyph), label.into(), None),
             (chosen, chosen),
             screen,
             cx,

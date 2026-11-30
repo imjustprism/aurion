@@ -378,7 +378,8 @@ place changes its colour), Brightness (value and slider), and, while a device is
   device's lighting and sends later changes to all). An effect that takes no colour shows no
   Colour section. At 1180 x 760 an effect with up to three options shows without scrolling;
   the dock scrolls past that.
-- **Not ready**: the status badge and one line saying what to do.
+- **Not ready**: the status badge and one line saying what to do; with no device ready to
+  light (All lights with none, or a device that is gone), only that line.
 - **Details**: key-value rows, and Set LED counts for a ready device with strips.
 
 ### 5.5 Keyboard

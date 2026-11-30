@@ -28,7 +28,7 @@ use crate::kit::swatch::swatch;
 use crate::kit::tooltip::Tip;
 use crate::left::resizer;
 use crate::lists::{STRIP_COLOUR, effect_index, effect_strip};
-use crate::model::{self, Pick, Shared};
+use crate::model::{self, Pick, Readiness, Shared};
 use crate::palette::pal;
 use crate::params;
 use crate::selection::Selection;
@@ -276,26 +276,29 @@ pub(crate) const APPLY_TO: [(&str, ApplyTo); 2] = [
 
 /// Returns the Lighting tab for the selected row, or one line when it cannot be set here.
 fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
-    let status = match screen.pick() {
-        Pick::All => Status::Ready,
-        Pick::Device(id) => screen
-            .model
-            .read(cx)
-            .get(id)
-            .map_or(Status::Ready, aurion_proto::Device::status),
+    let (status, line) = match model::readiness(screen.model.read(cx), screen.pick()) {
+        Readiness::Ready => (None, None),
+        Readiness::NeedsSetup => (
+            Some(Status::NeedsSetup),
+            Some("Enter its LED counts on the stage first."),
+        ),
+        Readiness::Unsupported => (
+            Some(Status::Unsupported),
+            Some("Aurion can't set its lights yet."),
+        ),
+        Readiness::NothingReady => (None, Some("No device is ready to light.")),
     };
-    if let Some((kind, words)) = badge::for_status(status) {
-        let line = match status {
-            Status::NeedsSetup => "Enter its LED counts on the stage first.",
-            Status::Ready | Status::Unsupported => "Aurion can't set its lights yet.",
-        };
+    if let Some(line) = line {
+        let why = status
+            .and_then(badge::for_status)
+            .map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
         return div()
             .flex()
             .flex_col()
             .items_start()
             .gap(theme::SPACE_8)
             .p(theme::SPACE_12)
-            .child(badge(kind, words, Dot::Hidden, cx))
+            .children(why)
             .child(empty_state(line, None, cx));
     }
     let slider = div()
@@ -348,20 +351,17 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
 /// Returns the "Apply to" section while a device is selected.
 fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
     matches!(screen.pick(), Pick::Device(_)).then(|| {
-        let labels = APPLY_TO
-            .map(|(label, _)| SharedString::from(label))
+        let options = APPLY_TO
+            .map(|(label, target)| (SharedString::from(label), target))
             .to_vec();
-        let chosen = APPLY_TO
-            .iter()
-            .position(|(_, target)| *target == screen.apply_to)
-            .unwrap_or(0);
         let wiring = Wiring {
             state: |this| &mut this.selects.apply,
             pick: Lights::set_apply_to,
+            trails: None,
         };
         let select = select(
             "apply-to",
-            (labels, chosen),
+            (options, Some(screen.apply_to)),
             (&screen.selects.apply, wiring),
             screen,
             cx,
@@ -381,7 +381,7 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     };
     let recount = device
         .filter(|device| {
-            device.status() == Status::Ready
+            device.ready_lighting().is_some()
                 && device
                     .zones()
                     .iter()

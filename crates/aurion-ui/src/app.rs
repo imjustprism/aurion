@@ -421,22 +421,11 @@ impl Lights {
         cx.notify();
     }
 
-    /// Chooses option `index` of the theme select: System, then each theme.
-    pub(crate) fn choose_theme_at(
-        &mut self,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let choice = index.checked_sub(1).map_or(Choice::System, Choice::Theme);
-        self.choose_theme(choice, window, cx);
-    }
-
     /// Chooses `choice` as the theme, and shows it at once.
     pub(crate) fn choose_theme(
         &mut self,
         choice: Choice,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.choice = choice;
@@ -535,12 +524,15 @@ impl Lights {
         self.tabs.open(Doc::Lights(pick));
         let pending = match pick {
             Pick::All => None,
-            Pick::Device(id) => self
-                .model
-                .read(cx)
-                .get(id)
-                .filter(|device| device.status() == Status::NeedsSetup)
-                .map(Device::id),
+            Pick::Device(id) => {
+                self.model
+                    .read(cx)
+                    .get(id)
+                    .and_then(|device| match device.status() {
+                        Status::NeedsSetup => Some(id),
+                        Status::Ready | Status::Unsupported => None,
+                    })
+            }
         };
         self.setup = pending.map(|id| SetupForm::new(self, id, window, cx));
         self.sync_controls(window, cx);

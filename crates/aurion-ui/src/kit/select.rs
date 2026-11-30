@@ -1,15 +1,18 @@
 //! The select: a trigger showing the chosen value, and a flat menu of the options under it.
 //!
-//! It takes keyboard navigation and type-ahead. It is our own popover, since gpui-component's carries a
-//! shadow and a slide.
+//! Each option is a label and the value it stands for; choosing one hands the value to the
+//! view. It takes keyboard navigation and type-ahead, and its menu scrolls past
+//! [`MENU_ROWS`] rows. It is our own popover, since gpui-component's carries a shadow and a
+//! slide.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::{
-    ClickEvent, Context, Div, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div,
 };
 
@@ -23,6 +26,10 @@ use crate::theme::{self, Face};
 
 /// How long typed letters keep adding to one search before a new one starts.
 const TYPE_AHEAD_PAUSE: Duration = Duration::from_millis(1000);
+/// The rows a menu shows before it scrolls.
+pub(crate) const MENU_ROWS: f32 = 10.;
+/// What the trigger says while the selection holds several values.
+const MIXED: &str = "Mixed";
 
 /// Whether a select's menu shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,19 +171,26 @@ impl SelectState {
     }
 }
 
-/// How a select reaches its state in the root view, and what choosing an option does.
+/// Returns what a select shows after a value's label, in its menu or on its trigger.
+pub(crate) type Trail<T> = fn(T, &Lights, &App) -> AnyElement;
+
+/// How a select reaches its state in the root view, what choosing a value does, and what it
+/// shows beside its labels.
 #[derive(Clone, Copy)]
-pub(crate) struct Wiring {
+pub(crate) struct Wiring<T> {
     /// Returns the select's state.
     pub(crate) state: fn(&mut Lights) -> &mut SelectState,
-    /// Chooses option `index`.
-    pub(crate) pick: fn(&mut Lights, usize, &mut Window, &mut Context<'_, Lights>),
+    /// Chooses a value.
+    pub(crate) pick: fn(&mut Lights, T, &mut Window, &mut Context<'_, Lights>),
+    /// What each menu row shows after its label, and what the trigger shows after the chosen
+    /// value's; `None` for labels alone.
+    pub(crate) trails: Option<(Trail<T>, Trail<T>)>,
 }
 
-/// Applies `step` to the select `wiring` reaches.
-fn apply(
+/// Applies `step` to the select `wiring` reaches, whose options hold `values`.
+fn apply<T: Copy + 'static>(
     step: Step,
-    wiring: Wiring,
+    (wiring, values): (Wiring<T>, &[T]),
     this: &mut Lights,
     win: &mut Window,
     cx: &mut Context<'_, Lights>,
@@ -184,37 +198,53 @@ fn apply(
     match step {
         Step::Ignored => return,
         Step::Moved => {}
-        Step::Picked(index) => (wiring.pick)(this, index, win, cx),
+        Step::Picked(index) => {
+            if let Some(value) = values.get(index) {
+                (wiring.pick)(this, *value, win, cx);
+            }
+        }
     }
     cx.stop_propagation();
     cx.notify();
 }
 
-/// Returns the open menu of a select over `labels`.
-fn menu(
+/// The tallest a menu grows before it scrolls: [`MENU_ROWS`] rows inside the popover's
+/// padding.
+fn menu_height() -> Pixels {
+    theme::ROW * MENU_ROWS + theme::SPACE_4 * 2.
+}
+
+/// Returns the open menu of a select over `options`, `chosen` checked and `highlight` filled.
+fn menu<T: Copy + PartialEq + 'static>(
     id: &'static str,
-    (labels, chosen): (&[SharedString], usize),
-    (wiring, highlight): (Wiring, usize),
+    (options, chosen): (&[(SharedString, T)], Option<T>),
+    (wiring, highlight): (Wiring<T>, usize),
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
-    let rows = labels.iter().enumerate().map(|(index, label)| {
+    let values: Rc<[T]> = options.iter().map(|(_, value)| *value).collect();
+    let rows = options.iter().enumerate().map(|(index, (label, value))| {
         let key = ElementId::NamedInteger(id.into(), u64::try_from(index).unwrap_or(0));
         let states = (
-            Selection::of(&index, &chosen),
+            Selection::of(&Some(*value), &chosen),
             Selection::of(&index, &highlight),
         );
-        menu_row(&key, (None, label.clone()), states, screen, cx).on_click(cx.listener(
+        let trail = wiring.trails.map(|(row, _)| row(*value, screen, cx));
+        let values = Rc::clone(&values);
+        menu_row(&key, (None, label.clone(), trail), states, screen, cx).on_click(cx.listener(
             move |this, _: &ClickEvent, win, cx| {
                 (wiring.state)(this).listing.open = Open::Shut;
-                apply(Step::Picked(index), wiring, this, win, cx);
+                apply(Step::Picked(index), (wiring, &values), this, win, cx);
             },
         ))
     });
     deferred(
         anchored().snap_to_window_with_margin(theme::SPACE_8).child(
             popover(cx)
+                .id("select-menu")
                 .mt(theme::SPACE_4)
+                .max_h(menu_height())
+                .overflow_y_scroll()
                 .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     (wiring.state)(this).listing.open = Open::Shut;
                     cx.notify();
@@ -225,20 +255,29 @@ fn menu(
     .with_priority(1)
 }
 
-/// Returns the select `id` over `labels` with `chosen` showing, its state `state`, wired by
-/// `wiring`.
-pub(crate) fn select(
+/// Returns the select `id` over `options` with `chosen` showing, or [`MIXED`] when it is
+/// `None`, its state `state`, wired by `wiring`.
+pub(crate) fn select<T: Copy + PartialEq + 'static>(
     id: &'static str,
-    (labels, chosen): (Vec<SharedString>, usize),
-    (state, wiring): (&SelectState, Wiring),
+    (options, chosen): (Vec<(SharedString, T)>, Option<T>),
+    (state, wiring): (&SelectState, Wiring<T>),
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Div {
-    let value = labels.get(chosen).cloned().unwrap_or_default();
-    let keyed = labels.clone();
+    let at = options.iter().position(|(_, value)| Some(*value) == chosen);
+    let shown = at
+        .and_then(|index| options.get(index))
+        .map_or_else(|| SharedString::from(MIXED), |(label, _)| label.clone());
+    let at = at.unwrap_or(0);
+    let keyed: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
+    let values: Rc<[T]> = options.iter().map(|(_, each)| *each).collect();
+    let trail = wiring
+        .trails
+        .zip(chosen)
+        .map(|((_, trigger), picked)| trigger(picked, screen, cx));
     let trigger = Face::Ui
         .apply(Button::new(id), cx)
-        .accessibility_label(value.clone())
+        .accessibility_label(shown.clone())
         .track_focus(&state.focus)
         .w_full()
         .h(theme::FIELD)
@@ -253,7 +292,7 @@ pub(crate) fn select(
         .hover(|style| style.border_color(pal(cx).border_strong))
         .focus_visible(|style| style.border_color(pal(cx).border_strong))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            (wiring.state)(this).listing.toggle(chosen);
+            (wiring.state)(this).listing.toggle(at);
             cx.notify();
         }))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, win, cx| {
@@ -262,10 +301,11 @@ pub(crate) fn select(
                 .now()
                 .saturating_duration_since(this.epoch);
             let key = event.keystroke.key.as_str();
-            let step = (wiring.state)(this).listing.key(key, (&keyed, chosen), now);
-            apply(step, wiring, this, win, cx);
+            let step = (wiring.state)(this).listing.key(key, (&keyed, at), now);
+            apply(step, (wiring, &values), this, win, cx);
         }))
-        .child(div().flex_1().min_w_0().truncate().child(value))
+        .child(div().flex_1().min_w_0().truncate().child(shown))
+        .children(trail)
         .child(
             div()
                 .text_color(pal(cx).text_3)
@@ -274,7 +314,7 @@ pub(crate) fn select(
     let open = (state.listing.open == Open::Shown).then(|| {
         menu(
             id,
-            (&labels, chosen),
+            (&options, chosen),
             (wiring, state.listing.highlight),
             screen,
             cx,

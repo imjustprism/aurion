@@ -40,7 +40,7 @@ pub(crate) fn menu(
         let states = (Selection::Unselected, Selection::Unselected);
         menu_row(
             &key,
-            (Some(item.icon), item.label.into()),
+            (Some(item.icon), item.label.into(), None),
             states,
             screen,
             cx,

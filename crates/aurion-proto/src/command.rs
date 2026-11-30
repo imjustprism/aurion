@@ -150,7 +150,7 @@ impl DeviceList {
         }
         for device in self.devices_mut() {
             let chosen = match target {
-                Target::AllDevices => device.status() == Status::Ready,
+                Target::AllDevices => device.ready_lighting().is_some(),
                 Target::Device(id) => device.id() == id,
             };
             if let Some(lighting) = device.lighting_mut().filter(|_| chosen) {
@@ -198,8 +198,9 @@ impl DeviceList {
                 let found = self
                     .get(*device)
                     .ok_or(CommandError::UnknownDevice(*device))?;
-                if found.status() == Status::Unsupported {
-                    return Err(CommandError::NotDrivable(*device));
+                match found.status() {
+                    Status::Unsupported => return Err(CommandError::NotDrivable(*device)),
+                    Status::Ready | Status::NeedsSetup => {}
                 }
                 Ok(self.set_strip_counts(*device, counts)?)
             }

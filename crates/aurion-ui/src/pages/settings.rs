@@ -29,20 +29,23 @@ fn setting(label: &'static str, control: impl IntoElement, cx: &Context<'_, Ligh
 
 /// Returns the Appearance section: the theme select, System first.
 fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let labels: Vec<SharedString> = std::iter::once(SharedString::from("System"))
-        .chain(screen.themes.iter().map(|theme| theme.name.clone()))
+    let options: Vec<(SharedString, Choice)> = std::iter::once(("System".into(), Choice::System))
+        .chain(
+            screen
+                .themes
+                .iter()
+                .enumerate()
+                .map(|(index, theme)| (theme.name.clone(), Choice::Theme(index))),
+        )
         .collect();
-    let chosen = match screen.choice {
-        Choice::System => 0,
-        Choice::Theme(index) => index + 1,
-    };
     let wiring = Wiring {
         state: |this| &mut this.selects.theme,
-        pick: Lights::choose_theme_at,
+        pick: Lights::choose_theme,
+        trails: None,
     };
     let theme = select(
         "theme",
-        (labels, chosen),
+        (options, Some(screen.choice)),
         (&screen.selects.theme, wiring),
         screen,
         cx,

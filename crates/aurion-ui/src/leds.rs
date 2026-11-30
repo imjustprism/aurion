@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use aurion_core::Rgb8;
-use aurion_proto::{Device, Status, Topology, Zone};
+use aurion_proto::{Device, Topology, Zone};
 use gpui_kit::{
     BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
 };
@@ -209,10 +209,9 @@ pub(crate) fn paint_bar(led: Option<Rgb8>, bounds: Bounds<Pixels>, window: &mut 
 
 /// Returns how `device`'s drawing changes: every frame while it lights an effect that moves.
 pub(crate) fn change(device: &Device) -> Change {
-    match (device.status(), device.lighting()) {
-        (Status::Ready, Some(lighting)) => Change::of(lighting.effect),
-        (Status::Ready | Status::NeedsSetup | Status::Unsupported, _) => Change::Still,
-    }
+    device
+        .ready_lighting()
+        .map_or(Change::Still, |lighting| Change::of(lighting.effect))
 }
 
 /// Returns a slot on `live` that paints `device` into its bounds with `paint`, reading the

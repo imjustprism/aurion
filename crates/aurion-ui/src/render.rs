@@ -6,7 +6,7 @@ use std::time::Duration;
 use aurion_core::layout::{Lanes, led_offset};
 use aurion_core::{Along, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8, RoomPoint};
 use aurion_engine::{RoomSpan, colour, spot};
-use aurion_proto::{Device, DeviceList, Status, Zone};
+use aurion_proto::{Device, DeviceList, Zone};
 
 /// Returns `elapsed` as the engine's whole milliseconds, held at the clock's last one.
 pub(crate) fn millis(elapsed: Duration) -> Millis {
@@ -19,7 +19,7 @@ pub(crate) fn span(list: &DeviceList) -> Option<RoomSpan> {
     RoomSpan::of(
         list.devices()
             .iter()
-            .filter(|device| device.status() == Status::Ready)
+            .filter(|device| device.ready_lighting().is_some())
             .filter_map(|device| Some((device.place()?, device.footprint())))
             .flat_map(|(at, size)| {
                 [

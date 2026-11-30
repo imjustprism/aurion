@@ -60,8 +60,7 @@ pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &Ap
 /// through its dot's colour here, and in a badge on the stage and in the Lighting dock.
 fn device_badge(device: &Device, cx: &App) -> Option<Div> {
     device
-        .lighting()
-        .filter(|_| device.status() == Status::Ready)
+        .ready_lighting()
         .map(|lighting| badge(Badge::Neutral, lighting.effect.name(), Dot::Hidden, cx))
 }
 

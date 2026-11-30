@@ -67,10 +67,36 @@ pub(crate) struct Together {
 
 /// Returns the lighting of each device in `list` that is ready to light.
 pub(crate) fn driven(list: &DeviceList) -> impl Iterator<Item = Lighting> + '_ {
-    list.devices()
-        .iter()
-        .filter(|device| device.status() == Status::Ready)
-        .filter_map(Device::lighting)
+    list.devices().iter().filter_map(Device::ready_lighting)
+}
+
+/// What the selected lights can take from the Lighting dock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Readiness {
+    /// The controls change at least one device.
+    Ready,
+    /// The one device selected needs its LED counts first.
+    NeedsSetup,
+    /// The one device selected cannot be driven.
+    Unsupported,
+    /// The controls would change nothing: no device is ready, or the device is gone.
+    NothingReady,
+}
+
+/// Returns what `pick` in `list` can take from the Lighting dock.
+pub(crate) fn readiness(list: &DeviceList, pick: Pick) -> Readiness {
+    match pick {
+        Pick::All if driven(list).next().is_some() => Readiness::Ready,
+        Pick::All => Readiness::NothingReady,
+        Pick::Device(id) => {
+            list.get(id)
+                .map_or(Readiness::NothingReady, |device| match device.status() {
+                    Status::Ready => Readiness::Ready,
+                    Status::NeedsSetup => Readiness::NeedsSetup,
+                    Status::Unsupported => Readiness::Unsupported,
+                })
+        }
+    }
 }
 
 /// Returns what the ready devices of `list` share.
@@ -258,6 +284,38 @@ mod tests {
         assert_eq!(both.mean, Brightness::new(70));
         assert_eq!(together(&DeviceList::default()).mean, None);
         assert_eq!(together(&DeviceList::default()).effect, Shared::None);
+    }
+
+    /// Checks what the dock can change: All lights while a device is ready, nothing on an empty
+    /// list, and each device by its status, with a missing one changing nothing.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn readiness_names_what_the_dock_can_change() {
+        let list = crate::sample::devices().unwrap();
+        assert_eq!(readiness(&list, Pick::All), Readiness::Ready);
+        assert_eq!(
+            readiness(&DeviceList::default(), Pick::All),
+            Readiness::NothingReady
+        );
+        assert_eq!(
+            readiness(&list, Pick::Device(DeviceId::new(1))),
+            Readiness::Ready
+        );
+        assert_eq!(
+            readiness(&list, Pick::Device(DeviceId::new(2))),
+            Readiness::NeedsSetup
+        );
+        assert_eq!(
+            readiness(&list, Pick::Device(DeviceId::new(3))),
+            Readiness::Unsupported
+        );
+        assert_eq!(
+            readiness(&list, Pick::Device(DeviceId::new(9))),
+            Readiness::NothingReady
+        );
     }
 
     /// Checks the accent: the hub's rainbow gives many colours, a solid colour gives that

@@ -214,7 +214,11 @@ fn bar(screen: &Lights, device: &Device, area: (f32, f32)) -> AnyElement {
             .iter()
             .find_map(|zone| zone.leds().first().copied());
         let bar = Bounds::centered_at(bounds.center(), size(bounds.size.width, px(8.)));
-        leds::paint_bar(led.filter(|_| shown != Status::Unsupported), bar, window);
+        let lit = match shown {
+            Status::Unsupported => None,
+            Status::Ready | Status::NeedsSetup => led,
+        };
+        leds::paint_bar(lit, bar, window);
     })
     .w(px(area.0))
     .h(px(area.1))
@@ -331,9 +335,9 @@ fn alone(
         .as_ref()
         .filter(|form| form.device() == device.id());
     if let Some(form) = form {
-        let heading = match device.status() {
-            Status::NeedsSetup => "Needs LED counts",
-            Status::Ready | Status::Unsupported => "LED counts",
+        let (heading, ink) = match device.status() {
+            Status::NeedsSetup => ("Needs LED counts", pal(cx).warn),
+            Status::Ready | Status::Unsupported => ("LED counts", pal(cx).text),
         };
         return div()
             .flex()
@@ -342,16 +346,7 @@ fn alone(
             .map(|element| block(element, cx))
             .id("count-form")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation()))
-            .child(
-                Face::Title
-                    .apply(div(), cx)
-                    .text_color(if device.status() == Status::NeedsSetup {
-                        pal(cx).warn
-                    } else {
-                        pal(cx).text
-                    })
-                    .child(heading),
-            )
+            .child(Face::Title.apply(div(), cx).text_color(ink).child(heading))
             .child(setup::form(form, window, cx))
             .into_any_element();
     }

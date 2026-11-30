@@ -4,8 +4,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
-    Stateful, Styled as _, div, px,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, ParentElement as _,
+    SharedString, Stateful, Styled as _, div, px,
 };
 
 use crate::app::Lights;
@@ -79,12 +79,12 @@ pub(crate) fn row_name(name: impl Into<SharedString>, level: f32, cx: &App) -> D
         .child(name.into())
 }
 
-/// Returns a popover row keyed `id`: `leading` when given, `label`, and a check when it is the
-/// `chosen` one; filled while `highlight` is on it from the keyboard. The caller adds what it
-/// does.
+/// Returns a popover row keyed `id`: `leading` when given, `label`, `trail` when given, and a
+/// check when it is the `chosen` one; filled while `highlight` is on it from the keyboard. The
+/// caller adds what it does.
 pub(crate) fn menu_row(
     id: &ElementId,
-    (leading, label): (Option<IconName>, SharedString),
+    (leading, label, trail): (Option<IconName>, SharedString, Option<AnyElement>),
     (chosen, highlight): (Selection, Selection),
     screen: &Lights,
     cx: &Context<'_, Lights>,
@@ -107,6 +107,7 @@ pub(crate) fn menu_row(
                 .child(icon(glyph, theme::SMALL_ICON))
         }))
         .child(div().flex_1().min_w_0().truncate().child(label))
+        .children(trail)
         .when(chosen.is_selected(), |row| {
             row.child(icon(IconName::Check, theme::SMALL_ICON))
         })

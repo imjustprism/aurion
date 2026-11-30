@@ -9,7 +9,6 @@ use crate::app::{ApplyTo, Lights};
 use crate::colour;
 use crate::kit::input::Entry;
 use crate::model::{Pick, Shared, Together, together};
-use crate::right;
 
 /// The parameters set with a slider, in the order of [`Lights::levels`].
 pub(crate) const LEVELS: [ParamId; 3] = [ParamId::Speed, ParamId::Size, ParamId::Density];
@@ -50,18 +49,15 @@ pub(crate) fn step_of(value: ParamValue) -> Option<u8> {
 }
 
 impl Lights {
-    /// Sends the Lighting dock's changes to option `index` of [`right::APPLY_TO`]; choosing
-    /// every device gives them the selected device's lighting first.
+    /// Sends the Lighting dock's changes to `target`; choosing every device gives them the
+    /// selected device's lighting first.
     pub(crate) fn set_apply_to(
         &mut self,
-        index: usize,
+        target: ApplyTo,
         _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((_, target)) = right::APPLY_TO.get(index) else {
-            return;
-        };
-        self.apply_to = *target;
+        self.apply_to = target;
         match target {
             ApplyTo::ThisDevice => {}
             ApplyTo::AllDevices => self.apply_to_all(cx),

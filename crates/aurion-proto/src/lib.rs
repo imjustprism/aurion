@@ -234,6 +234,16 @@ impl Device {
         }
     }
 
+    /// Returns the lighting the device shows while it is ready to light; `None` while it needs
+    /// setup or Aurion cannot drive it.
+    #[must_use]
+    pub fn ready_lighting(&self) -> Option<Lighting> {
+        match self.status() {
+            Status::Ready => self.lighting(),
+            Status::NeedsSetup | Status::Unsupported => None,
+        }
+    }
+
     /// Returns what the device needs before it lights as asked.
     #[must_use]
     pub fn status(&self) -> Status {
@@ -503,6 +513,27 @@ mod tests {
         let device = device(1, 10).with_zone(Zone::new("GPU".to_owned(), Topology::Single));
         assert_eq!(device.led_count(), Some(11));
         assert_eq!(unset_board().led_count(), None);
+    }
+
+    /// Checks that only a ready device gives its lighting as ready: not before its strips are
+    /// set, and never when it cannot be driven.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_a_ready_device_gives_ready_lighting() {
+        let mut board = unset_board();
+        assert_eq!(board.ready_lighting(), None);
+        board
+            .set_strip_counts(&[LedCount::clamped(3), LedCount::clamped(0)])
+            .unwrap();
+        assert_eq!(
+            board.ready_lighting(),
+            Some(Lighting::of(aurion_core::EffectKind::Solid))
+        );
+        board.control = Control::Unsupported;
+        assert_eq!(board.ready_lighting(), None);
     }
 
     /// Checks that a driven device needs setup until its strips are set, and that an
