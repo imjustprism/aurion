@@ -2,7 +2,7 @@
 //! parameters and brightness on the selection or on every device.
 
 use aurion_core::{EffectKind, Param, ParamId, ParamRange, Rgb8, RunAcross, VariantArray as _};
-use aurion_proto::{Brightness, Command, Lighting, Target};
+use aurion_proto::{Brightness, Command, Device, DeviceList, Lighting, Target};
 use gpui_kit::{App, Context, KeyDownEvent, Window};
 
 use crate::app::{ApplyTo, Lights, Press};
@@ -77,6 +77,27 @@ pub(crate) const fn dragged_hue(ring: Press, hue: f32) -> Option<f32> {
     }
 }
 
+/// Returns the lighting `pick` shows in `list`: what the ready devices share, or one device's
+/// while it is ready to light; a device that is not shows none, though it keeps a lighting
+/// for when it is.
+pub(crate) fn shown_of(list: &DeviceList, pick: Pick) -> Together {
+    match pick {
+        Pick::All => together(list),
+        Pick::Device(id) => {
+            let lighting = list.get(id).and_then(Device::ready_lighting);
+            let of = |found: Option<Lighting>| found.map_or(Shared::None, Shared::Same);
+            Together {
+                effect: of(lighting).map(|lit| lit.effect),
+                params: of(lighting).map(|lit| lit.params),
+                colour: of(lighting).map(|lit| lit.params.colour),
+                brightness: of(lighting).map(|lit| lit.brightness),
+                run: of(lighting).map(|lit| lit.run),
+                mean: lighting.map(|lighting| lighting.brightness),
+            }
+        }
+    }
+}
+
 impl Lights {
     /// Sends the Lighting dock's changes to `target`; choosing every device gives them the
     /// selected device's lighting first.
@@ -106,22 +127,7 @@ impl Lights {
     /// Returns the lighting the selected row shows: one device's, or what the ready devices
     /// share.
     pub(crate) fn shown(&self, cx: &App) -> Together {
-        let list = self.model.read(cx);
-        match self.pick() {
-            Pick::All => together(list),
-            Pick::Device(id) => {
-                let lighting = list.get(id).and_then(aurion_proto::Device::lighting);
-                let of = |found: Option<Lighting>| found.map_or(Shared::None, Shared::Same);
-                Together {
-                    effect: of(lighting).map(|lit| lit.effect),
-                    params: of(lighting).map(|lit| lit.params),
-                    colour: of(lighting).map(|lit| lit.params.colour),
-                    brightness: of(lighting).map(|lit| lit.brightness),
-                    run: of(lighting).map(|lit| lit.run),
-                    mean: lighting.map(|lighting| lighting.brightness),
-                }
-            }
-        }
+        shown_of(self.model.read(cx), self.pick())
     }
 
     /// Shows the selected row's brightness and steps on the sliders and its colour in the hex

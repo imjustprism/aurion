@@ -474,14 +474,28 @@ mod tests {
         assert_eq!(on_chrome(Rgb8::new(26, 0, 0), track), Rgb8::new(26, 0, 0));
     }
 
-    /// Checks the effect marked as running: the one every selected light runs, and none while
-    /// they differ or none is ready.
+    /// Checks the effect marked as running, through what the selection really shows.
+    ///
+    /// That is the hub's own, none for the board that waits for its LED counts though it keeps
+    /// a lighting, and none while lights differ or none is ready.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn only_the_shared_effect_is_marked() {
+        let list = crate::sample::devices().unwrap();
+        let ids: Vec<DeviceId> = list.devices().iter().map(Device::id).collect();
+        let hub = crate::lighting::shown_of(&list, model::Pick::Device(ids[0])).effect;
+        let running_on_hub = list.devices()[0].ready_lighting().unwrap().effect;
+        assert_eq!(running(running_on_hub, hub), Selection::Selected);
+        let board = crate::lighting::shown_of(&list, model::Pick::Device(ids[1])).effect;
+        assert!(list.devices()[1].lighting().is_some());
+        assert!(
+            EffectKind::VARIANTS
+                .iter()
+                .all(|effect| running(*effect, board) == Selection::Unselected)
+        );
         let wave = Shared::Same(EffectKind::Wave);
         assert_eq!(running(EffectKind::Wave, wave), Selection::Selected);
         assert_eq!(running(EffectKind::Rainbow, wave), Selection::Unselected);
