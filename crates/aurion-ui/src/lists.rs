@@ -20,7 +20,6 @@ use crate::kit::empty::empty_state;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
-use crate::kit::section::section_header;
 use crate::kit::swatch::colour_dot;
 use crate::kit::tooltip::Tip;
 use crate::leds;
@@ -223,7 +222,7 @@ fn zone_row(
     Some(tree_row(Row::Zone(device.id(), index), content, screen, cx))
 }
 
-/// Returns the devices list under its label: `All lights`, then each device with its zones
+/// Returns the devices list: `All lights`, then each device with its zones
 /// when open.
 pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
     let list = screen.model.read(cx);
@@ -250,11 +249,6 @@ pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
         .flex()
         .flex_col()
         .gap(theme::SPACE_2)
-        .child(
-            div()
-                .px(theme::SPACE_12 + theme::SPACE_4)
-                .child(section_header("Devices", None, cx)),
-        )
         .children(rows)
 }
 

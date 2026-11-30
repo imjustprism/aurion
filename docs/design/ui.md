@@ -403,7 +403,8 @@ right "Lighting" inspector. Panels resize by dragging their inner edge (left 200
 ### 5.2 Left dock
 
 - **Open (248 px).** Devices, Effects and Layout, a gap, the shown list, and Settings pinned
-  at the bottom. The Devices list: `Devices` label, All lights, each device (chevron, its live
+  at the bottom. No list carries a label of its own (the navigation names it). The Devices
+  list: All lights, each device (chevron, its live
   or status colour as a quiet dot, name, its LED count at the right while it can light) and,
   when open, its zones as indented plain rows (name, header id, count, `—` while unset).
 - **Closed (48 px rail).** The same icons in the same places, 32 x 32 hit areas, names in
