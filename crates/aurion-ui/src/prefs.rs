@@ -365,6 +365,9 @@ pub(crate) struct Saver {
     shown: String,
     /// Why the last write failed, while the last write failed.
     last_error: Option<String>,
+    /// The preferences last compared, so a render that changed none of them neither writes
+    /// nor serialises them.
+    last: Option<Prefs>,
 }
 
 /// Whether the preferences are kept, as the Settings page says.
@@ -521,10 +524,18 @@ impl Lights {
     /// Schedules the preferences to be written [`WRITE_DELAY`] from now when they differ from
     /// what was last written; a later change before then takes the earlier one's place.
     pub(crate) fn keep_prefs(&mut self, window: &Window, cx: &Context<'_, Self>) {
-        let Some(path) = self.saver.path.clone() else {
+        if self.saver.path.is_none() {
+            return;
+        }
+        let prefs = self.prefs(window);
+        if self.saver.last.as_ref() == Some(&prefs) {
+            return;
+        }
+        let Ok(text) = to_toml(&prefs) else {
             return;
         };
-        let Ok(text) = to_toml(&self.prefs(window)) else {
+        self.saver.last = Some(prefs);
+        let Some(path) = self.saver.path.clone() else {
             return;
         };
         if self.saver.written.as_ref() == Some(&text) {

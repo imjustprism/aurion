@@ -179,10 +179,16 @@ pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         state: |this| &mut this.selects.effect,
         pick: Lights::apply_effect,
         trails: Some((
-            |effect, lights, app| effect_strip(effect, strip_ink(lights, app)).into_any_element(),
             |effect, lights, app| {
-                live_effect_strip(&lights.live, (effect, LIST_STRIP), strip_ink(lights, app))
-                    .into_any_element()
+                effect_strip(effect, strip_ink(lights.shown(app).colour, app)).into_any_element()
+            },
+            |effect, lights, app| {
+                live_effect_strip(
+                    &lights.live,
+                    (effect, LIST_STRIP),
+                    strip_ink(lights.shown(app).colour, app),
+                )
+                .into_any_element()
             },
         )),
         none: MIXED,

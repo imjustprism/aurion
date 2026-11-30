@@ -298,10 +298,10 @@ pub(crate) struct StripInk {
     pub(crate) track: Rgb8,
 }
 
-/// Returns the colours the effect strips show: the selected lights' one colour, or
+/// Returns the colours the effect strips show: the selected lights' one colour `shared`, or
 /// [`STRIP_COLOUR`] when they share none, and the theme's track for dots that are off.
-pub(crate) fn strip_ink(screen: &Lights, cx: &App) -> StripInk {
-    let colour = match screen.shown(cx).colour {
+pub(crate) fn strip_ink(shared: Shared<Rgb8>, cx: &App) -> StripInk {
+    let colour = match shared {
         Shared::Same(colour) => colour,
         Shared::None | Shared::Mixed => STRIP_COLOUR,
     };
@@ -389,15 +389,6 @@ pub(crate) fn live_effect_strip(
     )
 }
 
-/// Returns the position of `effect` in the effects' list, keying its row.
-pub(crate) fn effect_index(effect: EffectKind) -> u64 {
-    EffectKind::VARIANTS
-        .iter()
-        .position(|each| *each == effect)
-        .and_then(|index| u64::try_from(index).ok())
-        .unwrap_or(0)
-}
-
 /// Returns whether `effect` is the one the selected lights run, `shown`: chosen only while
 /// they all run it, so no effect is marked while they differ or none is ready.
 pub(crate) fn running(effect: EffectKind, shown: Shared<EffectKind>) -> Selection {
@@ -421,25 +412,27 @@ pub(crate) fn check_slot(chosen: Selection, cx: &App) -> Div {
 /// Returns the effects list: one row per effect, the one the selected lights run checked,
 /// opening its tab.
 pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let colour = strip_ink(screen, cx);
+    let shown = screen.shown(cx);
+    let colour = strip_ink(shown.colour, cx);
     let active = screen.doc;
-    let shown = screen.shown(cx).effect;
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .children(EffectKind::VARIANTS.iter().map(|&effect| {
-            let doc = Doc::Effect(effect);
-            let content = |level| {
-                row_content()
-                    .child(row_name(effect.name(), level, cx))
-                    .child(effect_strip(effect, colour))
-                    .child(check_slot(running(effect, shown), cx))
-            };
-            let id = ElementId::NamedInteger("effect-row".into(), effect_index(effect));
-            list_row((&id, 0), Selection::of(&doc, &active), content, screen, cx)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_doc(doc, cx)))
-        }))
+    div().flex().flex_col().gap(theme::SPACE_2).children(
+        EffectKind::VARIANTS
+            .iter()
+            .zip(0_u64..)
+            .map(|(&effect, index)| {
+                let doc = Doc::Effect(effect);
+                let content = |level| {
+                    row_content()
+                        .child(row_name(effect.name(), level, cx))
+                        .child(effect_strip(effect, colour))
+                        .child(check_slot(running(effect, shown.effect), cx))
+                };
+                let id = ElementId::NamedInteger("effect-row".into(), index);
+                list_row((&id, 0), Selection::of(&doc, &active), content, screen, cx).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.open_doc(doc, cx)),
+                )
+            }),
+    )
 }
 
 /// Returns the layout list: each device with its position on the canvas, the one picked on

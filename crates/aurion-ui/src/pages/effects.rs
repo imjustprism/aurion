@@ -17,10 +17,7 @@ use crate::{
     kit::button::{Height, Variant, button},
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
-    lists::{
-        GALLERY_STRIP, check_slot, effect_index, live_effect_strip, preview_lighting, running,
-        strip_ink,
-    },
+    lists::{GALLERY_STRIP, check_slot, live_effect_strip, preview_lighting, running, strip_ink},
     live::{self, Board},
     model::{self, Shared},
     palette::pal,
@@ -72,46 +69,49 @@ fn preview(live: &Board, lighting: Lighting) -> impl IntoElement {
 /// like, the one the selected lights run checked and filled; clicking a row sets its effect
 /// on them.
 pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let ink = strip_ink(screen, cx);
-    let shown = screen.shown(cx).effect;
-    let rows = EffectKind::VARIANTS.iter().map(|&effect| {
-        let key = ElementId::NamedInteger("effects-page".into(), effect_index(effect));
-        let chosen = running(effect, shown);
-        let (row, level) = lit(div().id(key.clone()), &key, chosen, screen, cx);
-        row.flex()
-            .items_center()
-            .gap(theme::SPACE_12)
-            .min_h(px(LIST_ROW))
-            .py(theme::SPACE_6)
-            .px(theme::SPACE_12)
-            .rounded(theme::RADIUS)
-            .cursor_pointer()
-            .when(chosen.is_selected(), |row| row.bg(pal(cx).elevated))
-            .hover(|style| style.bg(pal(cx).elevated))
-            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-                this.apply_effect(effect, win, cx);
-            }))
-            .child(live_effect_strip(
-                &screen.live,
-                (effect, GALLERY_STRIP),
-                ink,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        Face::Ui
-                            .apply(div(), cx)
-                            .text_color(label_ink(level, cx))
-                            .child(effect.name()),
-                    )
-                    .child(Face::Small.apply(div(), cx).child(effect.hint())),
-            )
-            .child(check_slot(chosen, cx))
-    });
+    let shown = screen.shown(cx);
+    let ink = strip_ink(shown.colour, cx);
+    let rows = EffectKind::VARIANTS
+        .iter()
+        .zip(0_u64..)
+        .map(|(&effect, index)| {
+            let key = ElementId::NamedInteger("effects-page".into(), index);
+            let chosen = running(effect, shown.effect);
+            let (row, level) = lit(div().id(key.clone()), &key, chosen, screen, cx);
+            row.flex()
+                .items_center()
+                .gap(theme::SPACE_12)
+                .min_h(px(LIST_ROW))
+                .py(theme::SPACE_6)
+                .px(theme::SPACE_12)
+                .rounded(theme::RADIUS)
+                .cursor_pointer()
+                .when(chosen.is_selected(), |row| row.bg(pal(cx).elevated))
+                .hover(|style| style.bg(pal(cx).elevated))
+                .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                    this.apply_effect(effect, win, cx);
+                }))
+                .child(live_effect_strip(
+                    &screen.live,
+                    (effect, GALLERY_STRIP),
+                    ink,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            Face::Ui
+                                .apply(div(), cx)
+                                .text_color(label_ink(level, cx))
+                                .child(effect.name()),
+                        )
+                        .child(Face::Small.apply(div(), cx).child(effect.hint())),
+                )
+                .child(check_slot(chosen, cx))
+        });
     div()
         .flex()
         .flex_col()
