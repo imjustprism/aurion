@@ -23,7 +23,7 @@ use aurion_proto::{DeviceId, DeviceList};
 use gpui_kit::{
     App, AppContext as _, Bounds, Canvas, ContentMask, Context, Entity, EntityId, IntoElement,
     ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _, TextAlign,
-    Window, canvas, div,
+    Window, WindowId, canvas, div,
 };
 
 use crate::app::{Boot, Fps, Lights, Motion};
@@ -119,10 +119,34 @@ struct Frames {
     waiting: Vec<EntityId>,
     /// The smallest gap any of them asked for since the last frame.
     gap: Option<Duration>,
-    /// Whether a display tick is already asked for, so one chain of ticks runs at a time.
-    ticking: bool,
+    /// The windows a chain of display ticks runs in, each once.
+    ticking: Chains,
     /// The first tick, which the pacer's times count from.
     epoch: Option<Instant>,
+}
+
+/// The windows a chain of display ticks runs in.
+///
+/// Each window runs its own chain, so a window that closes or is minimised, whose waiting
+/// tick GPUI drops or stops calling, never stalls the frames another window asks for. A
+/// closed window's entry stays; window ids are never reused, so it only costs its place.
+#[derive(Debug, Default)]
+struct Chains(Vec<WindowId>);
+
+impl Chains {
+    /// Returns whether a chain is to start in `window`: none runs there yet. Records it.
+    fn start(&mut self, window: WindowId) -> bool {
+        if self.0.contains(&window) {
+            return false;
+        }
+        self.0.push(window);
+        true
+    }
+
+    /// Records that the chain in `window` stopped.
+    fn end(&mut self, window: WindowId) {
+        self.0.retain(|running| *running != window);
+    }
 }
 
 impl Slots {
@@ -321,7 +345,7 @@ pub(crate) fn ask_frame(board: &Board, gap: Duration, window: &Window) {
             frames.waiting.push(view);
         }
         frames.gap = Some(frames.gap.map_or(gap, |asked| asked.min(gap)));
-        !std::mem::replace(&mut frames.ticking, true)
+        frames.ticking.start(window.window_handle().window_id())
     };
     if start {
         tick(Rc::clone(board), window);
@@ -347,7 +371,7 @@ fn tick(board: Board, window: &Window) {
         let waiting = {
             let mut slots = board.borrow_mut();
             let frames = &mut slots.frames;
-            frames.ticking = false;
+            frames.ticking.end(window.window_handle().window_id());
             frames.gap = None;
             frames.waiting.len()
         };
@@ -558,5 +582,24 @@ mod tests {
         assert_eq!(again, sixty);
         assert_eq!(again.of(59).text, SharedString::from("59 fps"));
         assert_eq!(RateText::default().of(0).text, SharedString::from("0 fps"));
+    }
+
+    /// Checks that a chain lost with its window never stalls another: a chain starts in
+    /// window 2, window 2 closes before its tick runs, and window 1 asking still starts its
+    /// own chain, once.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_lost_tick_never_stalls_another_window() {
+        let (main, settings) = (WindowId::from(1), WindowId::from(2));
+        let mut chains = Chains::default();
+        assert!(chains.start(settings));
+        assert!(!chains.start(settings));
+        assert!(chains.start(main));
+        assert!(!chains.start(main));
+        chains.end(main);
+        assert!(chains.start(main));
     }
 }
