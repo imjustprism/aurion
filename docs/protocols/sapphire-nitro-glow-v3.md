@@ -114,6 +114,20 @@ No source gives a gap between transfers. Aurion's driver waits `MIN_TRANSFER_GAP
 
 After exactly one present display adapter matches the id table, it sends six SMBus read-byte-data transfers at 0x28, 5 ms apart, in this order: 0x10, 0x0F, 0x1A, 0x1B, 0x1C, 0x3E. It writes nothing.
 
+## `aurion-probe nitro-static R G B`
+
+Refuses unless exactly one present display adapter matches the id table. Then, every transfer once, 5 ms apart, address 0x28 on the OEM line:
+
+1. The six `nitro-info` reads (0x10, 0x0F, 0x1A, 0x1B, 0x1C, 0x3E), printed raw and parsed as "before". If they do not parse, nothing is written.
+2. Writes: 0x0F <- 0x00, 0x10 <- 0x06, 0x1A <- R, 0x1B <- G, 0x1C <- B. Each is one ADL call with `iOffset` 0, `iDataSize` 2, data `register value`. The first failure stops the command.
+3. The six reads again, printed as "after".
+
+For white (`255 255 255`) the write data is `0F 00`, `10 06`, `1A FF`, `1B FF`, `1C FF`. The "before" print is what restores the card by hand.
+
+## `aurion-probe nitro-release EFFECT`
+
+Same id check and "before" reads; then 0x0F <- 0x00, 0x10 <- the effect (`rainbow` 0x00, `runway` 0x01, `colour-cycle` 0x02, `serial` 0x03, `sapphire-blue` 0x04, `off` 0x07); then the "after" reads.
+
 ## Open questions
 
 

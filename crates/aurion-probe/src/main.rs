@@ -9,12 +9,14 @@
 //! lianli-static R G B [--commands output]` shows one colour on every Lian Li
 //! SL-Infinity fan. All stay in volatile state only. `aurion-probe nitro-info`
 //! reads the Sapphire NITRO+ RX 9070 XT's lighting registers over ADL and
-//! writes nothing.
+//! writes nothing. `aurion-probe nitro-static R G B` shows one colour on it in
+//! custom mode, and `aurion-probe nitro-release EFFECT` hands it back to one
+//! of its own effects; neither sends a save command.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use aurion_core::{ProductId, ReportKind, Rgb8, Usage, UsagePage, VendorId};
+use aurion_core::{ProductId, ReportKind, Rgb8, SmbusByteWrite, Usage, UsagePage, VendorId};
 use aurion_drivers::{
     gigabyte_it57xx as fusion, lianli_ene6k77 as lianli, sapphire_nitro_glow_v3 as nitro,
 };
@@ -23,7 +25,7 @@ use aurion_hal::{AdlI2c, DisplayAdapter, GpuError, HidDevice, HidError, HidInfo}
 use thiserror::Error;
 
 /// The usage line printed for a command line Aurion does not understand.
-const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | fusion-reset | fusion-effect R G B | lianli-static R G B [--commands output] | nitro-info>";
+const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | fusion-reset | fusion-effect R G B | lianli-static R G B [--commands output] | nitro-info | nitro-static R G B | nitro-release <rainbow|runway|colour-cycle|serial|sapphire-blue|off>>";
 
 /// LEDs `fusion-static` lights on each IT5711 header.
 const FUSION_LEDS: usize = 64;
@@ -75,6 +77,14 @@ enum ProbeError {
     NitroRead {
         /// The register.
         register: nitro::Register,
+        /// Why.
+        source: GpuError,
+    },
+    /// Writing one Nitro Glow register failed; nothing was retried and nothing after it was sent.
+    #[error("writing {value:#04x} to register 0x{register} failed: {source}", register = .write.register, value = .write.value)]
+    NitroWrite {
+        /// The write that failed.
+        write: SmbusByteWrite,
         /// Why.
         source: GpuError,
     },
@@ -463,6 +473,61 @@ fn nitro_show(raw: &[u8], out: &mut impl Write) -> Result<nitro::NitroState, Pro
     Ok(state)
 }
 
+/// Finds the one matching card, opens its OEM line and prints which adapter it is.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the card is missing or ambiguous or ADL will not open.
+fn nitro_open(out: &mut impl Write) -> Result<AdlI2c, ProbeError> {
+    let adapter = nitro_adapter()?;
+    writeln!(
+        out,
+        "{NITRO_NAME}: {} on bus {} ({})",
+        adapter.ids, adapter.bus.0, adapter.instance_id
+    )?;
+    let i2c = AdlI2c::open(&adapter, nitro::MIN_TRANSFER_GAP)?;
+    writeln!(
+        out,
+        "ADL adapter {}, address {}",
+        i2c.index().0,
+        nitro::ADDRESS
+    )?;
+    Ok(i2c)
+}
+
+/// Reads [`nitro::Register::STATE`] and prints it under `label`, raw bytes first.
+///
+/// # Errors
+///
+/// [`ProbeError`] when a read fails or the bytes do not parse.
+fn nitro_state(
+    i2c: &mut AdlI2c,
+    label: &str,
+    out: &mut impl Write,
+) -> Result<nitro::NitroState, ProbeError> {
+    writeln!(out, "{label}:")?;
+    let raw = nitro_read(i2c)?;
+    nitro_show(&raw, out)
+}
+
+/// Sends `writes` in order, once each, printing each after it is sent; stops at the first failure.
+///
+/// # Errors
+///
+/// [`ProbeError::NitroWrite`] naming the write that failed.
+fn nitro_write(
+    i2c: &mut AdlI2c,
+    writes: &[SmbusByteWrite],
+    out: &mut impl Write,
+) -> Result<(), ProbeError> {
+    for &write in writes {
+        i2c.write_byte(write)
+            .map_err(|source| ProbeError::NitroWrite { write, source })?;
+        writeln!(out, "  wrote 0x{} <- {:#04x}", write.register, write.value)?;
+    }
+    Ok(())
+}
+
 /// Reads the NITRO+ RX 9070 XT's lighting registers and prints the raw bytes and the parsed state.
 ///
 /// Refuses unless exactly one present display adapter matches
@@ -474,21 +539,49 @@ fn nitro_show(raw: &[u8], out: &mut impl Write) -> Result<nitro::NitroState, Pro
 ///
 /// [`ProbeError`] when the card is missing or ambiguous, ADL fails, a read fails or the bytes do not parse.
 fn nitro_info(out: &mut impl Write) -> Result<(), ProbeError> {
-    let adapter = nitro_adapter()?;
-    writeln!(
-        out,
-        "{NITRO_NAME}: {} on bus {} ({})",
-        adapter.ids, adapter.bus.0, adapter.instance_id
-    )?;
-    let mut i2c = AdlI2c::open(&adapter, nitro::MIN_TRANSFER_GAP)?;
-    writeln!(
-        out,
-        "ADL adapter {}, reading address {}",
-        i2c.index().0,
-        nitro::ADDRESS
-    )?;
-    let raw = nitro_read(&mut i2c)?;
-    nitro_show(&raw, out)?;
+    let mut i2c = nitro_open(out)?;
+    nitro_state(&mut i2c, "state", out)?;
+    Ok(())
+}
+
+/// Shows `args`' colour on the NITRO+ RX 9070 XT in custom mode.
+///
+/// Does what [`nitro_info`] does and prints that state as "before"; when it
+/// does not parse, writes nothing. Then sends [`nitro::static_colour`] in
+/// order and reads the registers back as "after". Every transfer is
+/// [`nitro::MIN_TRANSFER_GAP`] apart, once, with no retry; no save command
+/// exists or is sent, and brightness is not written.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the arguments are bad, the card is missing or
+/// ambiguous, ADL fails, a transfer fails or a state does not parse.
+fn nitro_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
+    let colour = colour(args)?;
+    let mut i2c = nitro_open(out)?;
+    nitro_state(&mut i2c, "before", out)?;
+    nitro_write(&mut i2c, &nitro::static_colour(colour), out)?;
+    nitro_state(&mut i2c, "after", out)?;
+    Ok(())
+}
+
+/// Hands the NITRO+ RX 9070 XT back to the hardware effect named `name`.
+///
+/// Reads and prints the state as [`nitro_static`] does and writes nothing
+/// when it does not parse; then sends [`nitro::release`] and reads back.
+///
+/// # Errors
+///
+/// [`ProbeError::Usage`] when `name` is not a [`nitro::HardwareEffect`], else as [`nitro_static`].
+fn nitro_release(name: &str, out: &mut impl Write) -> Result<(), ProbeError> {
+    let effect = nitro::HardwareEffect::ALL
+        .into_iter()
+        .find(|e| e.name() == name)
+        .ok_or(ProbeError::Usage)?;
+    let mut i2c = nitro_open(out)?;
+    nitro_state(&mut i2c, "before", out)?;
+    nitro_write(&mut i2c, &nitro::release(effect), out)?;
+    nitro_state(&mut i2c, "after", out)?;
     Ok(())
 }
 
@@ -512,6 +605,10 @@ fn run() -> Result<(), ProbeError> {
         }
         Some((command, rest)) if command == "lianli-static" => lianli_static(rest, &mut out),
         Some((command, [])) if command == "nitro-info" => nitro_info(&mut out),
+        Some((command, rest @ [_, _, _])) if command == "nitro-static" => {
+            nitro_static(rest, &mut out)
+        }
+        Some((command, [effect])) if command == "nitro-release" => nitro_release(effect, &mut out),
         _ => Err(ProbeError::Usage),
     }
 }
