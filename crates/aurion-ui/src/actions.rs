@@ -12,18 +12,16 @@
 use aurion_core::{EffectKind, VariantArray as _};
 use aurion_proto::{Device, DeviceId};
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window, point};
+use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window};
 
 use crate::app::{Choice, Lights, Motion, Shown, Side};
 use crate::kit::menu::Anchor;
-use crate::kit::popover::Popover;
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
 use crate::palette::{Base, SYSTEM, ThemeId};
 use crate::profiles::ProfileId;
 use crate::selection::Selection;
 use crate::settings::Category;
-use crate::theme;
 use crate::workspace::Row;
 
 /// One thing the user can ask the app to do.
@@ -223,11 +221,10 @@ impl Action {
         }
     }
 
-    /// Does the action; a menu it opens opens from `at`, the button pressed, or from its own
-    /// place when the action came from the keyboard, a menu or the palette ([`menu_anchor`]).
+    /// Does the action; the profile menu, reached only from the app menu, the palette and the
+    /// keyboard, opens under the titlebar's left end ([`Anchor::home`]).
     pub(crate) fn run(
         self,
-        at: Option<Anchor>,
         lights: &mut Lights,
         window: &mut Window,
         cx: &mut Context<'_, Lights>,
@@ -244,10 +241,7 @@ impl Action {
             }
             Self::Motion => lights.toggle_motion(cx),
             Self::ProfileMenu => {
-                let at = menu_anchor(at);
-                if at.reopens(Popover::ProfileMenu, lights.dismissed.take()) {
-                    lights.open_profile_menu(at);
-                }
+                lights.open_profile_menu(Anchor::home());
                 cx.notify();
             }
             Self::Select(row) => lights.select(row, window, cx),
@@ -281,12 +275,6 @@ const fn motion_label(motion: Motion) -> &'static str {
         Motion::Full => "Reduce LED animation",
         Motion::Reduced => "Restore full LED animation",
     }
-}
-
-/// Returns where a menu an action opens is placed: under the button pressed, `at`, else
-/// under the titlebar's left end.
-fn menu_anchor(at: Option<Anchor>) -> Anchor {
-    at.unwrap_or(Anchor::Under(point(theme::SPACE_8, theme::TITLEBAR)))
 }
 
 /// What the buttons of the strips show as on: where the user is and what is open.
@@ -535,20 +523,6 @@ mod tests {
     fn the_animation_toggle_says_what_it_does() {
         assert_eq!(motion_label(Motion::Full), "Reduce LED animation");
         assert_eq!(motion_label(Motion::Reduced), "Restore full LED animation");
-    }
-
-    /// Checks where an action's menu opens: under the button pressed, else under the
-    /// titlebar's left end, whatever was pressed before.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn a_menu_opens_from_its_own_press() {
-        use gpui_kit::px;
-        let press = Anchor::Press(point(px(148.), px(740.)));
-        assert_eq!(menu_anchor(Some(press)), press);
-        assert_eq!(menu_anchor(None), Anchor::Under(point(px(8.), px(40.))));
     }
 
     /// Checks which buttons show as on: the page shown, open panels and popovers, the settings

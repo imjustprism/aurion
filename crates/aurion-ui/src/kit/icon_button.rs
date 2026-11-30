@@ -12,7 +12,6 @@ use crate::actions::Action;
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, lit};
-use crate::kit::menu::Anchor;
 use crate::kit::tooltip::Tip;
 use crate::palette::pal;
 use crate::selection::Selection;
@@ -57,8 +56,8 @@ pub(crate) fn action_button(
 ) -> Button {
     let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
     icon_button(id, (action.icon(), theme::ICON, tip), state, screen, cx).on_click(cx.listener(
-        move |this, event: &ClickEvent, win, cx| {
-            action.run(Some(Anchor::of(event)), this, win, cx);
+        move |this, _: &ClickEvent, win, cx| {
+            action.run(this, win, cx);
         },
     ))
 }

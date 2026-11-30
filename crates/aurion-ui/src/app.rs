@@ -862,7 +862,7 @@ impl Lights {
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
         let keystroke = &event.keystroke;
         if let Some(action) = Action::of_keystroke(keystroke) {
-            action.run(None, self, window, cx);
+            action.run(self, window, cx);
         } else if keystroke.key == "tab" && !keystroke.modifiers.control {
             if keystroke.modifiers.shift {
                 window.focus_prev(cx);

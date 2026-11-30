@@ -12,7 +12,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
-    Styled as _, Subscription, Window, anchored, deferred, div, point, px,
+    Styled as _, Subscription, Window, anchored, deferred, div, px,
 };
 
 use crate::app::Lights;
@@ -431,12 +431,12 @@ pub(crate) fn popovers(
 /// Returns where the naming and delete popovers open: where the actions menu last opened,
 /// else under the titlebar's left end.
 fn form_corner(from: Option<Anchor>) -> Point<Pixels> {
-    from.map_or(point(theme::SPACE_8, theme::TITLEBAR), Anchor::corner)
+    from.unwrap_or_else(Anchor::home).corner()
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::px;
+    use gpui_kit::{point, px};
 
     use super::*;
 

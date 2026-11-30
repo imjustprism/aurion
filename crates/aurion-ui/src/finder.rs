@@ -107,7 +107,7 @@ impl Lights {
         });
         self.close_finder(window, cx);
         if let Some(action) = action {
-            action.run(None, self, window, cx);
+            action.run(self, window, cx);
         }
     }
 

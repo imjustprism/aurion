@@ -259,7 +259,7 @@ pub(crate) fn device_menu(screen: &Lights, cx: &Context<'_, Lights>) -> Option<A
             icon: action.icon(),
             label: label.into(),
             keys: None,
-            run: Box::new(move |this, win, app| action.run(None, this, win, app)),
+            run: Box::new(move |this, win, app| action.run(this, win, app)),
         })
         .collect();
     let anchor = (Popover::DeviceMenu(id), Anchor::Press(at));

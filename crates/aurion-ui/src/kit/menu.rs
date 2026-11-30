@@ -50,6 +50,12 @@ impl Anchor {
         }
     }
 
+    /// Returns the place a menu opens from when no button was pressed for it: under the
+    /// titlebar's left end.
+    pub(crate) fn home() -> Self {
+        Self::Under(point(theme::SPACE_8, theme::TITLEBAR))
+    }
+
     /// Returns whether a click from here opens menu `which`: not when the same press just
     /// closed that menu, `dismissed` naming the menu it closed and where it went down, so a
     /// press on an open menu's button closes it, while a press that closed another menu
@@ -194,6 +200,7 @@ mod tests {
             Anchor::Press(point(px(0.), px(0.))).corner(),
             point(px(0.), px(28.))
         );
+        assert_eq!(Anchor::home(), Anchor::Under(point(px(8.), px(40.))));
         let under = Anchor::Under(point(px(295.), px(28.)));
         assert_eq!(under.corner(), point(px(295.), px(28.)));
         assert!(matches!(
