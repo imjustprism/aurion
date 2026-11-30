@@ -4,7 +4,7 @@
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
     Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
-    ProtoError, Status, Topology,
+    NotReady, ProtoError, Topology,
 };
 use gpui_kit::assets::IconName;
 
@@ -77,10 +77,8 @@ pub(crate) fn driven(list: &DeviceList) -> impl Iterator<Item = Lighting> + '_ {
 pub(crate) enum Readiness {
     /// The controls change at least one device.
     Ready,
-    /// The one device selected needs its LED counts first.
-    NeedsSetup,
-    /// The one device selected cannot be driven.
-    Unsupported,
+    /// The one device selected cannot light yet, for this reason.
+    NotReady(NotReady),
     /// The controls would change nothing: no device is ready, or the device is gone.
     NothingReady,
 }
@@ -92,10 +90,9 @@ pub(crate) fn readiness(list: &DeviceList, pick: Pick) -> Readiness {
         Pick::All => Readiness::NothingReady,
         Pick::Device(id) => {
             list.get(id)
-                .map_or(Readiness::NothingReady, |device| match device.status() {
-                    Status::Ready => Readiness::Ready,
-                    Status::NeedsSetup => Readiness::NeedsSetup,
-                    Status::Unsupported => Readiness::Unsupported,
+                .map_or(Readiness::NothingReady, |device| match device.ready() {
+                    Ok(_) => Readiness::Ready,
+                    Err(why) => Readiness::NotReady(why),
                 })
         }
     }
@@ -419,11 +416,11 @@ mod tests {
         );
         assert_eq!(
             readiness(&list, Pick::Device(DeviceId::new(2))),
-            Readiness::NeedsSetup
+            Readiness::NotReady(NotReady::NeedsSetup)
         );
         assert_eq!(
             readiness(&list, Pick::Device(DeviceId::new(3))),
-            Readiness::Unsupported
+            Readiness::NotReady(NotReady::Unsupported)
         );
         assert_eq!(
             readiness(&list, Pick::Device(DeviceId::new(9))),

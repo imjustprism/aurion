@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 
 use aurion_core::Rgb8;
 use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
-use aurion_proto::Status;
+use aurion_proto::{NotReady, Status};
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Div, Entity, HitboxBehavior, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
@@ -279,13 +279,12 @@ fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
     let (status, line) = match model::readiness(screen.model.read(cx), screen.pick()) {
         Readiness::Ready => (None, None),
-        Readiness::NeedsSetup => (
-            Some(Status::NeedsSetup),
-            Some("Enter its LED counts on the stage first."),
-        ),
-        Readiness::Unsupported => (
-            Some(Status::Unsupported),
-            Some("Aurion can't set its lights yet."),
+        Readiness::NotReady(why) => (
+            Some(Status::from(why)),
+            Some(match why {
+                NotReady::NeedsSetup => "Enter its LED counts on the stage first.",
+                NotReady::Unsupported => "Aurion can't set its lights yet.",
+            }),
         ),
         Readiness::NothingReady => (None, Some("No device is ready to light.")),
     };

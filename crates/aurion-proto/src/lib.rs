@@ -110,6 +110,24 @@ pub enum Status {
     Unsupported,
 }
 
+/// Why a device cannot light as asked yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotReady {
+    /// Driven, but the user has to enter how many LEDs a header's strip has.
+    NeedsSetup,
+    /// Seen, but Aurion cannot change its light yet.
+    Unsupported,
+}
+
+impl From<NotReady> for Status {
+    fn from(why: NotReady) -> Self {
+        match why {
+            NotReady::NeedsSetup => Self::NeedsSetup,
+            NotReady::Unsupported => Self::Unsupported,
+        }
+    }
+}
+
 /// How a device is identified on its bus, for the user who wants the details.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Hardware {
@@ -237,24 +255,32 @@ impl Device {
         }
     }
 
+    /// Returns the lighting the device shows when it is ready to light, the one place
+    /// readiness is worked out.
+    ///
+    /// # Errors
+    ///
+    /// [`NotReady::Unsupported`] when Aurion cannot drive it, and [`NotReady::NeedsSetup`]
+    /// while a strip's LED count is not set.
+    pub fn ready(&self) -> Result<Lighting, NotReady> {
+        match self.control {
+            Control::Unsupported => Err(NotReady::Unsupported),
+            Control::Driven(_) if self.led_count().is_none() => Err(NotReady::NeedsSetup),
+            Control::Driven(lighting) => Ok(lighting),
+        }
+    }
+
     /// Returns the lighting the device shows while it is ready to light; `None` while it needs
     /// setup or Aurion cannot drive it.
     #[must_use]
     pub fn ready_lighting(&self) -> Option<Lighting> {
-        match self.status() {
-            Status::Ready => self.lighting(),
-            Status::NeedsSetup | Status::Unsupported => None,
-        }
+        self.ready().ok()
     }
 
     /// Returns what the device needs before it lights as asked.
     #[must_use]
     pub fn status(&self) -> Status {
-        match self.control {
-            Control::Unsupported => Status::Unsupported,
-            Control::Driven(_) if self.led_count().is_none() => Status::NeedsSetup,
-            Control::Driven(_) => Status::Ready,
-        }
+        self.ready().map_or_else(Status::from, |_| Status::Ready)
     }
 
     /// Returns how many LEDs the device has over all its zones, or `None` when a strip's
@@ -718,12 +744,14 @@ mod tests {
     fn status_follows_control_and_strip_lengths() {
         let mut board = unset_board();
         assert_eq!(board.status(), Status::NeedsSetup);
+        assert_eq!(board.ready(), Err(NotReady::NeedsSetup));
         board
             .set_strip_counts(&[LedCount::clamped(3), LedCount::clamped(0)])
             .unwrap();
         assert_eq!(board.status(), Status::Ready);
         board.control = Control::Unsupported;
         assert_eq!(board.status(), Status::Unsupported);
+        assert_eq!(board.ready(), Err(NotReady::Unsupported));
         assert_eq!(board.lighting(), None);
     }
 

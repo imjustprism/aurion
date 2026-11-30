@@ -11,7 +11,7 @@ use aurion_core::{
     StripLength, Topology,
 };
 
-use crate::{Device, DeviceList, ProtoError, Status};
+use crate::{Device, DeviceList, NotReady, ProtoError};
 
 /// Which devices a lighting command changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -155,11 +155,10 @@ impl From<ProtoError> for CommandError {
 /// [`CommandError::CountsNotSet`] while a strip has no count, and
 /// [`CommandError::NotDrivable`] for a device Aurion cannot drive.
 fn ready(device: &Device) -> Result<Lighting, CommandError> {
-    match (device.status(), device.lighting()) {
-        (Status::Ready, Some(lighting)) => Ok(lighting),
-        (Status::NeedsSetup, _) => Err(CommandError::CountsNotSet(device.id())),
-        (Status::Unsupported | Status::Ready, _) => Err(CommandError::NotDrivable(device.id())),
-    }
+    device.ready().map_err(|why| match why {
+        NotReady::NeedsSetup => CommandError::CountsNotSet(device.id()),
+        NotReady::Unsupported => CommandError::NotDrivable(device.id()),
+    })
 }
 
 /// Returns the length of each strip of `device`, in zone order.
@@ -276,9 +275,8 @@ impl DeviceList {
         let found = self
             .get(device)
             .ok_or(CommandError::UnknownDevice(device))?;
-        match found.status() {
-            Status::Unsupported => return Err(CommandError::NotDrivable(device)),
-            Status::Ready | Status::NeedsSetup => {}
+        if found.ready() == Err(NotReady::Unsupported) {
+            return Err(CommandError::NotDrivable(device));
         }
         let was = strips(found);
         self.set_strip_counts(device, counts)?;
@@ -368,7 +366,7 @@ mod tests {
     use aurion_core::{Direction, EffectParams, Rgb8, Speed, StripLength, Topology};
 
     use super::*;
-    use crate::{Control, DeviceKind, Zone};
+    use crate::{Control, DeviceKind, Status, Zone};
 
     /// The ready strip device.
     const STRIP: DeviceId = DeviceId::new(1);
