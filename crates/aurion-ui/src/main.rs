@@ -17,6 +17,7 @@ mod lighting;
 mod lists;
 mod live;
 mod model;
+mod names;
 mod nav;
 mod pages;
 mod palette;

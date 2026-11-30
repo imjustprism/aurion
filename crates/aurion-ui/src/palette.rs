@@ -12,6 +12,7 @@ use gpui_kit::{App, Global, Rgba, SharedString};
 
 use crate::colour;
 use crate::files::{self, FileError};
+use crate::names::{self, NameError};
 
 /// Which built-in palette a theme starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,8 +284,6 @@ pub(crate) fn load_user_themes(dir: &Path) -> (Vec<Theme>, Vec<(PathBuf, LoadErr
 
 /// The most theme files read from the folder.
 pub(crate) const MAX_THEME_FILES: usize = 32;
-/// The most characters a theme's name may have, so it fits the theme select.
-pub(crate) const MAX_NAME_CHARS: usize = 32;
 
 /// Why a theme file was refused.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -304,40 +303,17 @@ pub(crate) enum ThemeError {
     /// A colour field is not `#RRGGBB`.
     #[error("field `{}` is not a colour as #RRGGBB", .0.escape_debug())]
     BadColour(String),
-    /// Another theme already has this name.
+    /// Another theme already has this name, or it is the name of the System choice.
     #[error("a theme named `{}` already exists", .0.escape_debug())]
     DuplicateName(String),
-    /// The name is empty once spaces around it are trimmed.
-    #[error("the name is empty")]
-    EmptyName,
-    /// The name has more than [`MAX_NAME_CHARS`] characters.
-    #[error("the name is longer than {MAX_NAME_CHARS} characters")]
-    LongName,
-    /// The name holds a character that is not a letter, a digit, a space or punctuation, such
-    /// as a control or an invisible formatting character.
-    #[error("the name holds the character {}", .0.escape_unicode())]
-    NameCharacter(char),
+    /// The name breaks the rules every name keeps.
+    #[error(transparent)]
+    Name(#[from] NameError),
 }
 
-/// Returns `name` trimmed when it is fit to list: not empty, at most [`MAX_NAME_CHARS`]
-/// characters, and only letters, digits, spaces and ASCII punctuation.
-///
-/// # Errors
-///
-/// [`ThemeError::EmptyName`], [`ThemeError::LongName`] or [`ThemeError::NameCharacter`].
-fn checked_name(name: &str) -> Result<&str, ThemeError> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(ThemeError::EmptyName);
-    }
-    if name.chars().nth(MAX_NAME_CHARS).is_some() {
-        return Err(ThemeError::LongName);
-    }
-    let fit = |c: char| c.is_alphanumeric() || c == ' ' || c.is_ascii_punctuation();
-    name.chars()
-        .find(|c| !fit(*c))
-        .map_or(Ok(name), |c| Err(ThemeError::NameCharacter(c)))
-}
+/// The name of the choice that follows the system's light or dark setting, which no theme may
+/// take.
+pub(crate) const SYSTEM: &str = "System";
 
 /// A theme: its name and palette.
 #[derive(Clone, Debug, PartialEq)]
@@ -419,7 +395,7 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
         .get("name")
         .and_then(toml::Value::as_str)
         .ok_or_else(|| ThemeError::Parse("no string `name`".to_owned()))?;
-    let name = checked_name(name)?;
+    let name = names::checked(name)?;
     let mut palette = match table.get("base").and_then(toml::Value::as_str) {
         Some("dark") => DARK,
         Some("light") => LIGHT,
@@ -450,6 +426,7 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
     if taken
         .iter()
         .any(|theme| theme.name.eq_ignore_ascii_case(name))
+        || name.eq_ignore_ascii_case(SYSTEM)
     {
         return Err(ThemeError::DuplicateName(name.to_owned()));
     }
@@ -626,10 +603,10 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Checks theme names: trimmed, and refused when empty, too long or holding an odd character.
+    /// Checks theme names: trimmed, refused by the shared name rules, and refused when they
+    /// take the System choice's name or a built-in's in any case.
     ///
-    /// The odd characters tried are a newline and an invisible zero-width space; a refusal
-    /// that quotes the file escapes what it quotes.
+    /// A refusal that quotes the file escapes what it quotes.
     ///
     /// # Panics
     ///
@@ -644,13 +621,18 @@ mod tests {
             )
         };
         assert_eq!(named("  Dusk ").unwrap().name, "Dusk");
-        assert_eq!(named("   "), Err(ThemeError::EmptyName));
-        assert_eq!(named(&"a".repeat(33)), Err(ThemeError::LongName));
-        assert_eq!(named(&"a".repeat(32)).unwrap().name.len(), 32);
-        assert_eq!(named("Two\\nlines"), Err(ThemeError::NameCharacter('\n')));
+        assert_eq!(named("   "), Err(ThemeError::Name(NameError::Empty)));
         assert_eq!(
-            named("Zero\u{200B}width"),
-            Err(ThemeError::NameCharacter('\u{200B}'))
+            named("Two\\nlines"),
+            Err(ThemeError::Name(NameError::Character('\n')))
+        );
+        assert_eq!(
+            named("system"),
+            Err(ThemeError::DuplicateName("system".to_owned()))
+        );
+        assert_eq!(
+            named("LIGHT"),
+            Err(ThemeError::DuplicateName("LIGHT".to_owned()))
         );
         assert_eq!(
             ThemeError::UnknownField("a\u{1b}[2J".to_owned()).to_string(),

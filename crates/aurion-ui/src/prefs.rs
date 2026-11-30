@@ -23,6 +23,7 @@ use crate::files::{self, FileError, from_word, word};
 use crate::model::Pick;
 use crate::nav::Nav;
 use crate::pages::layout::units;
+use crate::palette::SYSTEM;
 use crate::theme;
 use crate::workspace::{Doc, Row, Tabs};
 
@@ -36,8 +37,6 @@ const MAX_TABS: usize = 32;
 const MAX_THEME_CHARS: usize = 64;
 /// How long after the last change the file is written.
 pub(crate) const WRITE_DELAY: Duration = Duration::from_millis(500);
-/// The word the file writes for following the system's light or dark setting.
-const SYSTEM: &str = "System";
 /// The largest window side kept, in pixels.
 const MAX_WINDOW: i16 = 16_384;
 /// How much of a window's titlebar must lie on a display for it to reopen there, in pixels.

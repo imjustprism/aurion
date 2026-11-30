@@ -10,6 +10,7 @@ use crate::app::{Choice, Lights, Motion};
 use crate::kit::section::{divider, key_value, section};
 use crate::kit::select::{Wiring, select};
 use crate::kit::switch::switch;
+use crate::palette::SYSTEM;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
@@ -53,7 +54,7 @@ fn setting(label: &'static str, control: impl IntoElement, cx: &Context<'_, Ligh
 
 /// Returns the Appearance section: the theme select, System first.
 fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let options: Vec<(SharedString, Choice)> = std::iter::once(("System".into(), Choice::System))
+    let options: Vec<(SharedString, Choice)> = std::iter::once((SYSTEM.into(), Choice::System))
         .chain(
             screen
                 .themes
