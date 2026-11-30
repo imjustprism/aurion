@@ -247,8 +247,9 @@ impl Device {
         }
     }
 
-    /// Returns the device's lighting for writing, or `None` when Aurion cannot drive it.
-    pub const fn lighting_mut(&mut self) -> Option<&mut Lighting> {
+    /// Returns the device's lighting for writing, or `None` when Aurion cannot drive it; only
+    /// [`DeviceList::apply`] writes it, through its checks.
+    pub(crate) const fn lighting_mut(&mut self) -> Option<&mut Lighting> {
         match &mut self.control {
             Control::Driven(lighting) => Some(lighting),
             Control::Unsupported => None,
@@ -300,7 +301,7 @@ impl Device {
     ///
     /// [`ProtoError::StripCountMismatch`] when `counts` does not hold one count per strip
     /// zone, and [`ProtoError::TooManyLeds`] when a count is above its header's maximum.
-    pub fn set_strip_counts(&mut self, counts: &[LedCount]) -> Result<(), ProtoError> {
+    pub(crate) fn set_strip_counts(&mut self, counts: &[LedCount]) -> Result<(), ProtoError> {
         let strips = self
             .zones
             .iter()
@@ -431,8 +432,9 @@ impl std::ops::Deref for DeviceMut<'_> {
 }
 
 impl DeviceMut<'_> {
-    /// Returns the device's lighting for writing, or `None` when Aurion cannot drive it.
-    pub const fn lighting_mut(&mut self) -> Option<&mut Lighting> {
+    /// Returns the device's lighting for writing, or `None` when Aurion cannot drive it; only
+    /// [`DeviceList::apply`] writes it, through its checks.
+    pub(crate) const fn lighting_mut(&mut self) -> Option<&mut Lighting> {
         self.0.lighting_mut()
     }
 
@@ -558,7 +560,7 @@ impl DeviceList {
 
     /// Places every device afresh, as a list given no places does, and returns each device
     /// with the place it had before.
-    pub fn reset_places(&mut self) -> Vec<(DeviceId, RoomPoint)> {
+    pub(crate) fn reset_places(&mut self) -> Vec<(DeviceId, RoomPoint)> {
         let before: Vec<(DeviceId, RoomPoint)> = self
             .devices
             .iter()
@@ -576,7 +578,7 @@ impl DeviceList {
     /// # Errors
     ///
     /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
-    pub fn set_place(&mut self, id: DeviceId, at: RoomPoint) -> Result<(), ProtoError> {
+    pub(crate) fn set_place(&mut self, id: DeviceId, at: RoomPoint) -> Result<(), ProtoError> {
         let device = self
             .index
             .get(&id)
@@ -594,7 +596,7 @@ impl DeviceList {
     ///
     /// [`ProtoError::UnknownDevice`] when the list has no device `id`, and the errors of
     /// [`Device::set_strip_counts`].
-    pub fn set_strip_counts(
+    pub(crate) fn set_strip_counts(
         &mut self,
         id: DeviceId,
         counts: &[LedCount],

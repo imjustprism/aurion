@@ -301,6 +301,23 @@ mod tests {
     use super::*;
     use aurion_proto::LedCount;
 
+    /// Changes the lighting of device `id` in `list` with `edit`, through a command as a view
+    /// would.
+    ///
+    /// # Panics
+    ///
+    /// When the device is missing or not ready to light.
+    fn relight(list: &mut DeviceList, id: u32, edit: impl FnOnce(&mut Lighting)) {
+        let id = DeviceId::new(id);
+        let mut lighting = list.get(id).and_then(Device::ready_lighting).unwrap();
+        edit(&mut lighting);
+        list.apply(&aurion_proto::Command::SetLighting {
+            target: aurion_proto::Target::Device(id),
+            lighting,
+        })
+        .unwrap();
+    }
+
     /// Returns the sample list with the motherboard's three headers set to 20, 0 and 40.
     ///
     /// # Panics
@@ -350,9 +367,9 @@ mod tests {
         assert_eq!(hub_only.effect, Shared::Same(EffectKind::Rainbow));
         assert_eq!(hub_only.mean, Brightness::new(100));
         let mut both = counted_samples();
-        if let Some(lighting) = both.get_mut(DeviceId::new(1)).unwrap().lighting_mut() {
+        relight(&mut both, 1, |lighting| {
             lighting.brightness = Brightness::new(41).unwrap();
-        }
+        });
         let both = together(&both);
         assert_eq!(both.effect, Shared::Mixed);
         assert_eq!(both.colour, Shared::Same(Rgb8::new(255, 122, 0)));
@@ -378,9 +395,7 @@ mod tests {
             ..Lighting::of(EffectKind::Wave)
         };
         for (id, second) in [(1, Rgb8::new(1, 2, 3)), (2, Rgb8::new(30, 20, 10))] {
-            if let Some(lighting) = list.get_mut(DeviceId::new(id)).unwrap().lighting_mut() {
-                *lighting = wave(second);
-            }
+            relight(&mut list, id, |lighting| *lighting = wave(second));
         }
         let shared = together(&list).params;
         assert_eq!(
@@ -390,9 +405,9 @@ mod tests {
                     .with(Param::Colour2(EffectParams::BASE.colour2))
             )
         );
-        if let Some(lighting) = list.get_mut(DeviceId::new(2)).unwrap().lighting_mut() {
+        relight(&mut list, 2, |lighting| {
             lighting.params = lighting.params.with(Param::Speed(Speed::new(9).unwrap()));
-        }
+        });
         assert_eq!(together(&list).params, Shared::Mixed);
     }
 
@@ -438,9 +453,7 @@ mod tests {
     fn accent_follows_the_lights() {
         let mut list = crate::sample::devices().unwrap();
         assert_eq!(accent(&list, Pick::Device(DeviceId::new(1))), Accent::Many);
-        if let Some(lighting) = list.get_mut(DeviceId::new(1)).unwrap().lighting_mut() {
-            lighting.effect = EffectKind::Solid;
-        }
+        relight(&mut list, 1, |lighting| lighting.effect = EffectKind::Solid);
         assert_eq!(
             accent(&list, Pick::Device(DeviceId::new(1))),
             Accent::Lit(Rgb8::new(255, 122, 0))
