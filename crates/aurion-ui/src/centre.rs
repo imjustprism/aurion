@@ -1,4 +1,5 @@
-//! The centre of the workspace: the page's header with its toggles, and the page's body.
+//! The centre of the workspace: the sheet, holding the page's header with its actions, the
+//! page's body and the inspector.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
@@ -10,7 +11,8 @@ use gpui_kit::{
 
 use aurion_proto::{DeviceList, Status, Target};
 
-use crate::app::{Fps, Lights, Motion, RightTab, Shown};
+use crate::actions::Action;
+use crate::app::{Fps, Lights, Motion, RightTab, Shown, Side};
 use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
 use crate::model::{self, Pick};
@@ -174,8 +176,8 @@ fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
 /// Returns the page's header, with no line under it.
 ///
 /// Its title sits over what the title does not say (or a refusal, in red, while one is
-/// unanswered) at the left; the frame rate when asked for and the details and animation
-/// toggles sit at the right.
+/// unanswered) at the left; the frame rate when asked for and the page's actions (details,
+/// animation, the inspector's toggle) sit at the right.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let refused = refusal(screen, cx);
     let facts = refused.is_none().then(|| {
@@ -242,6 +244,19 @@ fn action_button(action: PageAction, screen: &Lights, cx: &Context<'_, Lights>) 
             cx,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx))),
+        PageAction::Inspector => {
+            let toggle = Action::Toggle(Side::Right);
+            let tip =
+                Tip::new(toggle.label(screen, cx).unwrap_or_default()).keys(toggle.shortcut());
+            icon_button(
+                "toggle-right",
+                (toggle.icon(), theme::ICON, tip),
+                Selection::of(&screen.right.shown(), &Shown::Open),
+                screen,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| toggle.run(this, win, cx)))
+        }
     }
 }
 

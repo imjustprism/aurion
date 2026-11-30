@@ -1,8 +1,9 @@
 //! The left dock, which opens to its lists and closes to an icon rail.
 //!
-//! The navigation sits at its top, Settings at its bottom, and between them the page's
-//! list from [`crate::lists`]; the titlebar's toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one
-//! button per device; the icons keep their places while it opens and closes.
+//! A header of icon buttons (fold the sidebar, open the command palette) sits at its top, the
+//! navigation under it, Settings at its bottom, and between them the page's list from
+//! [`crate::lists`]; its fold button and Ctrl+B fold it. Closed, it folds to an icon rail with
+//! one button per device; the icons keep their places while it opens and closes.
 
 use aurion_proto::Device;
 use gpui_kit::assets::IconName;
@@ -18,6 +19,7 @@ use strum::VariantArray as _;
 use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::icons::icon;
+use crate::kit::icon_button::icon_button;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
@@ -135,6 +137,58 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
+/// The sidebar's header buttons while its list shows, left to right, each with its key: fold
+/// the sidebar, and open the command palette.
+const HEADER: [(&str, Action); 2] = [
+    ("fold-sidebar", Action::Toggle(Side::Left)),
+    ("search", Action::Palette),
+];
+
+/// Returns the header buttons the sidebar shows while `open` of the way open, as [`body_at`]
+/// says: all of [`HEADER`] with the list, and on the rail only the fold button, which keeps
+/// its place in the icon column.
+fn header_at(open: f32) -> &'static [(&'static str, Action)] {
+    match body_at(open) {
+        Body::List(_) => &HEADER,
+        Body::Rail(_) => HEADER.first().map(std::slice::from_ref).unwrap_or_default(),
+    }
+}
+
+/// Returns the sidebar's button keyed `key` for `action`: its icon in a rail-sized box, its
+/// words and shortcut from the action table in its tooltip, running it when clicked.
+fn side_button(
+    (key, action): (&'static str, Action),
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> Button {
+    let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
+    icon_button(
+        key,
+        (action.icon(), theme::NAV_ICON, tip),
+        Selection::Unselected,
+        screen,
+        cx,
+    )
+    .size(theme::RAIL_BUTTON)
+    .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| action.run(this, win, cx)))
+}
+
+/// Returns the sidebar's header: the buttons of [`header_at`], from the icon column on.
+fn header(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(theme::SPACE_4)
+        .px(theme::SPACE_8)
+        .pt(theme::SPACE_8)
+        .children(
+            header_at(open)
+                .iter()
+                .map(|entry| side_button(*entry, screen, cx)),
+        )
+}
+
 /// Returns the panel's inner edge on `side`: a 1 px gap with a wider grab area that resizes
 /// the panel, unseen until the pointer is over it.
 pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
@@ -221,8 +275,8 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 
 /// Returns the left dock and its edge.
 ///
-/// The navigation sits at the top, then, after a gap, the shown list or the
-/// rail's device buttons, and Settings at the bottom. Its width fades between the rail and
+/// Its header's buttons sit at the top, the navigation under them, then, after a gap, the
+/// shown list or the rail's device buttons, and Settings at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left.open(screen.clock);
@@ -241,6 +295,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
         .h_full()
         .overflow_hidden()
         .bg(pal(cx).panel)
+        .child(header(open, screen, cx))
         .child(
             div()
                 .flex()
@@ -273,6 +328,28 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the header's buttons: fold and search while the list shows, and only the fold
+    /// button, in its place, from the swap down to the rail.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_rail_keeps_only_the_fold_button() {
+        let keys = |open| {
+            header_at(open)
+                .iter()
+                .map(|(key, _)| *key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(1.), ["fold-sidebar", "search"]);
+        assert_eq!(keys(0.75), ["fold-sidebar", "search"]);
+        assert_eq!(keys(0.5), ["fold-sidebar"]);
+        assert_eq!(keys(0.), ["fold-sidebar"]);
+        let actions: Vec<Action> = header_at(1.).iter().map(|(_, action)| *action).collect();
+        assert_eq!(actions, [Action::Toggle(Side::Left), Action::Palette]);
+    }
 
     /// Checks the dock's cross-fade: the list whole when open, the rail whole when closed,
     /// half of each a quarter from either end, and nothing at the swap.

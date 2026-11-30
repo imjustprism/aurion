@@ -1,49 +1,27 @@
-//! The titlebar: the mark and name, the profile chooser, a sample label, the panel toggles.
+//! The titlebar: the mark and name, the profile chooser, a sample label.
 //!
-//! The quiet label shows while the devices are samples; the inspector's toggle shows only on
-//! a page that has the inspector.
+//! The quiet label shows while the devices are samples. The panels' toggles sit beside the
+//! panels: the sidebar's in its header, the inspector's in the page header.
 //!
 //! The buttons are Windows caption areas, so the system moves, minimises, maximises and
 //! closes the window, and double-clicking the drag area maximises it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, px,
 };
 
-use crate::actions::Action;
-use crate::app::{Lights, Shown, Side};
+use crate::app::Lights;
 use crate::chooser::chooser;
 use crate::colour;
 use crate::icons::icon;
-use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
 use crate::palette::pal;
-use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::Inspector;
 
 /// The brand mark's ring, its width and its corner radius: a quarter of the 12 px mark.
 const MARK_RING: Pixels = px(3.);
-
-/// Returns the toggle for the panel on `side`, bright while the panel is open.
-fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let (id, shown) = match side {
-        Side::Left => ("toggle-left", screen.left.shown()),
-        Side::Right => ("toggle-right", screen.right.shown()),
-    };
-    let action = Action::Toggle(side);
-    let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
-    icon_button(
-        id,
-        (action.icon(), theme::ICON, tip),
-        Selection::of(&shown, &Shown::Open),
-        screen,
-        cx,
-    )
-    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_dock(side, cx)))
-}
 
 /// Returns the quiet label saying the devices shown are samples, while there are any: every
 /// device is a sample until the service exists.
@@ -133,18 +111,6 @@ pub(crate) fn titlebar(
                 .h_full()
                 .pl(theme::SPACE_12)
                 .children(sample_label(screen, cx)),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::SPACE_2)
-                .pr(theme::SPACE_8)
-                .child(toggle(screen, Side::Left, cx))
-                .children(match screen.doc.offers(Side::Right) {
-                    Inspector::Offered => Some(toggle(screen, Side::Right, cx)),
-                    Inspector::Hidden => None,
-                }),
         )
         .child(window_button(
             WindowControlArea::Min,

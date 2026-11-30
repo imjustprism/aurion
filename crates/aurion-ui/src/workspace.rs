@@ -33,6 +33,8 @@ pub(crate) enum PageAction {
     Details,
     /// Reduce the LED animation the page shows.
     Pause,
+    /// Open or close the Lighting inspector beside the page.
+    Inspector,
 }
 
 /// Whether a page has the Lighting inspector beside it.
@@ -82,13 +84,22 @@ impl Doc {
         }
     }
 
-    /// Returns the actions the page's header offers: only those that do something on it.
-    /// Details is about the lights the list selects, so only their stage has it; pause is
-    /// for pages that animate LEDs.
+    /// Returns the actions the page's header offers, left to right: only those that do
+    /// something on it.
+    ///
+    /// Details is about the lights the list selects, so only their stage has it; pause is for
+    /// pages that animate LEDs; the inspector's toggle is on every page the inspector is
+    /// beside ([`Doc::inspector`]), last, next to it.
     pub(crate) const fn actions(self) -> &'static [PageAction] {
         match self {
-            Self::Lights => &[PageAction::Details, PageAction::Pause],
-            Self::Effects | Self::Effect(_) | Self::Layout => &[PageAction::Pause],
+            Self::Lights => &[
+                PageAction::Details,
+                PageAction::Pause,
+                PageAction::Inspector,
+            ],
+            Self::Effects | Self::Effect(_) | Self::Layout => {
+                &[PageAction::Pause, PageAction::Inspector]
+            }
             Self::Settings => &[],
         }
     }
@@ -168,18 +179,24 @@ mod tests {
     }
 
     /// Checks each page's header actions: details and pause on the lights, pause where LEDs
-    /// animate, and nothing on Settings, where neither does anything.
+    /// animate, the inspector's toggle last wherever the inspector is, and nothing on
+    /// Settings, where none does anything.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn pages_offer_only_what_they_use() {
-        let both = [PageAction::Details, PageAction::Pause];
-        assert_eq!(Doc::Lights.actions(), both);
-        assert_eq!(Doc::Effects.actions(), [PageAction::Pause]);
-        assert_eq!(Doc::Effect(EffectKind::Wave).actions(), [PageAction::Pause]);
-        assert_eq!(Doc::Layout.actions(), [PageAction::Pause]);
+        let lights = [
+            PageAction::Details,
+            PageAction::Pause,
+            PageAction::Inspector,
+        ];
+        let animated = [PageAction::Pause, PageAction::Inspector];
+        assert_eq!(Doc::Lights.actions(), lights);
+        assert_eq!(Doc::Effects.actions(), animated);
+        assert_eq!(Doc::Effect(EffectKind::Wave).actions(), animated);
+        assert_eq!(Doc::Layout.actions(), animated);
         assert_eq!(Doc::Settings.actions(), []);
     }
 
