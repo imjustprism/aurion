@@ -49,11 +49,10 @@ static FEATURES: LazyLock<FontFeatures> =
 const SANS_FALLBACK: [&str; 1] = ["Segoe UI"];
 /// The mono families used, in order, when IBM Plex Mono did not load.
 const MONO_FALLBACK: [&str; 2] = ["Cascadia Mono", "Consolas"];
-/// The bundled IBM Plex files (SIL Open Font License 1.1, `assets/fonts/OFL.txt`).
-const FONTS: [&[u8]; 6] = [
-    include_bytes!("../assets/fonts/IBMPlexMono-Light.ttf"),
+/// The bundled IBM Plex files (SIL Open Font License 1.1, `assets/fonts/OFL.txt`): the
+/// weights the faces of [`Face`] use, and no others.
+const FONTS: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
-    include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
@@ -283,7 +282,8 @@ fn family(installed: &[String], wanted: &'static str, fallbacks: &[&'static str]
         .into()
 }
 
-/// Loads the bundled fonts and installs the component theme in `palette`.
+/// Loads the bundled fonts and installs the component theme in `palette`; the system's fonts
+/// are listed only when the bundled ones did not load, to find the fallbacks.
 ///
 /// # Errors
 ///
@@ -293,9 +293,15 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
     let loaded = cx
         .text_system()
         .add_fonts(FONTS.map(Cow::Borrowed).to_vec());
-    let installed = cx.text_system().all_font_names();
-    let sans = family(&installed, SANS, &SANS_FALLBACK);
-    let mono = family(&installed, MONO, &MONO_FALLBACK);
+    let (sans, mono) = if loaded.is_ok() {
+        (SANS.into(), MONO.into())
+    } else {
+        let installed = cx.text_system().all_font_names();
+        (
+            family(&installed, SANS, &SANS_FALLBACK),
+            family(&installed, MONO, &MONO_FALLBACK),
+        )
+    };
     set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |theme| {

@@ -5,7 +5,7 @@
 //! exactly one colour per LED its topology has, a strip never holds more LEDs than its header
 //! can drive, and a [`DeviceList`] never holds two devices with the same [`DeviceId`].
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 mod command;
 
@@ -393,6 +393,9 @@ impl DeviceMut<'_> {
 pub struct DeviceList {
     /// The devices in the order the service lists them.
     devices: Vec<Device>,
+    /// Each device's position in `devices`, by id; built with the list, which never adds or
+    /// removes a device afterwards.
+    index: HashMap<DeviceId, usize>,
 }
 
 impl DeviceList {
@@ -407,11 +410,13 @@ impl DeviceList {
     ///
     /// [`ProtoError::DuplicateDevice`] when two devices share an id.
     pub fn new(devices: Vec<Device>) -> Result<Self, ProtoError> {
-        let mut seen = HashSet::with_capacity(devices.len());
-        if let Some(device) = devices.iter().find(|device| !seen.insert(device.id)) {
-            return Err(ProtoError::DuplicateDevice(device.id));
+        let mut index = HashMap::with_capacity(devices.len());
+        for (at, device) in devices.iter().enumerate() {
+            if index.insert(device.id, at).is_some() {
+                return Err(ProtoError::DuplicateDevice(device.id));
+            }
         }
-        let mut list = Self { devices };
+        let mut list = Self { devices, index };
         list.place_all();
         Ok(list)
     }
@@ -448,9 +453,9 @@ impl DeviceList {
     /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
     pub fn set_place(&mut self, id: DeviceId, at: RoomPoint) -> Result<(), ProtoError> {
         let device = self
-            .devices
-            .iter_mut()
-            .find(|device| device.id == id)
+            .index
+            .get(&id)
+            .and_then(|position| self.devices.get_mut(*position))
             .ok_or(ProtoError::UnknownDevice(id))?;
         device.place = Some(layout::clamp(at, device.footprint()));
         Ok(())
@@ -487,14 +492,14 @@ impl DeviceList {
     /// Returns the device with id `id`, if the list has it.
     #[must_use]
     pub fn get(&self, id: DeviceId) -> Option<&Device> {
-        self.devices.iter().find(|device| device.id == id)
+        self.index.get(&id).and_then(|at| self.devices.get(*at))
     }
 
     /// Returns the device with id `id` for writing, if the list has it.
     pub fn get_mut(&mut self, id: DeviceId) -> Option<DeviceMut<'_>> {
-        self.devices
-            .iter_mut()
-            .find(|device| device.id == id)
+        self.index
+            .get(&id)
+            .and_then(|at| self.devices.get_mut(*at))
             .map(DeviceMut)
     }
 }

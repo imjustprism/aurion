@@ -502,8 +502,9 @@ before and after the 1.5 stroke).
 - **The reference's exact values and font.** Colours were sampled from a lossy screenshot; the
   typeface (Berkeley Mono) is from third-party write-ups. Aurion's tokens are close, not copies.
 - **IBM Plex file names and weights.** The licence (OFL 1.1) was confirmed on the project page;
-  the exact static file names and that a Light weight of Plex Mono is in the release archive
-  are from memory. Confirm when downloading.
+  the exact static file names in the release archive are from memory. Confirm when
+  downloading. Only the weights the faces use are bundled: Sans Regular, Medium and SemiBold,
+  and Mono Regular.
 - **gpui-component shapes.** Whether the slider thumb and the switch can be made rectangular
   with radius 2 was not checked; the fallback is stated in section 6. The colour picker, select,
   switch, slider, tooltip, tag, table and status-bar modules exist in 0.11.0 (seen in the
