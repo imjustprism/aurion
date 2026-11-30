@@ -430,7 +430,7 @@ fn message(title: &'static str, line: String, action: Option<Button>, cx: &App) 
         .gap(theme::SPACE_6)
         .max_w(px(MESSAGE_WIDTH))
         .map(|element| block(element, cx))
-        .child(Face::Title.apply(div(), cx).child(title))
+        .child(Face::Strong.apply(div(), cx).child(title))
         .child(empty_state(line, action, cx))
 }
 
@@ -480,7 +480,7 @@ fn count_form(
                 .absolute()
                 .inset_0(),
         )
-        .child(Face::Title.apply(div(), cx).text_color(ink).child(heading))
+        .child(Face::Strong.apply(div(), cx).text_color(ink).child(heading))
         .child(setup::form((form, screen.model.read(cx)), window, cx));
     Some(block.into_any_element())
 }

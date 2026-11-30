@@ -53,7 +53,7 @@ pub(crate) fn button(
 ) -> Button {
     let label = label.into();
     let palette = pal(cx);
-    let button = Face::Label
+    let button = Face::Strong
         .apply(Button::new(id), cx)
         .accessibility_label(label.clone())
         .flex_shrink_0()

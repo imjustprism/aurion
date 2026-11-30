@@ -79,11 +79,10 @@ const SANS_FALLBACK: [&str; 1] = ["Segoe UI"];
 const MONO_FALLBACK: [&str; 2] = ["Cascadia Mono", "Consolas"];
 /// The bundled IBM Plex files (SIL Open Font License 1.1, `assets/fonts/OFL.txt`): the
 /// weights the faces of [`Face`] use, and no others.
-const FONTS: [&[u8]; 4] = [
+const FONTS: [&[u8]; 3] = [
     include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
     include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf"),
-    include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
 ];
 
 /// Which family a text style is set in.
@@ -109,21 +108,16 @@ enum Ink {
 /// The text styles; there are no others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Face {
-    /// Sans `SemiBold` 18/24 in the text colour: a page's title in its header.
-    Page,
-    /// Sans `SemiBold` 15/20 in the text colour: a stage message's heading.
-    Title,
-    /// Sans Medium 13/18 in the text colour: the brand, a selected or emphasised name.
+    /// Sans Medium 13/18 in the text colour: the brand, a page's title, a stage message's
+    /// heading, a button's label, a selected or emphasised name.
     Strong,
     /// Sans Regular 13/18 in the text colour: rows, sentences, typed words.
     Ui,
     /// Sans Regular 12/16 in the second text colour: the header's facts, details, counts.
     Small,
-    /// Sans Medium 11/14 in the third text colour: section headings.
+    /// Sans Medium 12/16 in the third text colour: section headings.
     Heading,
-    /// Sans Medium 12.5/16 in the text colour: button labels.
-    Label,
-    /// Sans Medium 11/14 in the second text colour: badges.
+    /// Sans Medium 12/16 in the second text colour: badges.
     Badge,
     /// Mono Regular 12/16 in the second text colour: hex colours and ids, such as a USB id or
     /// a header's printed name; every other number is set in the sans faces' tabular figures.
@@ -134,14 +128,11 @@ impl Face {
     /// Returns the style's family, weight, size and line height in pixels, and colour.
     const fn metrics(self) -> (Family, FontWeight, f32, f32, Ink) {
         match self {
-            Self::Page => (Family::Sans, FontWeight::SEMIBOLD, 18., 24., Ink::Text),
-            Self::Title => (Family::Sans, FontWeight::SEMIBOLD, 15., 20., Ink::Text),
             Self::Strong => (Family::Sans, FontWeight::MEDIUM, 13., 18., Ink::Text),
             Self::Ui => (Family::Sans, FontWeight::NORMAL, 13., 18., Ink::Text),
             Self::Small => (Family::Sans, FontWeight::NORMAL, 12., 16., Ink::Text2),
-            Self::Heading => (Family::Sans, FontWeight::MEDIUM, 11., 14., Ink::Text3),
-            Self::Label => (Family::Sans, FontWeight::MEDIUM, 12.5, 16., Ink::Text),
-            Self::Badge => (Family::Sans, FontWeight::MEDIUM, 11., 14., Ink::Text2),
+            Self::Heading => (Family::Sans, FontWeight::MEDIUM, 12., 16., Ink::Text3),
+            Self::Badge => (Family::Sans, FontWeight::MEDIUM, 12., 16., Ink::Text2),
             Self::Data => (Family::Mono, FontWeight::NORMAL, 12., 16., Ink::Text2),
         }
     }

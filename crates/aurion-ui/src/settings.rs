@@ -632,7 +632,7 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
                 .flex_col()
                 .pb(theme::SPACE_24)
                 .child(
-                    Face::Page
+                    Face::Strong
                         .apply(div(), cx)
                         .py(theme::SPACE_8)
                         .child(category.name()),
