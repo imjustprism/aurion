@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray as _};
+use aurion_engine::render;
 use aurion_proto::{Device, DeviceId, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -26,7 +27,6 @@ use crate::leds;
 use crate::live::{self, Board};
 use crate::model::{self, Shared, kind_icon};
 use crate::palette::pal;
-use crate::render;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row};

@@ -1,7 +1,8 @@
 //! Aurion's effect engine: the colour of one LED as a pure function of the time it is given,
 //! where the LED sits and the lighting's parameters.
 //!
-//! Nothing here reads a clock, sleeps, allocates or touches a device. A caller works out each
+//! Nothing here reads a clock, sleeps or touches a device, and nothing allocates once a layout
+//! is worked out. A caller works out each
 //! LED's [`Spot`] with [`spot`] once per layout change and keeps it; each frame it reads the
 //! time once, makes one [`Frame`] per lighting, which works out what every LED of that
 //! lighting shares at that time, and asks the frame for each LED's colour.
@@ -27,6 +28,7 @@
 
 mod effects;
 mod light;
+pub mod render;
 
 use aurion_core::{
     Along, Brightness, DeviceSerial, EffectParams, LedCount, LedIndex, LedPos, Lighting, Millis,

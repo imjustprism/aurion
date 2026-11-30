@@ -12,6 +12,8 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, point, px,
 };
 
+use aurion_engine::render;
+
 use crate::{
     app::Lights,
     kit::badge::{Badge, badge},
@@ -25,7 +27,6 @@ use crate::{
     live::{self, Board},
     model,
     palette::pal,
-    render,
     theme::{self, Face},
 };
 

@@ -1,5 +1,5 @@
-//! Renders each device's lighting into its LED colours through `aurion-engine`, standing in for
-//! the service's engine thread until it exists.
+//! Renders each device's lighting into its LED colours: the one renderer the service's engine
+//! thread and a client's preview share.
 //!
 //! Where each LED sits as an effect sees it (its [`Spot`]) depends only on the layout, so it is
 //! worked out when a device's place, zones or run change and kept; a frame then works out what
@@ -8,21 +8,23 @@
 
 use std::time::Duration;
 
+use crate::{Frame, RoomSpan, Spot, run_spots, spot};
 use aurion_core::layout::Lanes;
 use aurion_core::{
     DeviceSerial, LedCount, LedPos, Lighting, Millis, Rgb8, RoomPoint, RunAcross, Topology,
 };
-use aurion_engine::{Frame, RoomSpan, Spot, run_spots, spot};
 use aurion_proto::{Device, DeviceId, DeviceList, Zone};
 
 /// Returns `elapsed` as the engine's whole milliseconds, held at the clock's last one.
-pub(crate) fn millis(elapsed: Duration) -> Millis {
+#[must_use]
+pub fn millis(elapsed: Duration) -> Millis {
     Millis(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// Returns the box the whole-layout effects run across: around every ready device's box at
 /// its place, or `None` when no ready device has one.
-pub(crate) fn span(list: &DeviceList) -> Option<RoomSpan> {
+#[must_use]
+pub fn span(list: &DeviceList) -> Option<RoomSpan> {
     RoomSpan::of(
         list.devices()
             .iter()
@@ -103,18 +105,18 @@ impl Kept {
 
 /// Renders devices' lighting frame after frame, keeping each device's spots between frames.
 #[derive(Debug, Default)]
-pub(crate) struct Renderer {
+pub struct Renderer {
     /// The kept spots, one entry per device of the list in its order.
     devices: Vec<Kept>,
 }
 
 impl Renderer {
     /// Writes the lighting at time `at` of each device of `list` that `shown` names into its
-    /// LED colours, as the service's engine thread will; `shown` is sorted.
+    /// LED colours; `shown` is sorted.
     ///
     /// A device that is not ready to light (Aurion cannot drive it, or it needs its LED
-    /// counts) keeps its colours, off, as the stage and the Layout page draw it unlit.
-    pub(crate) fn render(&mut self, list: &mut DeviceList, at: Millis, shown: &[DeviceId]) {
+    /// counts) keeps its colours, off, as a client draws it unlit.
+    pub fn render(&mut self, list: &mut DeviceList, at: Millis, shown: &[DeviceId]) {
         let span = span(list);
         self.devices
             .resize_with(list.devices().len(), Kept::default);
@@ -139,7 +141,7 @@ impl Renderer {
 
 /// Writes `lighting` at time `at` into `leds` as one straight run, its LEDs numbered from
 /// `first`, for previewing an effect away from any device.
-pub(crate) fn preview(leds: &mut [Rgb8], lighting: &Lighting, at: Millis, first: u16) {
+pub fn preview(leds: &mut [Rgb8], lighting: &Lighting, at: Millis, first: u16) {
     let count = LedCount::clamped(u16::try_from(leds.len()).unwrap_or(u16::MAX));
     let frame = Frame::new(lighting, at);
     let spots = run_spots(count, DeviceSerial(first), lighting.run);

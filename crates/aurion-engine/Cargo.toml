@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 aurion-core.workspace = true
+# The renderer writes each device of the service's device list.
+aurion-proto.workspace = true
 
 [dev-dependencies]
 # The benches read the clock through aurion-hal's pacing module, the one place that may.

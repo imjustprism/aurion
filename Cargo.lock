@@ -493,6 +493,7 @@ version = "0.0.1"
 dependencies = [
  "aurion-core",
  "aurion-hal",
+ "aurion-proto",
 ]
 
 [[package]]

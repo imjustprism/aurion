@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aurion_core::{EffectKind, Lighting, Millis};
+use aurion_engine::render::{self, Renderer};
 use aurion_proto::{DeviceId, DeviceList};
 use gpui_kit::{
     App, AppContext as _, Bounds, Canvas, ContentMask, Context, Entity, EntityId, IntoElement,
@@ -29,7 +30,6 @@ use gpui_kit::{
 use crate::app::{Boot, Fps, Lights, Motion};
 use crate::pace::{self, Pacer, Rate, Run};
 use crate::palette::on_stage;
-use crate::render::{self, Renderer};
 use crate::theme::Face;
 
 /// Paints a slot from the device model at a time into its bounds.
