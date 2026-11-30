@@ -16,8 +16,8 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, point, px, size,
+    IntoElement, ParentElement as _, Pixels, Point, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, size,
 };
 
 use crate::app::Lights;
@@ -188,9 +188,11 @@ const fn reach(status: Status) -> Reach {
     }
 }
 
-/// Returns the dashed placeholder of `device`, which is not drawn: its name and the badge
-/// saying why, filled under the pointer when a press on it does something (`reach`).
-fn placeholder(device: &Device, reach: Reach, cx: &App) -> Div {
+/// Returns the dashed placeholder of `device`, which is not drawn: its name and the badge.
+///
+/// It fills while the pointer is over its block's `group` when a press on it does something
+/// (`reach`); the block, which has an id, is what tells the hover.
+fn placeholder(device: &Device, (reach, group): (Reach, SharedString), cx: &App) -> Div {
     let why =
         badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
     let block = Face::Small
@@ -210,9 +212,9 @@ fn placeholder(device: &Device, reach: Reach, cx: &App) -> Div {
         .bg(pal(cx).panel)
         .text_center();
     match reach {
-        Reach::Opens => block
-            .cursor_pointer()
-            .hover(|style| style.bg(pal(cx).elevated).border_color(pal(cx).control)),
+        Reach::Opens => block.cursor_pointer().group_hover(group, |style| {
+            style.bg(pal(cx).elevated).border_color(pal(cx).control)
+        }),
         Reach::Inert => block,
     }
     .child(model::friendly_name(device))
@@ -228,12 +230,10 @@ fn device_block(
     cx: &Context<'_, Lights>,
 ) -> AnyElement {
     let (width, height) = shape.size(fan, row_width);
-    let reach = match shape {
-        Shape::Placeholder => reach(device.status()),
-        Shape::Drawn { .. } => Reach::Opens,
-    };
+    let reach = reach(device.status());
+    let group = SharedString::from(format!("stage-device-{}", device.id().get()));
     let content = match shape {
-        Shape::Placeholder => placeholder(device, reach, cx),
+        Shape::Placeholder => placeholder(device, (reach, group.clone()), cx),
         Shape::Drawn { columns, .. } => {
             let mut fans = columns.iter().copied();
             let mut ports = Vec::new();
@@ -267,6 +267,7 @@ fn device_block(
             "stage-device".into(),
             u64::from(device.id().get()),
         ))
+        .group(group)
         .flex_shrink_0()
         .w(px(width))
         .h(px(height))
