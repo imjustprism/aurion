@@ -50,11 +50,13 @@ impl Anchor {
         }
     }
 
-    /// Returns whether a click from here opens its menu: not when the same press, which went
-    /// down at `dismissed`, just closed it, so a press on an open menu's button closes it.
-    pub(crate) fn reopens(self, dismissed: Option<Point<Pixels>>) -> bool {
+    /// Returns whether a click from here opens menu `which`: not when the same press just
+    /// closed that menu, `dismissed` naming the menu it closed and where it went down, so a
+    /// press on an open menu's button closes it, while a press that closed another menu
+    /// still opens this one.
+    pub(crate) fn reopens(self, which: Popover, dismissed: Option<Dismissed>) -> bool {
         match (self, dismissed) {
-            (Self::Press(at), Some(closed)) => at != closed,
+            (Self::Press(at), Some(closed)) => closed != Dismissed { menu: which, at },
             (Self::Press(_) | Self::Under(_), _) => true,
         }
     }
@@ -68,6 +70,15 @@ impl Anchor {
             Self::Under(corner) => corner,
         }
     }
+}
+
+/// The menu a press outside it closed, and where that press went down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Dismissed {
+    /// The menu it closed.
+    pub(crate) menu: Popover,
+    /// Where it went down.
+    pub(crate) at: Point<Pixels>,
 }
 
 /// Returns the menu `which` of `groups` opened from `at`, its corner [`Anchor::corner`], a
@@ -114,7 +125,10 @@ pub(crate) fn menu(
                 popover(which, screen, cx)
                     .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         close(this);
-                        this.dismissed = Some(event.position);
+                        this.dismissed = Some(Dismissed {
+                            menu: which,
+                            at: event.position,
+                        });
                         cx.notify();
                     }))
                     .children(rows),
@@ -139,10 +153,31 @@ mod tests {
     #[test]
     fn a_press_on_the_open_menus_button_closes_it() {
         let here = point(px(18.), px(16.));
-        assert!(!Anchor::Press(here).reopens(Some(here)));
-        assert!(Anchor::Press(here).reopens(Some(point(px(400.), px(300.)))));
-        assert!(Anchor::Press(here).reopens(None));
-        assert!(Anchor::Under(here).reopens(Some(here)));
+        let closed = |menu, at| Some(Dismissed { menu, at });
+        let app = Popover::AppMenu;
+        assert!(!Anchor::Press(here).reopens(app, closed(app, here)));
+        let there = point(px(400.), px(300.));
+        assert!(Anchor::Press(here).reopens(app, closed(app, there)));
+        assert!(Anchor::Press(here).reopens(app, None));
+        assert!(Anchor::Under(here).reopens(app, closed(app, here)));
+    }
+
+    /// Checks that a press that closed the device menu, landing on the app menu's button,
+    /// still opens the app menu at once.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_press_that_closed_another_menu_opens_this_one() {
+        let here = point(px(18.), px(16.));
+        let device = Popover::DeviceMenu(aurion_proto::DeviceId::new(3));
+        let closed = Some(Dismissed {
+            menu: device,
+            at: here,
+        });
+        assert!(Anchor::Press(here).reopens(Popover::AppMenu, closed));
+        assert!(!Anchor::Press(here).reopens(device, closed));
     }
 
     /// Checks that a menu opens a whole row under the press, so a press at a row's very top

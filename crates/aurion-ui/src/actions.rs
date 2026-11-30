@@ -16,6 +16,7 @@ use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window, poi
 
 use crate::app::{Choice, Lights, Motion, Shown, Side};
 use crate::kit::menu::Anchor;
+use crate::kit::popover::Popover;
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
 use crate::palette::{Base, SYSTEM, ThemeId};
@@ -244,7 +245,7 @@ impl Action {
             Self::Motion => lights.toggle_motion(cx),
             Self::ProfileMenu => {
                 let at = menu_anchor(at);
-                if at.reopens(lights.dismissed.take()) {
+                if at.reopens(Popover::ProfileMenu, lights.dismissed.take()) {
                     lights.open_profile_menu(at);
                 }
                 cx.notify();

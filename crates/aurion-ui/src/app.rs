@@ -33,7 +33,7 @@ use crate::fade::{DOCK_FADE, Fades, Surface, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
-use crate::kit::menu::Anchor;
+use crate::kit::menu::{Anchor, Dismissed};
 use crate::kit::select::{Look, SelectState};
 use crate::lighting::{colour_params, level, percent, step_params, swatch_step};
 use crate::live::{self, Board};
@@ -352,9 +352,9 @@ pub(crate) struct Lights {
     pub(crate) chooser: Chooser,
     /// The app menu while it is open, and where.
     pub(crate) app_menu: Option<Anchor>,
-    /// Where the press that last closed a menu went down, so the same press on the menu's
-    /// button does not open it again.
-    pub(crate) dismissed: Option<Point<Pixels>>,
+    /// The menu the press that last closed one closed, and where it went down, so the same
+    /// press on that menu's button does not open it again.
+    pub(crate) dismissed: Option<Dismissed>,
     /// The settings window's state.
     pub(crate) settings: SettingsState,
     /// Where the main window was when last drawn, which the preferences keep.

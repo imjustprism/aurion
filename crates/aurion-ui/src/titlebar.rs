@@ -106,7 +106,7 @@ fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
         .child("Aurion")
         .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
             let at = Anchor::of(event);
-            if at.reopens(this.dismissed.take()) {
+            if at.reopens(Popover::AppMenu, this.dismissed.take()) {
                 this.app_menu = Some(at);
             }
             cx.notify();
