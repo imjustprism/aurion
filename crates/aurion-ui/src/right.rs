@@ -21,7 +21,7 @@ use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, text_input};
 use crate::kit::section::{divider, key_value, section};
 use crate::kit::segmented::{choices, segmented};
-use crate::kit::select::{MIXED, Wiring, select};
+use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::left::resizer;
@@ -328,19 +328,10 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
 /// Returns the "Apply to" section while a device is selected.
 fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
     matches!(screen.pick(), Pick::Device(_)).then(|| {
-        let options = choices(ApplyTo::name)
-            .into_iter()
-            .map(|(label, target)| (SharedString::from(label), target))
-            .collect();
-        let wiring = Wiring {
-            state: |this| &mut this.selects.apply,
-            pick: Lights::set_apply_to,
-            trails: None,
-            none: MIXED,
-        };
-        let select = select(
+        let wiring = wired(|this| &mut this.selects.apply, Lights::set_apply_to);
+        let select = labelled(
             "apply-to",
-            (options, Some(screen.apply_to)),
+            (choices(ApplyTo::name), Some(screen.apply_to)),
             (&screen.selects.apply, wiring),
             screen,
             cx,

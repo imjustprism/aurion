@@ -109,6 +109,8 @@ pub(crate) struct Selects {
     pub(crate) effect: SelectState,
     /// The profile chooser in the titlebar.
     pub(crate) profile: SelectState,
+    /// The direction choice in the Lighting dock.
+    pub(crate) direction: SelectState,
 }
 
 /// A side of the window with a dock; [`VariantArray::VARIANTS`] lists them left first.
@@ -447,6 +449,7 @@ impl Lights {
                 apply: SelectState::new(cx.focus_handle().tab_stop(true)),
                 effect: SelectState::new(cx.focus_handle().tab_stop(true)),
                 profile: SelectState::new(cx.focus_handle().tab_stop(true)),
+                direction: SelectState::new(cx.focus_handle().tab_stop(true)),
             },
             menu: None,
             ring: Press::Idle,

@@ -102,6 +102,16 @@ pub enum Direction {
     Forward,
     /// From the last LED towards the first, or right to left across the layout.
     Backward,
+    /// Top to bottom across the layout; along a device, as [`Direction::Forward`].
+    Down,
+    /// Bottom to top across the layout; along a device, as [`Direction::Backward`].
+    Up,
+    /// From the top-left corner to the bottom-right across the layout; along a device, as
+    /// [`Direction::Forward`].
+    DownRight,
+    /// From the bottom-left corner to the top-right across the layout; along a device, as
+    /// [`Direction::Forward`].
+    UpRight,
 }
 
 impl Direction {
@@ -111,6 +121,21 @@ impl Direction {
         match self {
             Self::Forward => "Forward",
             Self::Backward => "Reverse",
+            Self::Down => "Down",
+            Self::Up => "Up",
+            Self::DownRight => "Diagonal down",
+            Self::UpRight => "Diagonal up",
+        }
+    }
+
+    /// Returns the direction an effect run along one device's LEDs takes for this one.
+    ///
+    /// Forward and Reverse are kept; Down and both diagonals run forward, Up in reverse.
+    #[must_use]
+    pub const fn along_device(self) -> Self {
+        match self {
+            Self::Forward | Self::Down | Self::DownRight | Self::UpRight => Self::Forward,
+            Self::Backward | Self::Up => Self::Backward,
         }
     }
 }
@@ -613,6 +638,33 @@ mod tests {
         assert_eq!(aurora.density, Density::MIDDLE);
         assert!(EffectKind::Wave.uses(ParamId::Size));
         assert!(!EffectKind::Rainbow.uses(ParamId::Colour));
+    }
+
+    /// Checks each direction along a device: the ways along a run kept, the ways across the
+    /// layout mapped to forward or reverse, and the words files write for the new ones.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn directions_map_along_a_device() {
+        let along: Vec<Direction> = Direction::VARIANTS
+            .iter()
+            .map(|direction| direction.along_device())
+            .collect();
+        assert_eq!(
+            along,
+            [
+                Direction::Forward,
+                Direction::Backward,
+                Direction::Forward,
+                Direction::Backward,
+                Direction::Forward,
+                Direction::Forward,
+            ]
+        );
+        assert_eq!(<&str>::from(Direction::DownRight), "down_right");
+        assert_eq!(Direction::UpRight.name(), "Diagonal up");
     }
 
     /// Checks the words saved files write for effects: snake case, one per effect.

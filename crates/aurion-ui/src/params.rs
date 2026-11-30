@@ -5,6 +5,7 @@
 
 use aurion_core::{
     Direction, EffectKind, EffectParams, ParamId, ParamRange, ParamSpec, ParamValue, RunAcross,
+    VariantArray as _,
 };
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
@@ -13,6 +14,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::kit::segmented::{choices, segmented};
+use crate::kit::select::{labelled, wired};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::lighting::LEVELS;
@@ -107,22 +109,50 @@ fn steps(
     Some(row(spec.label, control, cx))
 }
 
-/// Returns the segmented row that sets the direction, labelled as `spec` says.
+/// Returns the directions a select offers while the effect runs as `run` says: every one
+/// across the whole layout, only the ways along a run otherwise.
+fn directions(run: Shared<RunAcross>) -> Vec<Direction> {
+    let across = run == Shared::Same(RunAcross::WholeLayout);
+    Direction::VARIANTS
+        .iter()
+        .copied()
+        .filter(|direction| across || direction.along_device() == *direction)
+        .collect()
+}
+
+/// Returns the select row that sets the direction, labelled as `spec` says.
+///
+/// It offers every direction across the whole layout, and only Forward and Reverse along each
+/// device, where `chosen` shows as the way along a run it gives.
 fn direction(
     spec: &ParamSpec,
     chosen: Direction,
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Div {
-    let options = choices(Direction::name);
-    let control = segmented(
-        "direction",
-        &options,
-        chosen,
-        |this, direction, _, cx| {
-            this.set_param(ParamId::Direction, ParamValue::Direction(direction), cx);
+    let run = screen.shown(cx).run;
+    let offered = directions(run);
+    let shown = if offered.contains(&chosen) {
+        chosen
+    } else {
+        chosen.along_device()
+    };
+    let options = offered
+        .into_iter()
+        .map(|direction| (direction.name(), direction))
+        .collect();
+    let wiring = wired(
+        |this| &mut this.selects.direction,
+        |this, direction, _, app| {
+            this.set_param(ParamId::Direction, ParamValue::Direction(direction), app);
         },
-        (screen, cx),
+    );
+    let control = labelled(
+        "direction",
+        (options, Some(shown)),
+        (&screen.selects.direction, wiring),
+        screen,
+        cx,
     );
     row(spec.label, control, cx)
 }
@@ -181,4 +211,23 @@ pub(crate) fn options(
             .children(rows)
             .into_any_element()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks the directions offered: all six across the whole layout, Forward and Reverse
+    /// along each device or while the devices differ.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn directions_follow_what_the_effect_runs_across() {
+        assert_eq!(directions(Shared::Same(RunAcross::WholeLayout)).len(), 6);
+        let along = [Direction::Forward, Direction::Backward];
+        assert_eq!(directions(Shared::Same(RunAcross::EachDevice)), along);
+        assert_eq!(directions(Shared::Mixed), along);
+    }
 }

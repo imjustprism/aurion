@@ -1,7 +1,7 @@
 //! One small pure function per effect. Shares and phases are integers in `0..=WHOLE`, so a
 //! render is the same on every machine.
 
-use aurion_core::{Direction, EffectParams, Millis, Rgb8, Speed};
+use aurion_core::{Direction, EffectParams, Millis, Rgb8, RunAcross, Speed};
 
 use crate::light::{blend, hash, wheel};
 use crate::{Spot, WHOLE};
@@ -56,12 +56,26 @@ fn triangle(step: u32) -> u32 {
     }
 }
 
-/// Returns the share `spot` sits along its run, from the end `direction` starts at.
+/// Returns the share `spot` sits along `direction`, from where it starts.
+///
+/// That is along the run left to right or back, across the layout top to bottom or back, or
+/// along a diagonal of the layout, the mean of the two. Along a device a direction is first
+/// taken as [`Direction::along_device`] gives.
 fn directed(spot: Spot, direction: Direction) -> u32 {
     let along = u32::from(spot.along.0);
+    let across = u32::from(spot.across.0);
+    let last = u32::from(u16::MAX);
+    let direction = match spot.run {
+        RunAcross::EachDevice => direction.along_device(),
+        RunAcross::WholeLayout => direction,
+    };
     match direction {
         Direction::Forward => along,
-        Direction::Backward => u32::from(u16::MAX) - along,
+        Direction::Backward => last - along,
+        Direction::Down => across,
+        Direction::Up => last - across,
+        Direction::DownRight => u32::midpoint(along, across),
+        Direction::UpRight => u32::midpoint(along, last - across),
     }
 }
 
@@ -223,6 +237,7 @@ mod tests {
             along,
             across: Turn(0),
             seed: 0,
+            run: RunAcross::EachDevice,
         };
         effect_colour(effect, params, Millis(ms), spot)
     }
@@ -246,6 +261,7 @@ mod tests {
             along: QUARTER,
             across: Turn(0),
             seed: 0,
+            run: RunAcross::EachDevice,
         };
         assert_eq!(colour(&lighting, Millis(0), spot), Rgb8::new(100, 50, 20));
     }
@@ -339,6 +355,50 @@ mod tests {
         assert_eq!(at(effect, &reversed(), 0, Turn(0)), SECOND);
     }
 
+    /// Checks every direction across the layout, and the same spot along a device, where the
+    /// ways across become forward or reverse.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn directions_run_across_the_layout_and_along_devices() {
+        let spot = |run| Spot {
+            along: Turn(16_384),
+            across: Turn(49_152),
+            seed: 0,
+            run,
+        };
+        let each = |run| {
+            Direction::VARIANTS
+                .iter()
+                .map(|direction| super::directed(spot(run), *direction))
+                .collect::<Vec<u32>>()
+        };
+        assert_eq!(
+            each(RunAcross::WholeLayout),
+            [16_384, 49_151, 49_152, 16_383, 32_768, 16_383]
+        );
+        assert_eq!(
+            each(RunAcross::EachDevice),
+            [16_384, 49_151, 16_384, 49_151, 16_384, 16_384]
+        );
+        let down = EffectParams {
+            direction: Direction::Down,
+            ..params()
+        };
+        let top = Spot {
+            along: Turn(u16::MAX),
+            across: Turn(0),
+            seed: 0,
+            run: RunAcross::WholeLayout,
+        };
+        assert_eq!(
+            effect_colour(EffectKind::Gradient, &down, Millis(0), top),
+            MAIN
+        );
+    }
+
     /// Checks the comet: its head a quarter along at 500 ms, dimmer just behind it, faint far
     /// behind, and dark ahead of it.
     ///
@@ -371,6 +431,7 @@ mod tests {
                 along: Turn(0),
                 across: Turn(0),
                 seed,
+                run: RunAcross::EachDevice,
             };
             effect_colour(EffectKind::Twinkle, params, Millis(ms), spot)
         };
@@ -422,6 +483,7 @@ mod tests {
             along: QUARTER,
             across: Turn(u16::MAX),
             seed: 0,
+            run: RunAcross::WholeLayout,
         };
         assert_eq!(
             effect_colour(effect, &params(), Millis(0), across),
@@ -443,6 +505,7 @@ mod tests {
                     along: Turn(step.wrapping_mul(65)),
                     across: Turn(step.wrapping_mul(31)),
                     seed: u32::from(step).wrapping_mul(2_654_435_761),
+                    run: RunAcross::WholeLayout,
                 };
                 for ms in [0, 17, 123_456, u64::MAX] {
                     let first = effect_colour(effect, &params(), Millis(ms), spot);

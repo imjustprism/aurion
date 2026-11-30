@@ -63,6 +63,10 @@ pub struct Spot {
     pub across: Turn,
     /// A number fixed for the LED and unrelated to its neighbours', for sparkles.
     pub seed: u32,
+    /// What `along` and `across` measure: one ring or strip of a device, or the whole layout;
+    /// a direction across the layout runs along a device as
+    /// [`aurion_core::Direction::along_device`] says.
+    pub run: RunAcross,
 }
 
 /// The box every LED of a layout sits in, which the whole-layout run is measured across.
@@ -125,12 +129,14 @@ pub fn spot(led: LedPos, run: RunAcross, span: Option<RoomSpan>) -> Spot {
                 along,
                 across,
                 seed,
+                run: RunAcross::WholeLayout,
             }
         }
         (RunAcross::EachDevice | RunAcross::WholeLayout, _, _) => Spot {
             along: Turn::along(led.along),
             across: Turn(0),
             seed,
+            run: RunAcross::EachDevice,
         },
     }
 }

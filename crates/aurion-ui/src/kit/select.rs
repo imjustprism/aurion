@@ -353,6 +353,36 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
         .children(open.map(|menu| div().child(menu)))
 }
 
+/// Returns a select `id` of plain labels over `options`, saying [`MIXED`] while none is
+/// chosen; its state is `current`, which `state` reaches, and `pick` chooses a value.
+pub(crate) fn labelled<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    (options, chosen): (Vec<(&'static str, T)>, Option<T>),
+    (current, wiring): (&SelectState, Wiring<T>),
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let options = options
+        .into_iter()
+        .map(|(label, value)| (SharedString::from(label), value))
+        .collect();
+    select(id, (options, chosen), (current, wiring), screen, cx)
+}
+
+/// Returns the wiring of a select of plain labels: its state reached by `state`, values chosen
+/// by `pick`, [`MIXED`] while none is chosen.
+pub(crate) const fn wired<T>(
+    state: fn(&mut Lights) -> &mut SelectState,
+    pick: fn(&mut Lights, T, &mut Window, &mut Context<'_, Lights>),
+) -> Wiring<T> {
+    Wiring {
+        state,
+        pick,
+        trails: None,
+        none: MIXED,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
