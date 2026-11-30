@@ -25,6 +25,33 @@ pub(crate) const CLOSE_HOVER: Rgba = Rgba {
     b: 28. / 255.,
     a: 1.,
 };
+/// A fan's frame on the always-dark stage. `#0E0E0E`.
+pub(crate) const FAN_FRAME: Rgba = grey(14);
+/// A fan's frame edge and screws, a known strip's stub and the card's outline. `#1F1F1F`.
+pub(crate) const FAN_EDGE: Rgba = grey(31);
+/// The darker of a fan's two blade greys. `#151515`.
+pub(crate) const BLADE_DARK: Rgba = grey(21);
+/// The lighter of a fan's two blade greys. `#1C1C1C`.
+pub(crate) const BLADE_LIGHT: Rgba = grey(28);
+/// A fan's hub. `#111111`.
+pub(crate) const FAN_HUB: Rgba = grey(17);
+
+/// Returns the opaque grey of 8-bit `level`.
+const fn grey(level: u8) -> Rgba {
+    let mut share = 0.;
+    let mut step = 0;
+    while step < level {
+        share += 1.;
+        step += 1;
+    }
+    Rgba {
+        r: share / 255.,
+        g: share / 255.,
+        b: share / 255.,
+        a: 1.,
+    }
+}
+
 /// An LED that is off or too dark to see. The stage is dark in every theme, so this is not a
 /// theme colour. `#1A1A1A`.
 pub(crate) const LED_OFF: Rgb8 = Rgb8::new(26, 26, 26);

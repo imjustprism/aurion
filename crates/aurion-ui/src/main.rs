@@ -12,6 +12,7 @@ mod colour;
 mod fade;
 mod files;
 mod finder;
+mod hardware;
 mod icons;
 mod kit;
 mod leds;
