@@ -174,21 +174,21 @@ fn with_fans(shapes: &[Shape], fan: f32) -> (f32, f32) {
     (width, height)
 }
 
-/// Returns the size of the devices of `shapes` without fans placed as `others`.
+/// Returns the size of the devices of `shapes` without fans placed as `others`; it allocates
+/// nothing, as the fan size is searched for with it.
 fn without_fans(shapes: &[Shape], others: Others) -> (f32, f32) {
-    let sizes: Vec<(f32, f32)> = shapes
-        .iter()
-        .filter(|shape| !shape.has_fans())
-        .map(|shape| shape.size(0., ROW_WIDTH.0))
-        .collect();
-    let widest = sizes.iter().map(|size| size.0).fold(0., f32::max);
-    let tallest = sizes.iter().map(|size| size.1).fold(0., f32::max);
+    let sizes = || {
+        shapes
+            .iter()
+            .filter(|shape| !shape.has_fans())
+            .map(|shape| shape.size(0., ROW_WIDTH.0))
+    };
+    let widest = sizes().map(|size| size.0).fold(0., f32::max);
+    let tallest = sizes().map(|size| size.1).fold(0., f32::max);
     match others {
         Others::Absent => (0., 0.),
-        Others::Row => (spaced(sizes.iter().map(|size| size.0), FAN_GAP), tallest),
-        Others::Beside | Others::Column => {
-            (widest, spaced(sizes.iter().map(|size| size.1), FAN_GAP))
-        }
+        Others::Row => (spaced(sizes().map(|size| size.0), FAN_GAP), tallest),
+        Others::Beside | Others::Column => (widest, spaced(sizes().map(|size| size.1), FAN_GAP)),
     }
 }
 
@@ -224,7 +224,7 @@ fn largest_fan(inner: (f32, f32), shapes: &[Shape], others: Others) -> Fit {
         let (width, height) = extent((fan, others), shapes);
         width <= inner.0 && height <= inner.1
     };
-    let found = (least..=most).rev().map(f32::from).find(|fan| fits(*fan));
+    let found = largest_where(least, most, |fan| fits(f32::from(fan))).map(f32::from);
     Fit {
         fan: found.unwrap_or_else(|| f32::from(least)),
         others,
@@ -234,6 +234,24 @@ fn largest_fan(inner: (f32, f32), shapes: &[Shape], others: Others) -> Fit {
             Room::Scrolls
         },
     }
+}
+
+/// Returns the largest of `least..=most` for which `fits` holds, by binary search, for a
+/// `fits` that holds up to some value and not past it; `None` when it holds for none.
+fn largest_where(least: u16, most: u16, fits: impl Fn(u16) -> bool) -> Option<u16> {
+    if !fits(least) {
+        return None;
+    }
+    let (mut low, mut high) = (least, most);
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if fits(middle) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    Some(low)
 }
 
 /// Returns the arrangement of `shapes` on a stage `width` by `height`.
@@ -369,6 +387,20 @@ mod tests {
                 room: Room::Fits,
             }
         );
+    }
+
+    /// Checks the binary search: the largest value that fits, at either end of the range too,
+    /// and none when even the least does not.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_search_finds_the_largest_fit() {
+        assert_eq!(largest_where(48, 120, |fan| fan <= 87), Some(87));
+        assert_eq!(largest_where(48, 120, |fan| fan <= 500), Some(120));
+        assert_eq!(largest_where(48, 120, |fan| fan <= 48), Some(48));
+        assert_eq!(largest_where(48, 120, |fan| fan < 48), None);
     }
 
     /// Checks a stage too small for everything even at the smallest fan: the arrangement says
