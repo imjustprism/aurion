@@ -719,9 +719,11 @@ counts not set, no device ready for an all-devices command, a parameter the targ
 does not take, or the model's own refusal such as a count over a named header's limit; a value
 of the wrong type cannot be written, since `SetParam` carries a `Param`); the UI says a refusal in plain words that name the device and header
 (`model::refusal`), never an id, in the page header until a command is taken. No view
-changes a device any other way; the one other write is Look again, which replaces the whole
-list with the devices found (`Lights::look_again`), as a service reporting its devices will.
-A service and an assistant will send the same commands.
+changes a device any other way. Linked to the service, `Lights::apply` also sends each command
+it took to the service (`service.rs`), which applies the same command to its own state; the
+state the service sends back replaces the window's copy (section 13). The one other write is
+Look again (`Lights::look_again`): with the samples it loads them afresh; linked, it links
+again. An assistant will send the same commands.
 
 ---
 
@@ -960,10 +962,39 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 ## 12. Open decisions for the owner
 
 - **The UI and the engine.** CLAUDE.md's crate graph says aurion-ui talks to the service only
-  over IPC, and puts aurion-engine under the service. The UI today depends on aurion-engine
-  directly: with no service yet, it renders every preview and the sample devices' LEDs itself
-  (`render.rs`, on GPUI's frame clock in `live.rs`). That keeps one engine and no maths of the
-  UI's own, but it is outside the graph as written. Either the graph allows the UI to use the
-  engine for previews (the stage's LEDs would still come from the service once it exists), or
-  the previews move behind the IPC boundary too. This needs your call; the rules were not
-  edited.
+  over IPC, and puts aurion-engine under the service. The UI depends on aurion-engine directly
+  for its previews: the device renderer now lives once in `aurion_engine::render`, shared with
+  the service's engine thread, and the window renders the service's state on GPUI's frame
+  clock (`live.rs`), since an effect is a pure function of time and state. So aurion-engine
+  depends on aurion-proto (the device list it renders), and aurion-ui on aurion-hal for the
+  pipe and for starting the service (nothing that touches a device). The device itself shows
+  less than the preview: one colour per port, header or card (section 13). These edges are
+  outside the graph as written; this needs your call, and the rules were not edited.
+
+## 13. The service link
+
+The window starts linked to the lighting service (`docs/design/service.md`); `--samples` shows
+the sample devices with no service, for work on the window and the review shots, and
+`--no-devices` the empty state.
+
+- **Reaching it.** A link thread opens this user's pipe; when no service runs it starts
+  `aurion-service` from beside `aurion` (no window), then tries again for up to 10 s. A second
+  connection watches the state. The stage with no devices says what is true: "Connecting to the
+  lighting service", "The lighting service is not available:" and the reason, or, linked, "No
+  supported device is connected". Look again links again. Settings > About says where the
+  devices come from (Samples, or the lighting service and whether it is reachable).
+- **Changes.** A command is applied to the window's copy at once, so the controls answer without
+  a round trip, and sent to the service. A state from the service that arrives while commands
+  are still on their way is held and shown once every command is answered, so a slider never
+  jumps back. A command the service refuses shows its refusal in the page header, and the
+  service's next state is what the window shows.
+- **What the window says of a device.** The devices are the service's, as it found them: the
+  hub's four ports, the board's three headers (`D_LED1` to `D_LED3`) and the card, each one
+  zone of one light. The page header's facts line for a device says how much the device itself
+  shows ("shows one colour per port", "shows one colour per header", "shows one colour for the
+  whole card"), since the preview draws the effect at full detail. A device the service has a
+  driver for but cannot drive says why, in the header and the Lighting dock ("Aurion can't drive
+  the Gigabyte motherboard: it stopped answering"); its status is "Not supported yet" like a
+  device with no driver.
+- **Not verified.** The link has not run against the real service on the owner's machine; the
+  GPUI side of it (the task that hands events to the window) has no automated test.
