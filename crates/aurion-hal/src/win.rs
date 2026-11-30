@@ -9,28 +9,43 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use aurion_core::{ProductId, ReportId, ReportKind, Usage, UsagePage, VendorId};
+use std::time::Duration;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
     CM_Get_Device_Interface_ListW, CR_BUFFER_SMALL, CR_SUCCESS,
 };
 use windows::Win32::Devices::HumanInterfaceDevice::{
     HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetAttributes,
-    HidD_GetFeature, HidD_GetHidGuid, HidD_GetPreparsedData, HidD_GetProductString,
-    HidD_SetFeature, HidP_GetCaps, PHIDP_PREPARSED_DATA,
+    HidD_GetHidGuid, HidD_GetPreparsedData, HidD_GetProductString, HidP_GetCaps,
+    PHIDP_PREPARSED_DATA,
 };
+
 use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    WriteFile,
+    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, OPEN_EXISTING, WriteFile,
 };
+use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
 use windows::core::{GUID, PCWSTR};
 
+use crate::overlapped::{Overlapped, Stalled};
 use crate::{Enumeration, HidError, HidInfo, HidPath, Operation, ReportLengths, pad_report};
 
 /// Times the interface list is re-read when it grows between sizing and reading it.
 const LIST_RETRIES: usize = 4;
 /// UTF-16 units in a product string buffer: the 126 characters USB allows, plus NUL.
 const PRODUCT_UNITS: usize = 127;
+/// The longest one report transfer may take: a USB control or interrupt transfer takes
+/// milliseconds, so a second means the device is gone or stuck.
+const TRANSFER_WAIT: Duration = Duration::from_secs(1);
+/// `IOCTL_HID_SET_FEATURE`, `HID_IN_CTL_CODE(100)` in the WDK's `hidclass.h`.
+///
+/// `CTL_CODE` of device type `FILE_DEVICE_KEYBOARD` (0x0B), function 100, `METHOD_IN_DIRECT` (1),
+/// `FILE_ANY_ACCESS` (0), that is `(0x0B << 16) | (100 << 2) | 1`.
+const IOCTL_HID_SET_FEATURE: u32 = (0x0B << 16) | (100 << 2) | 1;
+/// `IOCTL_HID_GET_FEATURE`, `HID_OUT_CTL_CODE(100)` in `hidclass.h`: as
+/// [`IOCTL_HID_SET_FEATURE`] with `METHOD_OUT_DIRECT` (2).
+const IOCTL_HID_GET_FEATURE: u32 = (0x0B << 16) | (100 << 2) | 2;
 
 /// How an interface is opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,9 +89,9 @@ fn raw(handle: &OwnedHandle) -> HANDLE {
 ///
 /// [`HidError::Io`] when the OS refuses to open it.
 fn open(path: &HidPath, access: Access) -> Result<OwnedHandle, HidError> {
-    let rights = match access {
-        Access::Query => 0,
-        Access::ReadWrite => GENERIC_READ.0 | GENERIC_WRITE.0,
+    let (rights, flags) = match access {
+        Access::Query => (0, FILE_FLAGS_AND_ATTRIBUTES(0)),
+        Access::ReadWrite => (GENERIC_READ.0 | GENERIC_WRITE.0, FILE_FLAG_OVERLAPPED),
     };
     // SAFETY: the path is NUL-terminated UTF-16 that outlives the call.
     let opened = unsafe {
@@ -86,7 +101,7 @@ fn open(path: &HidPath, access: Access) -> Result<OwnedHandle, HidError> {
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             None,
             OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES(0),
+            flags,
             None,
         )
     };
@@ -253,15 +268,16 @@ pub fn enumerate() -> Result<Enumeration, HidError> {
     Ok(found)
 }
 
-/// An open HID interface that reports can be written to and read from.
+/// An open HID interface that reports can be written to and read from, each transfer bounded
+/// in time.
 #[derive(Debug)]
 pub struct HidDevice {
-    /// The interface's handle, opened for reading and writing.
+    /// The interface's handle, opened for overlapped reading and writing.
     handle: OwnedHandle,
     /// What enumeration reported about the interface.
     info: HidInfo,
-    /// Scratch space for padded reports, reused across writes.
-    buf: Vec<u8>,
+    /// The transfer slot, whose buffer holds the padded report.
+    io: Overlapped,
 }
 
 impl HidDevice {
@@ -269,15 +285,17 @@ impl HidDevice {
     ///
     /// # Errors
     ///
-    /// [`HidError::Io`] when the OS refuses to open it, for example because another program holds it exclusively.
+    /// [`HidError::Io`] when the OS refuses to open it, for example because another program
+    /// holds it exclusively.
     pub fn open(info: HidInfo) -> Result<Self, HidError> {
         let handle = open(&info.path, Access::ReadWrite)?;
         let capacity = info.lengths.output.max(info.lengths.feature);
-        Ok(Self {
-            handle,
-            info,
-            buf: Vec::with_capacity(capacity),
-        })
+        let io = Overlapped::new(capacity).map_err(|source| HidError::Io {
+            operation: Operation::Open,
+            path: info.path.clone(),
+            source,
+        })?;
+        Ok(Self { handle, info, io })
     }
 
     /// Returns what enumeration reported about the interface.
@@ -286,68 +304,146 @@ impl HidDevice {
         &self.info
     }
 
-    /// Sends `report` (report id first) as a report of `kind`, zero-padded to the device's length.
+    /// Runs one transfer that `start` begins with the slot's buffer, waiting at most
+    /// [`TRANSFER_WAIT`]; returns the bytes moved.
+    ///
+    /// # Safety
+    ///
+    /// `start` must begin at most one overlapped transfer on the handle it is given, with only
+    /// the buffer and `OVERLAPPED` pointer it is given.
     ///
     /// # Errors
     ///
-    /// [`HidError::NoReport`] or [`HidError::TooLong`] when the report does not
-    /// fit the device, [`HidError::Io`] or [`HidError::ShortWrite`] when the OS call fails.
-    pub fn write(&mut self, kind: ReportKind, report: &[u8]) -> Result<(), HidError> {
-        pad_report(report, kind, self.info.lengths.of(kind), &mut self.buf)?;
+    /// [`HidError::Io`], [`HidError::TimedOut`] or [`HidError::Abandoned`] as the transfer ends.
+    unsafe fn transfer(
+        &mut self,
+        operation: Operation,
+        start: impl FnOnce(HANDLE, &mut Vec<u8>, *mut OVERLAPPED) -> windows::core::Result<()>,
+    ) -> Result<u32, HidError> {
+        let handle = raw(&self.handle);
+        // SAFETY: `start` begins one transfer on `handle`, which `self` keeps open.
+        let ended = unsafe {
+            self.io.run(handle, TRANSFER_WAIT, |buf, block| {
+                start(handle, buf, block)
+            })
+        };
+        let path = || self.info.path.clone();
+        ended.map_err(|stalled| match stalled {
+            Stalled::Os(source) => HidError::Io {
+                operation,
+                path: path(),
+                source,
+            },
+            Stalled::TimedOut => HidError::TimedOut {
+                operation,
+                path: path(),
+            },
+            Stalled::Abandoned => HidError::Abandoned { path: path() },
+        })
+    }
+
+    /// Fills the slot's buffer with `report` zero-padded to `max` bytes; returns its length.
+    ///
+    /// # Errors
+    ///
+    /// [`HidError::NoReport`] or [`HidError::TooLong`] when it does not fit,
+    /// [`HidError::Abandoned`] when the slot was given up.
+    fn fill(&mut self, report: &[u8], kind: ReportKind, max: usize) -> Result<usize, HidError> {
         let path = &self.info.path;
-        match kind {
+        let buf = self
+            .io
+            .buf()
+            .ok_or_else(|| HidError::Abandoned { path: path.clone() })?;
+        pad_report(report, kind, max, buf)?;
+        Ok(buf.len())
+    }
+
+    /// Sends `report` (report id first) as a report of `kind`, zero-padded to the device's
+    /// length.
+    ///
+    /// An output report goes with `WriteFile`, a feature report with
+    /// `IOCTL_HID_SET_FEATURE`, each waited on for at most [`TRANSFER_WAIT`].
+    ///
+    /// # Errors
+    ///
+    /// [`HidError::NoReport`] or [`HidError::TooLong`] when the report does not fit the
+    /// device, [`HidError::Io`], [`HidError::ShortWrite`], [`HidError::TimedOut`] or
+    /// [`HidError::Abandoned`] when the transfer fails.
+    pub fn write(&mut self, kind: ReportKind, report: &[u8]) -> Result<(), HidError> {
+        let len = self.fill(report, kind, self.info.lengths.of(kind))?;
+        let os = os_len(len, Operation::SetFeature, &self.info.path)?;
+        let written = match kind {
             ReportKind::Output => {
-                let mut written = 0_u32;
-                // SAFETY: the buffer and the written count outlive this synchronous call.
-                let result = unsafe {
-                    WriteFile(
-                        raw(&self.handle),
-                        Some(&self.buf),
-                        Some(&raw mut written),
-                        None,
-                    )
+                let start = |handle, buf: &mut Vec<u8>, block| {
+                    // SAFETY: `buf` and `block` live in the slot until the transfer ends.
+                    unsafe { WriteFile(handle, Some(buf), None, Some(block)) }
                 };
-                result.map_err(|e| HidError::Io {
-                    operation: Operation::WriteOutput,
-                    path: path.clone(),
-                    source: e.into(),
-                })?;
-                let written = usize::try_from(written).unwrap_or_default();
-                if written != self.buf.len() {
-                    return Err(HidError::ShortWrite {
-                        written,
-                        len: self.buf.len(),
-                    });
-                }
+                // SAFETY: `start` begins one write on the handle it is given.
+                unsafe { self.transfer(Operation::WriteOutput, start) }?
             }
             ReportKind::Feature => {
-                let len = os_len(self.buf.len(), Operation::SetFeature, path)?;
-                // SAFETY: the buffer is readable for `len` bytes.
-                if !unsafe {
-                    HidD_SetFeature(raw(&self.handle), self.buf.as_ptr().cast::<c_void>(), len)
-                } {
-                    return Err(last_error(Operation::SetFeature, path));
-                }
+                let start = |handle, buf: &mut Vec<u8>, block| {
+                    let input = Some(buf.as_ptr().cast::<c_void>());
+                    // SAFETY: `buf` is readable for `os` bytes and, with `block`, lives in the slot until the transfer ends.
+                    unsafe {
+                        DeviceIoControl(
+                            handle,
+                            IOCTL_HID_SET_FEATURE,
+                            input,
+                            os,
+                            None,
+                            0,
+                            None,
+                            Some(block),
+                        )
+                    }
+                };
+                // SAFETY: `start` begins one feature write on the handle it is given.
+                unsafe { self.transfer(Operation::SetFeature, start) }?;
+                os
             }
+        };
+        let written = usize::try_from(written).unwrap_or_default();
+        if written != len {
+            return Err(HidError::ShortWrite { written, len });
         }
         Ok(())
     }
 
     /// Reads the feature report with id `id`, report id first, at the device's feature length.
     ///
+    /// It goes with `IOCTL_HID_GET_FEATURE`, waited on for at most [`TRANSFER_WAIT`].
+    ///
     /// # Errors
     ///
-    /// [`HidError::NoReport`] when the device has no feature reports, [`HidError::Io`] when the OS call fails.
+    /// [`HidError::NoReport`] when the device has no feature reports, [`HidError::Io`],
+    /// [`HidError::TimedOut`] or [`HidError::Abandoned`] when the transfer fails.
     pub fn read_feature(&mut self, id: ReportId) -> Result<Vec<u8>, HidError> {
-        let max = self.info.lengths.feature;
-        let mut reply = Vec::with_capacity(max);
-        pad_report(&[id.0], ReportKind::Feature, max, &mut reply)?;
-        let len = os_len(reply.len(), Operation::GetFeature, &self.info.path)?;
-        // SAFETY: `reply` is writable for `len` bytes and starts with the report id.
-        if !unsafe { HidD_GetFeature(raw(&self.handle), reply.as_mut_ptr().cast::<c_void>(), len) }
-        {
-            return Err(last_error(Operation::GetFeature, &self.info.path));
-        }
-        Ok(reply)
+        let len = self.fill(&[id.0], ReportKind::Feature, self.info.lengths.feature)?;
+        let os = os_len(len, Operation::GetFeature, &self.info.path)?;
+        let start = |handle, buf: &mut Vec<u8>, block| {
+            let at = buf.as_mut_ptr().cast::<c_void>();
+            // SAFETY: `buf` is readable and writable for `os` bytes and, with `block`, lives in the slot until the transfer ends.
+            unsafe {
+                DeviceIoControl(
+                    handle,
+                    IOCTL_HID_GET_FEATURE,
+                    Some(at.cast_const()),
+                    os,
+                    Some(at),
+                    os,
+                    None,
+                    Some(block),
+                )
+            }
+        };
+        // SAFETY: `start` begins one feature read on the handle it is given.
+        unsafe { self.transfer(Operation::GetFeature, start) }?;
+        let path = &self.info.path;
+        let reply = self
+            .io
+            .buf()
+            .ok_or_else(|| HidError::Abandoned { path: path.clone() })?;
+        Ok(reply.clone())
     }
 }

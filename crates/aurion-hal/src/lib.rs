@@ -13,6 +13,9 @@ use thiserror::Error;
 pub mod gpu;
 #[cfg(windows)]
 mod gpu_win;
+pub mod link;
+#[cfg(windows)]
+mod overlapped;
 pub mod pacing;
 #[cfg(windows)]
 mod win;
@@ -195,6 +198,20 @@ pub enum HidError {
         written: usize,
         /// Bytes in the report.
         len: usize,
+    },
+    /// A transfer did not finish in time and was cancelled; the device is gone or stuck.
+    #[error("{operation} on {path} did not finish in time")]
+    TimedOut {
+        /// The call that took too long.
+        operation: Operation,
+        /// The interface it was made on.
+        path: HidPath,
+    },
+    /// An earlier cancelled transfer never ended, so the interface takes no more.
+    #[error("{path} stopped answering and was given up")]
+    Abandoned {
+        /// The interface.
+        path: HidPath,
     },
 }
 
