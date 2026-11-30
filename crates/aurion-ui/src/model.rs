@@ -1,7 +1,7 @@
 //! What the table and inspector say about the devices: plain names, summary lines, the values
 //! the driven devices share, and which row the keyboard moves to. Pure functions of the model.
 
-use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross};
+use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
     Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
     ProtoError, Status, Topology,
@@ -101,7 +101,19 @@ pub(crate) fn readiness(list: &DeviceList, pick: Pick) -> Readiness {
     }
 }
 
-/// Returns what the ready devices of `list` share.
+/// Returns `lighting`'s parameters as its effect sees them: every one the effect does not take
+/// at its base value, so two lightings that differ only there compare equal.
+fn taken(lighting: Lighting) -> EffectParams {
+    ParamId::VARIANTS
+        .iter()
+        .filter(|id| !lighting.effect.uses(**id))
+        .fold(lighting.params, |params, id| {
+            params.with(EffectParams::BASE.get(*id))
+        })
+}
+
+/// Returns what the ready devices of `list` share; their parameters are compared only where
+/// their effect takes them.
 pub(crate) fn together(list: &DeviceList) -> Together {
     let (count, total) = driven(list).fold((0_u32, 0_u32), |(count, total), lighting| {
         (count + 1, total + u32::from(lighting.brightness.percent()))
@@ -112,7 +124,7 @@ pub(crate) fn together(list: &DeviceList) -> Together {
         .and_then(Brightness::new);
     Together {
         effect: Shared::of(driven(list).map(|lighting| lighting.effect)),
-        params: Shared::of(driven(list).map(|lighting| lighting.params)),
+        params: Shared::of(driven(list).map(taken)),
         colour: Shared::of(driven(list).map(|lighting| lighting.params.colour)),
         brightness: Shared::of(driven(list).map(|lighting| lighting.brightness)),
         run: Shared::of(driven(list).map(|lighting| lighting.run)),
@@ -349,6 +361,40 @@ mod tests {
         assert_eq!(both.mean, Brightness::new(70));
         assert_eq!(together(&DeviceList::default()).mean, None);
         assert_eq!(together(&DeviceList::default()).effect, Shared::None);
+    }
+
+    /// Checks that ready devices share their parameters when they differ only in one their
+    /// effect does not take: two waves with different second colours share, a different speed
+    /// does not.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn shared_parameters_ignore_what_the_effect_does_not_take() {
+        use aurion_core::{Param, Speed};
+        let mut list = counted_samples();
+        let wave = |colour2: Rgb8| Lighting {
+            params: EffectParams::for_effect(EffectKind::Wave).with(Param::Colour2(colour2)),
+            ..Lighting::of(EffectKind::Wave)
+        };
+        for (id, second) in [(1, Rgb8::new(1, 2, 3)), (2, Rgb8::new(30, 20, 10))] {
+            if let Some(lighting) = list.get_mut(DeviceId::new(id)).unwrap().lighting_mut() {
+                *lighting = wave(second);
+            }
+        }
+        let shared = together(&list).params;
+        assert_eq!(
+            shared,
+            Shared::Same(
+                EffectParams::for_effect(EffectKind::Wave)
+                    .with(Param::Colour2(EffectParams::BASE.colour2))
+            )
+        );
+        if let Some(lighting) = list.get_mut(DeviceId::new(2)).unwrap().lighting_mut() {
+            lighting.params = lighting.params.with(Param::Speed(Speed::new(9).unwrap()));
+        }
+        assert_eq!(together(&list).params, Shared::Mixed);
     }
 
     /// Checks what the dock can change: All lights while a device is ready, nothing on an empty
