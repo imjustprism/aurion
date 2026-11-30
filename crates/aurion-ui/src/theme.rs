@@ -190,8 +190,6 @@ impl Face {
 pub(crate) const TITLEBAR: Pixels = px(32.);
 /// A window button's width.
 pub(crate) const WINDOW_BUTTON: Pixels = px(46.);
-/// The tab bar over the centre, and each dock's header row.
-pub(crate) const TAB_BAR: Pixels = px(30.);
 /// A page's header: its title over its facts line.
 pub(crate) const HEADER: Pixels = px(64.);
 /// The room between the window's edge or a panel and what a page shows: the header's sides

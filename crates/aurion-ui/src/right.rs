@@ -407,13 +407,15 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .children(recount)
 }
 
-/// Returns the dock's header: the Lighting and Details control.
+/// Returns the dock's header, as tall as the page header, its Lighting and Details control
+/// centred on the page title's line.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .flex_shrink_0()
-        .items_center()
-        .h(theme::TAB_BAR)
+        .items_start()
+        .h(theme::HEADER)
+        .pt(crate::centre::on_title_line(theme::FIELD))
         .px(theme::SPACE_12)
         .child(segmented(
             "right-tab",

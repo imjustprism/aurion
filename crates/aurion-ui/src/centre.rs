@@ -126,6 +126,14 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
     }
 }
 
+/// Returns how far below the top of a [`theme::HEADER`] row a control `tall` sits so its centre
+/// line is the page title's: the title and facts lines centred in the header, the control
+/// centred on the title line.
+pub(crate) fn on_title_line(tall: Pixels) -> Pixels {
+    let (title, facts) = (Face::Page.line(), Face::Small.line());
+    (theme::HEADER - title - facts) / 2. + (title - tall) / 2.
+}
+
 /// The room the frame rate takes, painted by the live layer while something moves: "999 fps".
 const FPS_WIDTH: Pixels = px(56.);
 
@@ -162,11 +170,6 @@ fn refusals(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
 /// unanswered) at the left; the frame rate when asked for and the details and animation
 /// toggles sit at the right.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let details = Selection::of(
-        &(screen.right.shown(), screen.right_tab),
-        &(Shown::Open, RightTab::Details),
-    );
-    let reduced = Selection::of(&screen.motion, &Motion::Reduced);
     let refused = refusals(screen, cx);
     let facts = refused.is_empty().then(|| {
         Face::Small
@@ -180,10 +183,11 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 screen.saver.saving(),
             ))
     });
+    let text = Face::Page.line() + Face::Small.line();
     div()
         .flex()
         .flex_shrink_0()
-        .items_center()
+        .items_start()
         .gap(theme::SPACE_8)
         .h(theme::HEADER)
         .px(theme::GUTTER)
@@ -193,6 +197,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .flex_col()
                 .flex_1()
                 .min_w_0()
+                .pt((theme::HEADER - text) / 2.)
                 .child(
                     Face::Page
                         .apply(div(), cx)
@@ -202,6 +207,45 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .children(facts)
                 .children(refused),
         )
+        .child(actions(screen, cx))
+}
+
+/// Returns the header's actions, centred on the title's line: the frame rate when asked for,
+/// Show details and Reduce LED animation.
+fn actions(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let details = Selection::of(
+        &(screen.right.shown(), screen.right_tab),
+        &(Shown::Open, RightTab::Details),
+    );
+    let reduced = Selection::of(&screen.motion, &Motion::Reduced);
+    let details = icon_button(
+        "details",
+        (IconName::Info, theme::ICON, Tip::new("Show details")),
+        details,
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        this.show_right_tab(RightTab::Details, cx);
+    }));
+    let pause = icon_button(
+        "motion",
+        (
+            IconName::Pause,
+            theme::ICON,
+            Tip::new("Reduce LED animation"),
+        ),
+        reduced,
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx)));
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .h(theme::COMPACT)
+        .mt(on_title_line(theme::COMPACT))
         .children(match screen.fps {
             Fps::Shown => Some(
                 live::fps_slot(&screen.live)
@@ -210,32 +254,8 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             ),
             Fps::Hidden => None,
         })
-        .child(
-            icon_button(
-                "details",
-                (IconName::Info, theme::ICON, Tip::new("Show details")),
-                details,
-                screen,
-                cx,
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.show_right_tab(RightTab::Details, cx);
-            })),
-        )
-        .child(
-            icon_button(
-                "motion",
-                (
-                    IconName::Pause,
-                    theme::ICON,
-                    Tip::new("Reduce LED animation"),
-                ),
-                reduced,
-                screen,
-                cx,
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx))),
-        )
+        .child(details)
+        .child(pause)
 }
 
 /// Returns the size of the page's card in `window`: the window less the panels and their
@@ -297,6 +317,18 @@ mod tests {
     use aurion_proto::DeviceId;
 
     use super::*;
+
+    /// Checks the inspector's control against the title line: a 28 px control 10 px down,
+    /// a 24 px one 12 px down, so both centre where the 18/24 title does.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn controls_centre_on_the_title_line() {
+        assert_eq!(on_title_line(px(28.)), px(10.));
+        assert_eq!(on_title_line(px(24.)), px(12.));
+    }
 
     /// Checks the Effects page's line against where a click really goes.
     ///
