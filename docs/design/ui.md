@@ -480,6 +480,9 @@ sit at the right. Bodies, each in the page card:
   to do and whether the current effect runs across the whole layout, so the lights show the
   result while a device is dragged.
 - **Settings**: Appearance (theme select), General (reduce LED animation), About (facts).
+  The inspector and its toggle are not beside Settings (`Doc::inspector`), its open state kept
+  for the other pages; the header offers no actions there (`Doc::actions`: details on the
+  lights only, pause where LEDs animate).
 
 ### 5.4 Right dock
 

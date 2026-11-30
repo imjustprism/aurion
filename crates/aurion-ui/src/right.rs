@@ -31,6 +31,7 @@ use crate::palette::pal;
 use crate::params;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
+use crate::workspace::Inspector;
 
 /// The colour ring's diameter.
 const RING: f32 = 128.;
@@ -426,11 +427,18 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         ))
 }
 
-/// Returns the room the right dock takes this frame, its edge included: none while hidden,
-/// its full width while open, and between them as its fade says, so the centre never jumps.
+/// Returns the room the right dock takes this frame, its edge included.
+///
+/// That is none while hidden or on a page without it ([`Inspector::Hidden`]), its full width
+/// while open, and between them as its fade says, so the centre never jumps.
 pub(crate) fn room(screen: &Lights) -> Pixels {
-    let open = screen.right.open(screen.clock, screen.dock_length());
-    (screen.right.width() + theme::HAIRLINE) * open
+    match screen.doc.inspector() {
+        Inspector::Offered => {
+            let open = screen.right.open(screen.clock, screen.dock_length());
+            (screen.right.width() + theme::HAIRLINE) * open
+        }
+        Inspector::Hidden => px(0.),
+    }
 }
 
 /// Returns the right dock, or `None` while it is hidden.

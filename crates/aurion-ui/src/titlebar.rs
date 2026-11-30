@@ -1,5 +1,7 @@
-//! The titlebar: the mark and the name, the profile chooser, a quiet label while the devices
-//! are samples, a drag area, the two panel toggles and the window buttons.
+//! The titlebar: the mark and name, the profile chooser, a sample label, the panel toggles.
+//!
+//! The quiet label shows while the devices are samples; the inspector's toggle shows only on
+//! a page that has the inspector.
 //!
 //! The buttons are Windows caption areas, so the system moves, minimises, maximises and
 //! closes the window, and double-clicking the drag area maximises it.
@@ -20,6 +22,7 @@ use crate::kit::tooltip::Tip;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
+use crate::workspace::Inspector;
 
 /// Returns the toggle for the panel on `side`, bright while the panel is open.
 fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
@@ -135,7 +138,10 @@ pub(crate) fn titlebar(
                 .gap(theme::SPACE_2)
                 .pr(theme::SPACE_8)
                 .child(toggle(screen, Side::Left, cx))
-                .child(toggle(screen, Side::Right, cx)),
+                .children(match screen.doc.inspector() {
+                    Inspector::Offered => Some(toggle(screen, Side::Right, cx)),
+                    Inspector::Hidden => None,
+                }),
         )
         .child(window_button(
             WindowControlArea::Min,
