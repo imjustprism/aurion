@@ -328,7 +328,7 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
         .child(
             div()
                 .text_color(pal(cx).text_3)
-                .child(icon(IconName::ChevronDown, theme::SMALL_ICON)),
+                .child(icon(IconName::ChevronDown, theme::ICON)),
         );
     let open = (state.listing.open == Open::Shown).then(|| {
         menu(

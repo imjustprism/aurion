@@ -9,8 +9,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, Window,
-    WindowControlArea, div, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea,
+    div,
 };
 
 use strum::VariantArray as _;
@@ -19,7 +19,7 @@ use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::chooser::chooser;
 use crate::colour;
-use crate::icons::icon;
+use crate::icons::{MARK, icon};
 use crate::kit::icon_button::{action_button, icon_button};
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
@@ -27,9 +27,7 @@ use crate::kit::tooltip::{Show, Tip};
 use crate::palette::{Base, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
-
-/// The brand mark's ring, its width and its corner radius: a quarter of the 12 px mark.
-const MARK_RING: Pixels = px(3.);
+use gpui_kit::component::Icon;
 
 /// Returns the titlebar's shortcut buttons, left to right: the command palette, then each
 /// panel's toggle, bright while `shown` says the panel is open, left first.
@@ -171,11 +169,10 @@ pub(crate) fn titlebar(
                 .pl(theme::SPACE_6)
                 .pr(theme::SPACE_24)
                 .child(
-                    div()
+                    Icon::default()
+                        .path(MARK)
                         .size(theme::MARK)
-                        .rounded(MARK_RING)
-                        .border(MARK_RING)
-                        .border_color(colour::to_hsla(screen.accent)),
+                        .text_color(colour::to_hsla(screen.accent)),
                 )
                 .child(Face::Strong.apply(div(), cx).child("Aurion")),
         )

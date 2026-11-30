@@ -95,11 +95,11 @@ pub(crate) fn menu_row(
         .children(leading.map(|glyph| {
             div()
                 .text_color(icon_ink(level, cx))
-                .child(icon(glyph, theme::SMALL_ICON))
+                .child(icon(glyph, theme::ICON))
         }))
         .child(div().flex_1().min_w_0().truncate().child(label))
         .children(trail)
         .when(chosen.is_selected(), |row| {
-            row.child(icon(IconName::Check, theme::SMALL_ICON))
+            row.child(icon(IconName::Check, theme::ICON))
         })
 }

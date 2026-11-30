@@ -85,6 +85,6 @@ pub(crate) fn button(
             .active(|style| style.bg(palette.selected)),
     };
     button
-        .children(leading.map(|glyph| icon(glyph, theme::SMALL_ICON)))
+        .children(leading.map(|glyph| icon(glyph, theme::ICON)))
         .child(label)
 }

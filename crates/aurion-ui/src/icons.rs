@@ -1,44 +1,58 @@
-//! The Lucide icons the app draws, and the asset source that serves them: the component
-//! bundle plus the few icons the app adds to it, every one drawn with a 1.5 stroke.
+//! The icons the app draws, and the asset source that serves them.
 //!
-//! Lucide draws on a 24 unit grid with a 2 unit stroke, which at 16 px is a 1.33 px line that
-//! falls between device pixels and reads grey and heavy. A 1.5 unit stroke is exactly 1 px at
-//! 16 px and stays light at 14 px.
-//!
-//! The icons seen most (the navigation, the titlebar and footer strips, the page header) are
-//! drawn for Aurion on a 16 unit grid instead ([`DRAWN`]): shown at 16 px, a unit is a pixel,
-//! straight lines sit on pixel centres, and the 1.2 px stroke stays crisp with fewer details
-//! than Lucide's. Each is served under the name of the Lucide icon it stands for, so
-//! [`IconName`] stays the one table of icons.
+//! Every icon the app shows is drawn for Aurion on a 16 unit grid ([`DRAWN`]), after Lucide's
+//! shapes (ISC) with fewer details: shown at 16 px a unit is a pixel, straight lines sit on
+//! pixel centres, and the 1.2 px stroke with round caps and joins stays crisp. Each is served
+//! under the name of the Lucide icon it stands for, so [`IconName`] stays the one table of
+//! icons. An icon a component draws by itself comes from the component bundle, its 2 unit
+//! Lucide stroke served at 1.5 ([`thinned`]), exactly 1 px at 16 px. The app's mark is one
+//! file, [`MARK`], so replacing it is one file change.
 
 use std::borrow::Cow;
 
-use gpui_kit::assets::{Assets, IconName, icon_assets};
+use gpui_kit::assets::{Assets, IconName};
 use gpui_kit::component::Icon;
 use gpui_kit::{AssetSource, Pixels, SharedString, Styled as _};
 
-icon_assets!(
-    Added,
-    [
-        LayoutGrid,
-        PanelsTopLeft,
-        Fan,
-        CircuitBoard,
-        Gpu,
-        Save,
-        Pencil,
-        Trash,
-        RotateCcw
-    ]
-);
-
 /// The icons drawn for Aurion on a 16 unit grid with a 1.2 unit stroke, served in place of
 /// the Lucide icon each is named for.
-const DRAWN: [(IconName, &[u8]); 10] = [
+const DRAWN: [(IconName, &[u8]); 30] = [
     (
-        IconName::Search,
-        include_bytes!("../assets/icons/search.svg"),
+        IconName::ArrowRight,
+        include_bytes!("../assets/icons/arrow-right.svg"),
     ),
+    (IconName::Check, include_bytes!("../assets/icons/check.svg")),
+    (
+        IconName::ChevronDown,
+        include_bytes!("../assets/icons/chevron-down.svg"),
+    ),
+    (
+        IconName::ChevronRight,
+        include_bytes!("../assets/icons/chevron-right.svg"),
+    ),
+    (
+        IconName::CircuitBoard,
+        include_bytes!("../assets/icons/circuit-board.svg"),
+    ),
+    (IconName::Close, include_bytes!("../assets/icons/close.svg")),
+    (
+        IconName::Contrast,
+        include_bytes!("../assets/icons/contrast.svg"),
+    ),
+    (IconName::Copy, include_bytes!("../assets/icons/copy.svg")),
+    (
+        IconName::Ellipsis,
+        include_bytes!("../assets/icons/ellipsis.svg"),
+    ),
+    (IconName::Fan, include_bytes!("../assets/icons/fan.svg")),
+    (IconName::Gpu, include_bytes!("../assets/icons/gpu.svg")),
+    (IconName::Info, include_bytes!("../assets/icons/info.svg")),
+    (
+        IconName::LayoutGrid,
+        include_bytes!("../assets/icons/layout-grid.svg"),
+    ),
+    (IconName::Menu, include_bytes!("../assets/icons/menu.svg")),
+    (IconName::Minus, include_bytes!("../assets/icons/minus.svg")),
     (
         IconName::PanelLeft,
         include_bytes!("../assets/icons/panel-left.svg"),
@@ -48,25 +62,48 @@ const DRAWN: [(IconName, &[u8]); 10] = [
         include_bytes!("../assets/icons/panel-right.svg"),
     ),
     (
-        IconName::LayoutGrid,
-        include_bytes!("../assets/icons/layout-grid.svg"),
-    ),
-    (
         IconName::PanelsTopLeft,
         include_bytes!("../assets/icons/panels-top-left.svg"),
     ),
-    (IconName::Sun, include_bytes!("../assets/icons/sun.svg")),
+    (IconName::Pause, include_bytes!("../assets/icons/pause.svg")),
+    (
+        IconName::Pencil,
+        include_bytes!("../assets/icons/pencil.svg"),
+    ),
+    (IconName::Plus, include_bytes!("../assets/icons/plus.svg")),
+    (
+        IconName::RefreshCw,
+        include_bytes!("../assets/icons/refresh-cw.svg"),
+    ),
+    (
+        IconName::RotateCcw,
+        include_bytes!("../assets/icons/rotate-ccw.svg"),
+    ),
+    (IconName::Save, include_bytes!("../assets/icons/save.svg")),
+    (
+        IconName::Search,
+        include_bytes!("../assets/icons/search.svg"),
+    ),
     (
         IconName::Settings,
         include_bytes!("../assets/icons/settings.svg"),
     ),
     (
-        IconName::Contrast,
-        include_bytes!("../assets/icons/contrast.svg"),
+        IconName::Settings2,
+        include_bytes!("../assets/icons/settings-2.svg"),
     ),
-    (IconName::Info, include_bytes!("../assets/icons/info.svg")),
-    (IconName::Pause, include_bytes!("../assets/icons/pause.svg")),
+    (
+        IconName::Square,
+        include_bytes!("../assets/icons/square.svg"),
+    ),
+    (IconName::Sun, include_bytes!("../assets/icons/sun.svg")),
+    (IconName::Trash, include_bytes!("../assets/icons/trash.svg")),
 ];
+
+/// The asset path of the app's mark, drawn in the accent beside its name.
+pub(crate) const MARK: &str = "brand/mark.svg";
+/// The app's mark: a 12 unit ring, one file the owner's chosen mark replaces.
+const MARK_SVG: &[u8] = include_bytes!("../assets/mark.svg");
 
 /// Returns the icon drawn for Aurion at asset `path`, if one is.
 fn drawn(path: &str) -> Option<&'static [u8]> {
@@ -92,7 +129,8 @@ fn thinned(svg: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
     }
 }
 
-/// The app's asset source: the icons it adds, then the component bundle.
+/// The app's asset source: the icons drawn for Aurion and its mark, then the component
+/// bundle.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Icons;
 
@@ -101,21 +139,29 @@ impl AssetSource for Icons {
         if let Some(svg) = drawn(path) {
             return Ok(Some(Cow::Borrowed(svg)));
         }
-        let bytes = match Added.load(path)? {
-            Some(bytes) => Some(bytes),
-            None => Assets.load(path)?,
-        };
-        Ok(bytes.map(thinned))
+        if path == MARK {
+            return Ok(Some(Cow::Borrowed(MARK_SVG)));
+        }
+        Ok(Assets.load(path)?.map(thinned))
     }
 
     fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
-        let mut names = Added.list(path)?;
-        names.extend(Assets.list(path)?);
+        let mut names: Vec<SharedString> = DRAWN
+            .iter()
+            .map(|(name, _)| name.path())
+            .filter(|drawn| drawn.starts_with(path))
+            .collect();
+        let bundled: Vec<SharedString> = Assets
+            .list(path)?
+            .into_iter()
+            .filter(|bundled| !names.contains(bundled))
+            .collect();
+        names.extend(bundled);
         Ok(names)
     }
 }
 
-/// Returns the Lucide icon `name` at `size`, in its parent's text colour.
+/// Returns the icon `name` at `size`, in its parent's text colour.
 pub(crate) fn icon(name: IconName, size: Pixels) -> Icon {
     Icon::default().path(name.path()).size(size)
 }
@@ -137,6 +183,28 @@ mod tests {
         assert!(!matches!(Icons.load("icons/not-an-icon.svg"), Ok(Some(_))));
     }
 
+    /// Checks the drawn set: every file on the 16 unit grid with the 1.2 stroke, no name twice,
+    /// and the mark served from its one file.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_drawn_icon_shares_one_grid() {
+        for (index, (name, svg)) in DRAWN.iter().enumerate() {
+            let text = std::str::from_utf8(svg).unwrap();
+            assert!(text.contains(r#"viewBox="0 0 16 16""#), "{}", name.path());
+            assert!(text.contains(r#"stroke-width="1.2""#), "{}", name.path());
+            assert!(DRAWN.iter().skip(index + 1).all(|(other, _)| other != name));
+        }
+        let mark = Icons.load(MARK).unwrap().unwrap();
+        assert!(
+            std::str::from_utf8(&mark)
+                .unwrap()
+                .contains(r#"viewBox="0 0 12 12""#)
+        );
+    }
+
     /// Checks that the icons drawn for Aurion are served on their 16 unit grid in place of
     /// Lucide's, the contrast one among them though the bundle lacks it, and a Lucide one
     /// still on its own.
@@ -152,18 +220,18 @@ mod tests {
         };
         assert!(text(IconName::Search).contains(r#"viewBox="0 0 16 16""#));
         assert!(text(IconName::Contrast).contains(r#"stroke-width="1.2""#));
-        assert!(text(IconName::Copy).contains(r#"viewBox="0 0 24 24""#));
+        assert!(text(IconName::Bell).contains(r#"viewBox="0 0 24 24""#));
         assert_eq!(drawn("icons/search.svg"), drawn(&IconName::Search.path()));
     }
 
-    /// Checks that icons are served with the thin stroke and nothing else changes.
+    /// Checks that a bundled icon is thinned to the 1.5 stroke and nothing else changes.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn icons_are_drawn_thin() {
-        let svg = Icons.load(&IconName::Close.path()).unwrap().unwrap();
+        let svg = thinned(Assets.load(&IconName::Close.path()).unwrap().unwrap());
         assert_eq!(
             std::str::from_utf8(&svg).unwrap(),
             concat!(

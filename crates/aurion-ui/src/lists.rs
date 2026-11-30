@@ -90,7 +90,7 @@ pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &Ap
 /// each followed by a gap, less the row's pull to the left; the All lights row and the zone
 /// rows line up with it.
 fn name_start() -> Pixels {
-    theme::SMALL_ICON + theme::SPACE_6 + theme::DOT + theme::SPACE_6 - theme::SPACE_4
+    theme::ICON + theme::SPACE_6 + theme::DOT + theme::SPACE_6 - theme::SPACE_4
 }
 
 /// Returns an LED count as a list row shows it at its right: plain, muted, tabular.
@@ -176,7 +176,7 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
             } else {
                 IconName::ChevronRight
             },
-            theme::SMALL_ICON,
+            theme::ICON,
         ));
     let content = |level| {
         row_content()
@@ -394,12 +394,12 @@ pub(crate) fn running(effect: EffectKind, shown: Shared<EffectKind>) -> Selectio
 pub(crate) fn check_slot(chosen: Selection, cx: &App) -> Div {
     div()
         .flex_shrink_0()
-        .w(theme::SMALL_ICON)
+        .w(theme::ICON)
         .text_color(pal(cx).text)
         .children(
             chosen
                 .is_selected()
-                .then(|| icon(IconName::Check, theme::SMALL_ICON)),
+                .then(|| icon(IconName::Check, theme::ICON)),
         )
 }
 
