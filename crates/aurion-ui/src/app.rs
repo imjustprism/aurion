@@ -658,17 +658,9 @@ impl Lights {
                 self.setup = None;
                 self.sync_controls(window, cx);
             }
-            Err(CommandError::UnknownDevice(_) | CommandError::NotDrivable(_)) => {
-                self.setup = None;
-            }
-            Err(
-                CommandError::TooManyLeds { .. }
-                | CommandError::StripCountMismatch { .. }
-                | CommandError::CountsNotSet(_)
-                | CommandError::Param(_),
-            ) => {
+            Err(error) => {
                 if let Some(open) = self.setup.as_mut() {
-                    open.refuse_all();
+                    open.refuse(error);
                 }
             }
         }

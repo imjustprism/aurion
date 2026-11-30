@@ -352,7 +352,9 @@ path, Show details and Reduce LED animation. Bodies:
   under in a row, or under in a column; the fan size is the largest whole pixel from 48 to 120
   at which every block, sized as drawn, fits. A device that needs LED
   counts shows the count form (one number input per header, with its printed label as a count
-  badge; Up, Down and the wheel step within the header's range).
+  badge, empty with the header's range as its placeholder until a count is entered, so saving
+  never records a count nobody typed; Up, Down and the wheel step within the header's range).
+  A refusal is said under the form, one line per cause.
 - **Effects** (Ctrl+2 or the Effects tab): every effect as one 48 px row: a live 20-LED strip,
   its name over one line on what it looks like, and a count badge of its options. Clicking a row
   opens the effect's tab.

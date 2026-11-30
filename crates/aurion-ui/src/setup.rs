@@ -1,7 +1,7 @@
 //! The LED count form of section 5.4: a motherboard's headers each take the number of LEDs
 //! the user counted on the strip or fan plugged into it. Nothing lights until it is saved.
 
-use aurion_proto::{Device, DeviceId, LedCount, StripLength, Topology};
+use aurion_proto::{CommandError, Device, DeviceId, LedCount, StripLength, Topology};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, ClickEvent, Context, Div, ElementId, Entity, InteractiveElement as _,
@@ -43,13 +43,15 @@ pub(crate) struct SetupForm {
     device: DeviceId,
     /// One field per strip zone.
     fields: Vec<CountField>,
+    /// Why the model refused the last counts saved, if it did.
+    refusal: Option<CommandError>,
     /// Each field's Enter subscription, held while the form is open.
     _subscriptions: Vec<Subscription>,
 }
 
 impl SetupForm {
     /// Returns the form for device `id` of `screen`, each field holding the header's count, or
-    /// 0 while it has none.
+    /// empty, showing the header's range such as `0–1024`, while it has none.
     pub(crate) fn new(
         screen: &Lights,
         id: DeviceId,
@@ -75,8 +77,12 @@ impl SetupForm {
         let mut fields = Vec::with_capacity(strips.len());
         let mut subscriptions = Vec::with_capacity(strips.len());
         for (name, label, length) in strips {
-            let value = length.count().map_or(0, LedCount::value).to_string();
-            let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+            let range = format!("0\u{2013}{}", length.max().value());
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(range)
+                    .default_value(initial(length))
+            });
             subscriptions.push(cx.subscribe_in(
                 &input,
                 window,
@@ -97,6 +103,7 @@ impl SetupForm {
         Self {
             device: id,
             fields,
+            refusal: None,
             _subscriptions: subscriptions,
         }
     }
@@ -120,11 +127,9 @@ impl SetupForm {
         parsed.into_iter().collect::<Result<_, _>>().ok()
     }
 
-    /// Marks every entry refused as past its header's maximum.
-    pub(crate) fn refuse_all(&mut self) {
-        for field in &mut self.fields {
-            field.refused = Some(NumberError::AboveMax { max: field.max });
-        }
+    /// Records that the model refused the counts for `error`, to say so under the form.
+    pub(crate) const fn refuse(&mut self, error: CommandError) {
+        self.refusal = Some(error);
     }
 
     /// Steps field `index` one count `direction`, held to its header's range.
@@ -187,6 +192,30 @@ fn field_row(index: usize, field: &CountField, window: &Window, cx: &Context<'_,
         ))
 }
 
+/// Returns what a field holds when the form opens: the header's count, or nothing while the
+/// user has not entered one, so a save never records a count nobody typed.
+fn initial(length: StripLength) -> String {
+    length
+        .count()
+        .map_or_else(String::new, |count| count.value().to_string())
+}
+
+/// Returns the line saying why the model refused the counts for `error`.
+fn refusal_line(error: CommandError) -> String {
+    match error {
+        CommandError::UnknownDevice(_) => "This device is gone; nothing was saved.".to_owned(),
+        CommandError::NotDrivable(_) => "Aurion can't drive this device's lights.".to_owned(),
+        CommandError::CountsNotSet(_) => "Enter a count for each header.".to_owned(),
+        CommandError::Param(_) => "That change does not apply to LED counts.".to_owned(),
+        CommandError::TooManyLeds { max, .. } => {
+            format!("A header drives at most {} LEDs.", max.value())
+        }
+        CommandError::StripCountMismatch { expected, got } => format!(
+            "The board has {expected} headers but {got} counts were sent; open the form again."
+        ),
+    }
+}
+
 /// Returns the line saying why `refused` was refused.
 fn reason(refused: NumberError) -> String {
     match refused {
@@ -207,11 +236,13 @@ pub(crate) fn form(
         .fields
         .iter()
         .find_map(|field| field.refused)
-        .map(|refused| {
+        .map(reason)
+        .or_else(|| form.refusal.map(refusal_line))
+        .map(|line| {
             Face::Small
                 .apply(div(), cx)
                 .text_color(pal(cx).red)
-                .child(reason(refused))
+                .child(line)
         });
     let fields = div().flex().flex_col().gap(theme::SPACE_6).children(
         form.fields
@@ -240,4 +271,49 @@ pub(crate) fn form(
         .child(fields)
         .child(save)
         .children(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks that a header with no count opens empty and one with a count opens holding it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn unset_headers_open_empty() {
+        let unset = StripLength::unset(LedCount::clamped(1024));
+        assert_eq!(initial(unset), "");
+        let set = unset.with_count(LedCount::clamped(30)).unwrap();
+        assert_eq!(initial(set), "30");
+    }
+
+    /// Checks that each way the model refuses counts has its own line, the wrong number of
+    /// counts no longer said to be too many LEDs.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn each_refusal_says_its_own_cause() {
+        let mismatch = CommandError::StripCountMismatch {
+            expected: 3,
+            got: 2,
+        };
+        assert_eq!(
+            refusal_line(mismatch),
+            "The board has 3 headers but 2 counts were sent; open the form again."
+        );
+        let too_many = CommandError::TooManyLeds {
+            count: LedCount::clamped(30),
+            max: LedCount::clamped(20),
+        };
+        assert_eq!(refusal_line(too_many), "A header drives at most 20 LEDs.");
+        assert_eq!(
+            refusal_line(CommandError::UnknownDevice(DeviceId::new(4))),
+            "This device is gone; nothing was saved."
+        );
+    }
 }
