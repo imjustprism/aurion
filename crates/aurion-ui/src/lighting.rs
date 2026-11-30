@@ -168,10 +168,17 @@ impl Lights {
         self.sync_controls(window, cx);
     }
 
-    /// Applies `effect` to every device that is ready to light.
-    pub(crate) fn apply_effect_to_all(&mut self, effect: EffectKind, cx: &mut Context<'_, Self>) {
+    /// Applies `effect` to every device that is ready to light, and shows the selection's
+    /// parameters on the controls.
+    pub(crate) fn apply_effect_to_all(
+        &mut self,
+        effect: EffectKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let target = Target::AllDevices;
         self.send(&Command::SetEffect { target, effect }, cx);
+        self.sync_controls(window, cx);
     }
 
     /// Applies the selected device's whole lighting to every device that is ready to light.

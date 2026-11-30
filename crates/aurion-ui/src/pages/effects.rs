@@ -189,8 +189,8 @@ pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>)
                 None,
                 cx,
             )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.apply_effect_to_all(effect, cx);
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                this.apply_effect_to_all(effect, win, cx);
             })),
         )
         .into_any_element()
