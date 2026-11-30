@@ -25,9 +25,11 @@ pub(crate) enum FileError {
     Io(#[from] std::io::Error),
 }
 
-/// Returns the paths of the TOML files in `dir`: the first `most` it lists whose extension is
-/// `toml` in any case, in name order, and why any entry was passed over; a missing folder
-/// gives none and says nothing.
+/// Returns the paths of the TOML files in `dir`: the first `most` by name of those whose
+/// extension is `toml` in any case, and why any entry was passed over; a missing folder gives
+/// none and says nothing.
+///
+/// Which files are kept never depends on the order the file system lists them in.
 pub(crate) fn toml_files(dir: &Path, most: usize) -> (Vec<PathBuf>, Vec<(PathBuf, FileError)>) {
     let mut refused = Vec::new();
     let entries = match std::fs::read_dir(dir) {
@@ -42,7 +44,7 @@ pub(crate) fn toml_files(dir: &Path, most: usize) -> (Vec<PathBuf>, Vec<(PathBuf
             );
         }
     };
-    let mut paths = Vec::with_capacity(most);
+    let mut paths = Vec::new();
     for entry in entries.take(MAX_ENTRIES) {
         let path = match entry {
             Ok(entry) => entry.path(),
@@ -54,17 +56,34 @@ pub(crate) fn toml_files(dir: &Path, most: usize) -> (Vec<PathBuf>, Vec<(PathBuf
         let toml = path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));
-        if !toml {
-            continue;
+        if toml {
+            paths.push(path);
         }
-        if paths.len() == most {
-            refused.push((dir.to_path_buf(), FileError::TooMany(most)));
-            break;
-        }
-        paths.push(path);
     }
-    paths.sort();
+    if first_by_name(&mut paths, most) == Cut::Cut {
+        refused.push((dir.to_path_buf(), FileError::TooMany(most)));
+    }
     (paths, refused)
+}
+
+/// Whether a list was cut short.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cut {
+    /// Every path was kept.
+    Whole,
+    /// Some paths were dropped.
+    Cut,
+}
+
+/// Sorts `paths` by name and keeps the first `most`, saying whether any were dropped.
+fn first_by_name(paths: &mut Vec<PathBuf>, most: usize) -> Cut {
+    paths.sort();
+    if paths.len() > most {
+        paths.truncate(most);
+        Cut::Cut
+    } else {
+        Cut::Whole
+    }
 }
 
 /// Returns the bytes of the plain file at `path`, reading at most one byte past `most`, so a
@@ -140,6 +159,24 @@ pub(crate) mod tests {
         }
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// Checks the cap on files: whatever order they are listed in, the first by name are kept,
+    /// and a cut is said.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_cap_keeps_the_first_by_name() {
+        let mut listed: Vec<PathBuf> = ["c.toml", "a.toml", "d.toml", "b.toml"]
+            .map(PathBuf::from)
+            .to_vec();
+        assert_eq!(first_by_name(&mut listed, 2), Cut::Cut);
+        assert_eq!(listed, [PathBuf::from("a.toml"), PathBuf::from("b.toml")]);
+        let mut few = vec![PathBuf::from("z.toml"), PathBuf::from("y.toml")];
+        assert_eq!(first_by_name(&mut few, 2), Cut::Whole);
+        assert_eq!(few, [PathBuf::from("y.toml"), PathBuf::from("z.toml")]);
     }
 
     /// Checks a capped read: a file at the cap is read whole, one past it gives one byte more

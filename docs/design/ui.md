@@ -266,7 +266,9 @@ nothing else.
   its accent is kept readable, and whether its stage is inset) follows its centre colour, not
   its base. The name keeps the shared name rules (`names.rs`): trimmed, 1 to 32 characters,
   plain ASCII letters, digits, spaces and punctuation only, so no lookalike or invisible
-  character passes for another name; "System" and every built-in name are taken. The first 32 files the folder lists are read, in name order,
+  character passes for another name; "System" and every built-in name are taken. Of the first 4096 entries the folder lists,
+  the first 32 `.toml` files by name are read, in name order (never the first the file system
+  happens to list),
   each a plain file of at most 16 KiB; more files are reported once. A refused file is skipped
   and reported once on stderr with its cause (not a plain file, too large, not UTF-8, not TOML,
   unknown field, bad colour, duplicate name, bad name), as is a folder that cannot be listed;
