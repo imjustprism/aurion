@@ -7,10 +7,10 @@ use aurion_core::Rgb8;
 use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
 use aurion_proto::Status;
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Div, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, PathBuilder,
-    Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
-    fill, linear_color_stop, linear_gradient, point, px, size,
+    AnyElement, Bounds, ClickEvent, Context, Div, Entity, HitboxBehavior, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    PathBuilder, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
 use crate::app::{ApplyTo, Lights, Press, RightTab, Shown, Side};
@@ -102,8 +102,8 @@ fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, alpha: f32, window:
 fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElement {
     let middle = colour::to_hsla(current);
     canvas(
-        |_, _, _| {},
-        move |bounds, (), window, _| {
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, _| {
             let centre = bounds.center();
             let (outer, inner) = (RING / 2., RING / 2. - RING_WIDTH);
             let alpha = if live.is_selected() { 1. } else { 0.25 };
@@ -115,9 +115,8 @@ fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElem
             }
             let down = entity.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                if let (true, Some(hue)) =
-                    (phase.bubble(), hue_at(centre, outer, inner, event.position))
-                {
+                let reached = phase.bubble() && hitbox.is_hovered(window);
+                if let (true, Some(hue)) = (reached, hue_at(centre, outer, inner, event.position)) {
                     down.update(cx, |this, cx| {
                         this.ring = Press::Held;
                         this.set_hue(hue, window, cx);
