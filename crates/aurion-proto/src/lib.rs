@@ -386,7 +386,7 @@ pub enum ProtoError {
 /// cannot be replaced, so its id stays unique and its place stays inside the layout space; a
 /// device handed out whole could be swapped for one with another's id:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0594
 /// use aurion_proto::{Control, Device, DeviceId, DeviceKind, DeviceList};
 /// let one = |id| Device::new(DeviceId::new(id), String::new(), String::new(),
 ///     DeviceKind::Graphics, Control::Unsupported);

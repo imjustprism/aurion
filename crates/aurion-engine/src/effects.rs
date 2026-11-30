@@ -527,15 +527,62 @@ mod tests {
         );
     }
 
-    /// Checks that every effect gives the same colour for the same inputs, over a thousand
-    /// LEDs and times up to the clock's last millisecond, and never panics.
+    /// Checks that what each effect says of itself is what its function does.
+    ///
+    /// It animates exactly when some LED changes over time, and it is spatial exactly when
+    /// LEDs at different places but with one seed, so sparkles do not count, differ at one
+    /// time.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn every_effect_is_deterministic() {
+    fn effects_say_what_their_functions_do() {
+        let spots: Vec<Spot> = (0..12_u16)
+            .map(|index| Spot {
+                along: Turn(index * 5461),
+                across: Turn(index * 3000),
+                mirror: Turn(u16::MAX - index * 5461),
+                seed: 7,
+                run: RunAcross::WholeLayout,
+            })
+            .collect();
+        let seeded: Vec<Spot> = (0..40_u32)
+            .map(|seed| Spot {
+                seed: seed.wrapping_mul(2_654_435_761),
+                ..spots[3]
+            })
+            .collect();
+        let times = [0, 130, 250, 500, 1000, 2700, 5000];
         for effect in EffectKind::VARIANTS.iter().copied() {
+            let at = |ms: u64, spot: Spot| effect_colour(effect, &params(), Millis(ms), spot);
+            let moves = spots
+                .iter()
+                .chain(&seeded)
+                .any(|spot| times.iter().any(|ms| at(*ms, *spot) != at(0, *spot)));
+            assert_eq!(moves, effect.animates(), "{effect:?} animates");
+            let varies = times
+                .iter()
+                .any(|ms| spots.iter().any(|spot| at(*ms, *spot) != at(*ms, spots[0])));
+            assert_eq!(varies, effect.spatial(), "{effect:?} spatial");
+        }
+    }
+
+    /// Checks that every effect takes any place and any time up to the clock's last
+    /// millisecond without panicking, and that at brightness 0 every one is black there.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_effect_takes_any_time_and_place() {
+        for effect in EffectKind::VARIANTS.iter().copied() {
+            let dark = Lighting {
+                effect,
+                params: params(),
+                brightness: Brightness::new(0).unwrap(),
+                run: RunAcross::WholeLayout,
+            };
             for step in 0..1000_u16 {
                 let spot = Spot {
                     along: Turn(step.wrapping_mul(65)),
@@ -545,8 +592,7 @@ mod tests {
                     run: RunAcross::WholeLayout,
                 };
                 for ms in [0, 17, 123_456, u64::MAX] {
-                    let first = effect_colour(effect, &params(), Millis(ms), spot);
-                    assert_eq!(first, effect_colour(effect, &params(), Millis(ms), spot));
+                    assert_eq!(colour(&dark, Millis(ms), spot), Rgb8::BLACK, "{effect:?}");
                 }
             }
         }
