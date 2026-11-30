@@ -14,8 +14,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, Div, ElementId,
     Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowControlArea, WindowId, WindowOptions, div, px, size,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBounds,
+    WindowControlArea, WindowId, WindowOptions, div, px, size,
 };
 use strum::VariantArray as _;
 
@@ -24,10 +24,12 @@ use crate::app::{Choice, Lights, Motion};
 use crate::fade::Surface;
 use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::row::{list_row, row_content, row_name};
+use crate::kit::select::SelectState;
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
 use crate::kit::switch::switch;
 use crate::live;
+use crate::material::{self, Material, Transparency};
 use crate::palette::{SYSTEM, pal};
 use crate::prefs::Saving;
 use crate::selection::Selection;
@@ -71,6 +73,10 @@ impl Category {
 pub(crate) enum Setting {
     /// The theme select.
     Theme,
+    /// What shows behind the windows.
+    Material,
+    /// How much of it shows through.
+    Transparency,
     /// Reduced LED animation.
     ReduceMotion,
     /// Where the preferences are kept, and whether the last write took.
@@ -95,6 +101,16 @@ impl Setting {
                 Category::Appearance,
                 "Theme",
                 "The window's colours; System follows the Windows light or dark setting.",
+            ),
+            Self::Material => (
+                Category::Appearance,
+                "Window material",
+                "What shows behind the window: nothing, a blur of the desktop, the desktop, or Mica.",
+            ),
+            Self::Transparency => (
+                Category::Appearance,
+                "Transparency",
+                "How much of the material shows through the frame and the panels.",
             ),
             Self::ReduceMotion => (
                 Category::General,
@@ -303,7 +319,7 @@ fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
             cx,
         ))),
         window_min_size: Some(size(px(least_width), px(least_height))),
-        window_background: WindowBackgroundAppearance::Opaque,
+        window_background: lights.read(cx).material.appearance(),
         app_id: Some("aurion".to_owned()),
         ..TitleBar::window_options()
     };
@@ -429,6 +445,36 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
     };
     match setting {
         Setting::Theme => theme_select(screen, cx),
+        Setting::Material => look_select(
+            "material",
+            Material::VARIANTS
+                .iter()
+                .map(|&each| (each.name().into(), each))
+                .collect(),
+            (screen.material, &screen.selects.material),
+            Wiring {
+                state: |this| &mut this.selects.material,
+                pick: Lights::choose_material,
+                trails: None,
+                none: MIXED,
+            },
+            (screen, cx),
+        ),
+        Setting::Transparency => look_select(
+            "transparency",
+            Transparency::VARIANTS
+                .iter()
+                .map(|&each| (each.name().into(), each))
+                .collect(),
+            (screen.transparency, &screen.selects.transparency),
+            Wiring {
+                state: |this| &mut this.selects.transparency,
+                pick: Lights::choose_transparency,
+                trails: None,
+                none: MIXED,
+            },
+            (screen, cx),
+        ),
         Setting::ReduceMotion => switch(
             "reduce-motion",
             "Reduce LED animation",
@@ -480,6 +526,27 @@ fn preferences_lines(shown: Option<&str>, saving: Saving<'_>) -> (String, Option
 /// setting gives now.
 fn preview(choice: Choice, screen: &Lights, cx: &App) -> AnyElement {
     chips(&screen.palette_of(choice, cx.window_appearance()), cx).into_any_element()
+}
+
+/// Returns a select `id` of the window look over `options`, `chosen` shown, as wide as every
+/// setting's control.
+fn look_select<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    options: Vec<(SharedString, T)>,
+    (chosen, state): (T, &SelectState),
+    wiring: Wiring<T>,
+    (screen, cx): (&Lights, &Context<'_, Lights>),
+) -> AnyElement {
+    div()
+        .w(px(CONTROL_WIDTH))
+        .child(select(
+            id,
+            (options, Some(chosen)),
+            (state, wiring),
+            screen,
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// Returns the theme select: System, then every theme on offer, each with its chips.
@@ -603,7 +670,7 @@ fn body(screen: &mut Lights, window: &mut Window, cx: &mut Context<'_, Lights>) 
         .flex()
         .flex_col()
         .size_full()
-        .bg(pal(cx).panel)
+        .bg(material::at(pal(cx).window, screen.alphas().frame))
         .child(titlebar(cx))
         .child(
             div()
@@ -651,7 +718,10 @@ mod tests {
         );
         assert_eq!(
             names(Category::Appearance, ""),
-            [("Appearance", vec!["Theme"])]
+            [(
+                "Appearance",
+                vec!["Theme", "Window material", "Transparency"]
+            )]
         );
     }
 

@@ -19,6 +19,7 @@ use toml::{Table, Value};
 
 use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
 use crate::files::{self, FileError, Ticket, Tickets, Written, from_word, word};
+use crate::material::{Material, Transparency};
 use crate::model::Pick;
 use crate::names;
 use crate::nav::Nav;
@@ -77,6 +78,10 @@ pub(crate) struct Prefs {
     pub(crate) theme: String,
     /// How often the previews repaint.
     pub(crate) motion: Motion,
+    /// What shows behind the window.
+    pub(crate) material: Material,
+    /// How much of it shows through.
+    pub(crate) transparency: Transparency,
     /// The left dock.
     pub(crate) left: Dock,
     /// The right dock.
@@ -105,6 +110,8 @@ impl Default for Prefs {
         Self {
             theme: "Dark".to_owned(),
             motion: Motion::Full,
+            material: Material::Blurred,
+            transparency: Transparency::Default,
             left: open_dock(theme::LEFT_DOCK),
             right: open_dock(theme::RIGHT_DOCK),
             right_tab: RightTab::Lighting,
@@ -184,6 +191,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
             .filter(|name| name.chars().count() <= MAX_THEME_CHARS)
             .map_or(defaults.theme, str::to_owned),
         motion: word_of(&table, "motion").unwrap_or(defaults.motion),
+        material: word_of(&table, "material").unwrap_or(defaults.material),
+        transparency: word_of(&table, "transparency").unwrap_or(defaults.transparency),
         left: dock(table.get("left"), theme::LEFT_DOCK, defaults.left),
         right: dock(table.get("right"), theme::RIGHT_DOCK, defaults.right),
         right_tab: word_of(&table, "right_tab").unwrap_or(defaults.right_tab),
@@ -319,6 +328,8 @@ pub(crate) fn to_toml(prefs: &Prefs) -> Result<String, toml::ser::Error> {
     let mut table = Table::new();
     table.insert("theme".to_owned(), prefs.theme.clone().into());
     table.insert("motion".to_owned(), word(prefs.motion).into());
+    table.insert("material".to_owned(), word(prefs.material).into());
+    table.insert("transparency".to_owned(), word(prefs.transparency).into());
     table.insert("right_tab".to_owned(), word(prefs.right_tab).into());
     table.insert("page".to_owned(), doc_word(prefs.page).into());
     table.insert("left".to_owned(), dock(prefs.left));
@@ -478,6 +489,8 @@ impl Lights {
         Prefs {
             theme,
             motion: self.motion,
+            material: self.material,
+            transparency: self.transparency,
             left: self.left.dock(),
             right: self.right.dock(),
             right_tab: self.right_tab,
@@ -512,6 +525,8 @@ impl Lights {
             self.choice
         };
         self.motion = prefs.motion;
+        self.material = prefs.material;
+        self.transparency = prefs.transparency;
         let length = self.dock_length();
         self.left = Panel::settled(prefs.left, length);
         self.right = Panel::settled(prefs.right, length);
@@ -643,6 +658,8 @@ mod tests {
             profile: Some("Evening".to_owned()),
             theme: "Light".to_owned(),
             motion: Motion::Reduced,
+            material: Material::Mica,
+            transparency: Transparency::Strong,
             left: Dock {
                 shown: Shown::Closed,
                 width: px(300.),
@@ -887,6 +904,45 @@ mod tests {
             std::fs::read_to_string(dir.join(FILE)).unwrap(),
             "theme = \"Paper\"\n"
         );
+    }
+
+    /// Checks the window look in the file: each word read back, the see-through default when
+    /// the keys are missing, and hostile values (a number, an unknown word, a table, a long
+    /// string) left at the default.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_window_look_is_kept_and_checked() {
+        let read = |text: &str| parse(text.as_bytes()).unwrap();
+        let kept = read("material = \"opaque\"\ntransparency = \"subtle\"\n");
+        assert_eq!(
+            (kept.material, kept.transparency),
+            (Material::Opaque, Transparency::Subtle)
+        );
+        let missing = read("theme = \"Dark\"\n");
+        assert_eq!(
+            (missing.material, missing.transparency),
+            (Material::Blurred, Transparency::Default)
+        );
+        let long = "m".repeat(5000);
+        for hostile in [
+            "material = 3\ntransparency = true\n".to_owned(),
+            "material = \"glass\"\ntransparency = \"Strong\"\n".to_owned(),
+            "[material]\nkind = \"mica\"\n".to_owned(),
+            format!("material = \"{long}\"\n"),
+        ] {
+            let prefs = read(&hostile);
+            assert_eq!(
+                (prefs.material, prefs.transparency),
+                (Material::Blurred, Transparency::Default),
+                "{hostile}"
+            );
+        }
+        let text = to_toml(&changed()).unwrap();
+        assert!(text.contains("material = \"mica\""), "{text}");
+        assert!(text.contains("transparency = \"strong\""), "{text}");
     }
 
     /// Checks the folders a shown path will not name: an empty, a relative and a root

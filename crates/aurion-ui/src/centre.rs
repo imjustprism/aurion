@@ -323,7 +323,9 @@ fn centre(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> impl In
         Doc::Layout => pages::layout::doc(screen, window, cx),
     };
     let ground = match screen.doc {
-        Doc::Lights | Doc::Layout => Some(pal(cx).stage),
+        Doc::Lights | Doc::Layout => {
+            Some(crate::material::at(pal(cx).stage, screen.alphas().stage))
+        }
         Doc::Effects | Doc::Effect(_) => None,
     };
     div()

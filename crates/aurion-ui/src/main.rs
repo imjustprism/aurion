@@ -19,6 +19,7 @@ mod left;
 mod lighting;
 mod lists;
 mod live;
+mod material;
 mod model;
 mod names;
 mod nav;
@@ -43,7 +44,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use gpui_kit::component::TitleBar;
-use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{App, Bounds, WindowBounds, WindowOptions, px, size};
 
 use crate::app::{Boot, Fps, Page, Start};
 use crate::prefs::Prefs;
@@ -184,7 +185,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(opening_bounds(&prefs, cx)),
                 window_min_size: Some(size(px(min_width), px(min_height))),
-                window_background: WindowBackgroundAppearance::Opaque,
+                window_background: prefs.material.appearance(),
                 app_id: Some("aurion".to_owned()),
                 ..TitleBar::window_options()
             };

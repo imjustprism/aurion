@@ -20,9 +20,10 @@ use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    Render, ScrollHandle, Styled as _, Subscription, Window, WindowAppearance, div, px,
+    AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollHandle, Styled as _, Subscription, Window,
+    WindowAppearance, div, px,
 };
 
 use crate::actions::{Action, Lit};
@@ -36,6 +37,7 @@ use crate::kit::menu::Anchor;
 use crate::kit::select::SelectState;
 use crate::lighting::{colour_params, level, percent, step_params, swatch_step};
 use crate::live::{self, Board};
+use crate::material::{self, Material, Transparency};
 use crate::model::{self, Accent, Pick, Shared};
 use crate::nav::Nav;
 use crate::pages::layout::{self, units};
@@ -121,6 +123,10 @@ impl ApplyTo {
 pub(crate) struct Selects {
     /// The theme choice in Settings.
     pub(crate) theme: SelectState,
+    /// The window material choice in Settings.
+    pub(crate) material: SelectState,
+    /// The transparency choice in Settings.
+    pub(crate) transparency: SelectState,
     /// The Lighting dock's "Apply to" target.
     pub(crate) apply: SelectState,
     /// The effect choice in the Lighting dock, and on the kit page.
@@ -137,6 +143,8 @@ impl Selects {
         let state = || SelectState::new(cx.focus_handle().tab_stop(true));
         Self {
             theme: state(),
+            material: state(),
+            transparency: state(),
             apply: state(),
             effect: state(),
             profile: state(),
@@ -315,6 +323,12 @@ pub(crate) struct Lights {
     pub(crate) top: Option<DeviceId>,
     /// How often the previews repaint.
     pub(crate) motion: Motion,
+    /// What shows behind the windows.
+    pub(crate) material: Material,
+    /// How much of it shows through.
+    pub(crate) transparency: Transparency,
+    /// The main window, whose background the window look sets.
+    pub(crate) main: AnyWindowHandle,
     /// When the fades' clock started, read from GPUI's own clock.
     pub(crate) epoch: Instant,
     /// The time this view was last rendered, since [`Lights::epoch`].
@@ -505,6 +519,9 @@ impl Lights {
             drag: None,
             top: None,
             motion: defaults.motion,
+            material: defaults.material,
+            transparency: defaults.transparency,
+            main: window.window_handle(),
             epoch: cx.background_executor().now(),
             clock: Duration::ZERO,
             fades: Fades::new(boot.transitions),
@@ -945,7 +962,7 @@ impl Render for Lights {
             .flex()
             .flex_col()
             .size_full()
-            .bg(pal(cx).window)
+            .bg(material::at(pal(cx).window, self.alphas().frame))
             .font_family(cx.theme().font_family.clone())
             .text_color(pal(cx).text)
             .on_key_down(
@@ -969,7 +986,7 @@ impl Render for Lights {
                     .rounded(theme::FRAME)
                     .border(theme::HAIRLINE)
                     .border_color(pal(cx).border)
-                    .bg(pal(cx).panel)
+                    .bg(material::at(pal(cx).panel, self.alphas().container))
                     .overflow_hidden()
                     .children(left::dock(self, cx))
                     .child(centre::content(self, window, cx)),
