@@ -360,21 +360,70 @@ pub(crate) struct Saver {
     pending: Option<(String, Task<()>)>,
     /// Whether a write has failed, so the failure is reported once.
     failed: bool,
+    /// The file as the user is shown it, the account's folders written as `%APPDATA%` or
+    /// `%USERPROFILE%`.
+    shown: String,
+    /// Why the last write failed, while the last write failed.
+    last_error: Option<String>,
+}
+
+/// Whether the preferences are kept, as the Settings page says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Saving<'a> {
+    /// There is no config folder, so nothing is kept.
+    Off,
+    /// They are written to this file, shown without the account's name.
+    To(&'a str),
+    /// The last write failed, for this cause.
+    Failed(&'a str),
+}
+
+/// The environment variables whose folder a shown path names by the variable, so a path never
+/// shows the Windows account's name, each with how it is written.
+const SHOWN_AS: [(&str, &str); 3] = [
+    ("APPDATA", "%APPDATA%"),
+    ("USERPROFILE", "%USERPROFILE%"),
+    ("HOME", "~"),
+];
+
+/// Returns `path` as the user is shown it: under a folder [`SHOWN_AS`] names, by that name,
+/// as the environment variables `var` reads say; else as it is.
+pub(crate) fn shown_path(path: &Path, var: impl Fn(&str) -> Option<OsString>) -> String {
+    SHOWN_AS
+        .iter()
+        .find_map(|(name, written)| {
+            let base = PathBuf::from(var(name)?);
+            let rest = path.strip_prefix(&base).ok()?;
+            Some(format!(
+                "{written}{}{}",
+                std::path::MAIN_SEPARATOR,
+                rest.display()
+            ))
+        })
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 impl Saver {
     /// Returns a saver writing the preference file of the config folder `dir`, or nothing
     /// without one.
     pub(crate) fn new(dir: Option<&Path>) -> Self {
+        let path = dir.map(|dir| dir.join(FILE));
         Self {
-            path: dir.map(|dir| dir.join(FILE)),
+            shown: path.as_deref().map_or_else(String::new, |path| {
+                shown_path(path, |name| std::env::var_os(name))
+            }),
+            path,
             ..Self::default()
         }
     }
 
-    /// Returns the file the preferences are written to, or `None` when nothing is kept.
-    pub(crate) fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+    /// Returns whether the preferences are kept: off, written to their file, or failing.
+    pub(crate) fn saving(&self) -> Saving<'_> {
+        match (&self.path, &self.last_error) {
+            (None, _) => Saving::Off,
+            (Some(_), Some(cause)) => Saving::Failed(cause),
+            (Some(_), None) => Saving::To(&self.shown),
+        }
     }
 }
 
@@ -518,8 +567,10 @@ impl Lights {
 }
 
 impl Saver {
-    /// Reports the first write that failed, once.
+    /// Records how the last write went, so the Settings page says it, and reports the first
+    /// write that failed, once.
     fn wrote(&mut self, written: &std::io::Result<()>) {
+        self.last_error = written.as_ref().err().map(ToString::to_string);
         if let (Err(error), false) = (written, self.failed) {
             self.failed = true;
             crate::report(&format!("preferences could not be saved: {error}"));
@@ -687,6 +738,34 @@ mod tests {
             Some(PrefsError::File(FileError::NotAFile))
         ));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Checks what the Settings page is told: the file under `%APPDATA%` without the account's
+    /// name, a failed write's cause until a write succeeds again, and off with no folder.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn saving_says_the_last_write_and_hides_the_account() {
+        let root = std::env::temp_dir().join("alice");
+        let roaming = root.join("AppData").join("Roaming");
+        let env = |name: &str| (name == "APPDATA").then(|| roaming.clone().into_os_string());
+        let file = roaming.join("Aurion").join(FILE);
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            shown_path(&file, env),
+            format!("%APPDATA%{sep}Aurion{sep}{FILE}")
+        );
+        let elsewhere = std::env::temp_dir().join("shots").join(FILE);
+        assert_eq!(shown_path(&elsewhere, env), elsewhere.display().to_string());
+        let mut saver = Saver::new(Some(&roaming.join("Aurion")));
+        assert!(matches!(saver.saving(), Saving::To(_)));
+        saver.wrote(&Err(std::io::Error::other("disk full")));
+        assert_eq!(saver.saving(), Saving::Failed("disk full"));
+        saver.wrote(&Ok(()));
+        assert!(matches!(saver.saving(), Saving::To(_)));
+        assert_eq!(Saver::new(None).saving(), Saving::Off);
     }
 
     /// Checks the config folder: `APPDATA` first, then `XDG_CONFIG_HOME`, then `HOME`, a

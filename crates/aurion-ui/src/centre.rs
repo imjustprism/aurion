@@ -6,8 +6,6 @@ use gpui_kit::{
     Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use std::path::Path;
-
 use aurion_proto::{DeviceList, Status, Target};
 
 use crate::app::{Fps, Lights, Motion, RightTab, Shown};
@@ -16,6 +14,7 @@ use crate::kit::tooltip::Tip;
 use crate::model::{self, Pick};
 use crate::nav::Nav;
 use crate::palette::pal;
+use crate::prefs::Saving;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row};
@@ -71,12 +70,7 @@ fn effects_line(target: Target, list: &DeviceList) -> String {
 ///
 /// It says what the title does not, such as how many devices and LEDs it shows, a device's
 /// model, whom a click on the Effects page sets, or where the preferences are `saved`.
-fn crumb(
-    doc: Doc,
-    (row, target): (Row, Target),
-    list: &DeviceList,
-    saved: Option<&Path>,
-) -> String {
+fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Saving<'_>) -> String {
     let devices = || model::counted(list.devices().len(), "device", "devices");
     match doc {
         Doc::Lights(Pick::All) => {
@@ -124,10 +118,11 @@ fn crumb(
             line
         }
         Doc::Layout => format!("{} on the layout", devices()),
-        Doc::Settings => saved.map_or_else(
-            || "Not saved: no config folder".to_owned(),
-            |path| format!("Saved to {}", path.display()),
-        ),
+        Doc::Settings => match saved {
+            Saving::Off => "Not saved: no config folder".to_owned(),
+            Saving::To(file) => format!("Saved to {file}"),
+            Saving::Failed(cause) => format!("Not saved: {cause}"),
+        },
     }
 }
 
@@ -182,7 +177,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 screen.doc,
                 (screen.row, screen.target()),
                 screen.model.read(cx),
-                screen.saver.path(),
+                screen.saver.saving(),
             ))
     });
     div()
@@ -319,7 +314,7 @@ mod tests {
             .map(aurion_proto::Device::id)
             .collect();
         let (hub, board, card) = (ids[0], ids[1], ids[2]);
-        let line = |row, target| crumb(Doc::Effects, (row, target), &list, None);
+        let line = |row, target| crumb(Doc::Effects, (row, target), &list, Saving::Off);
         assert_eq!(
             line(Row::Device(hub), Target::AllDevices),
             "Click an effect to set it on 1 ready device"
@@ -334,7 +329,12 @@ mod tests {
         );
         let none = DeviceList::default();
         assert_eq!(
-            crumb(Doc::Effects, (Row::All, Target::AllDevices), &none, None),
+            crumb(
+                Doc::Effects,
+                (Row::All, Target::AllDevices),
+                &none,
+                Saving::Off
+            ),
             "No device is ready to light yet"
         );
     }
@@ -349,13 +349,13 @@ mod tests {
     fn the_breadcrumb_never_repeats_the_tab() {
         let list = crate::sample::devices().unwrap();
         let hub = list.devices().first().unwrap().id();
-        let saved = Path::new("C:/aurion/preferences.toml");
+        let saved = Saving::To("%APPDATA%\\Aurion\\preferences.toml");
         let at = |doc, row: Row| {
             let target = match row.pick() {
                 Pick::All => Target::AllDevices,
                 Pick::Device(id) => Target::Device(id),
             };
-            crumb(doc, (row, target), &list, Some(saved))
+            crumb(doc, (row, target), &list, saved)
         };
         assert_eq!(
             at(Doc::Lights(Pick::All), Row::All),
@@ -378,8 +378,22 @@ mod tests {
             "Effects \u{203a} sets Speed, Direction, Spread"
         );
         assert_eq!(
-            crumb(Doc::Settings, (Row::All, Target::AllDevices), &list, None),
+            crumb(
+                Doc::Settings,
+                (Row::All, Target::AllDevices),
+                &list,
+                Saving::Off
+            ),
             "Not saved: no config folder"
+        );
+        assert_eq!(
+            crumb(
+                Doc::Settings,
+                (Row::All, Target::AllDevices),
+                &list,
+                Saving::Failed("disk full")
+            ),
+            "Not saved: disk full"
         );
         let mut docs = vec![
             Doc::Lights(Pick::All),
