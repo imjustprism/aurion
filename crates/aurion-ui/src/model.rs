@@ -6,6 +6,7 @@ use aurion_proto::{
     Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
     ProtoError, Status, Topology,
 };
+use gpui_kit::assets::IconName;
 
 /// The row the inspector shows: `All lights` or one device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -119,22 +120,29 @@ pub(crate) fn together(list: &DeviceList) -> Together {
     }
 }
 
+/// Returns what the app shows for a kind of device, the one table a new kind is added to:
+/// its name as the user sees it, its short word as in "this card", and its icon.
+const fn kind_facts(kind: DeviceKind) -> (&'static str, &'static str, IconName) {
+    match kind {
+        DeviceKind::FanHub => ("fan hub", "hub", IconName::Fan),
+        DeviceKind::Motherboard => ("motherboard", "board", IconName::CircuitBoard),
+        DeviceKind::Graphics => ("graphics card", "card", IconName::Gpu),
+    }
+}
+
 /// Returns the name of a device kind as the user sees it.
 const fn kind_name(kind: DeviceKind) -> &'static str {
-    match kind {
-        DeviceKind::FanHub => "fan hub",
-        DeviceKind::Motherboard => "motherboard",
-        DeviceKind::Graphics => "graphics card",
-    }
+    kind_facts(kind).0
 }
 
 /// Returns the short word for a kind of device, as in "this card".
 pub(crate) const fn short_name(kind: DeviceKind) -> &'static str {
-    match kind {
-        DeviceKind::FanHub => "hub",
-        DeviceKind::Motherboard => "board",
-        DeviceKind::Graphics => "card",
-    }
+    kind_facts(kind).1
+}
+
+/// Returns the icon of a kind of device.
+pub(crate) const fn kind_icon(kind: DeviceKind) -> IconName {
+    kind_facts(kind).2
 }
 
 /// Returns the device's name in plain words, such as `Lian Li fan hub`.

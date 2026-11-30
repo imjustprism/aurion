@@ -13,8 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{App, Context, Keystroke, SharedString, Window};
 
 use crate::app::{Choice, Lights, Side};
-use crate::lists::kind_icon;
-use crate::model;
+use crate::model::{self, kind_icon};
 use crate::nav::Nav;
 use crate::palette::SYSTEM;
 use crate::profiles::ProfileId;

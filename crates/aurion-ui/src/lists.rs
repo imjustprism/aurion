@@ -26,7 +26,7 @@ use crate::kit::swatch::colour_dot;
 use crate::kit::tooltip::Tip;
 use crate::leds;
 use crate::live::{self, Board, Change};
-use crate::model::{self, Shared};
+use crate::model::{self, Shared, kind_icon};
 use crate::pages::settings::Section;
 use crate::palette::pal;
 use crate::render;
@@ -40,15 +40,6 @@ const STRIP: (usize, f32, f32) = (8, 5., 7.);
 const SNAPSHOT: Duration = Duration::from_millis(1200);
 /// The colour the effect strips use when the selected lights share none.
 pub(crate) const STRIP_COLOUR: Rgb8 = Rgb8::new(255, 122, 26);
-
-/// Returns the icon of a kind of device.
-pub(crate) const fn kind_icon(kind: aurion_proto::DeviceKind) -> IconName {
-    match kind {
-        aurion_proto::DeviceKind::FanHub => IconName::Fan,
-        aurion_proto::DeviceKind::Motherboard => IconName::CircuitBoard,
-        aurion_proto::DeviceKind::Graphics => IconName::Gpu,
-    }
-}
 
 /// Returns a device's colour dot `size` across: its live colour while it lights, the warning
 /// colour when it needs setup, or grey when it is not supported.
