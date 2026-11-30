@@ -122,6 +122,28 @@ impl Fade {
     }
 }
 
+/// A window the fades are drawn in, each asking for its own frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Surface {
+    /// The main window.
+    Main,
+    /// The settings window.
+    Settings,
+}
+
+impl Surface {
+    /// Returns the surface's slot in the per-window counters.
+    const fn slot(self) -> usize {
+        match self {
+            Self::Main => 0,
+            Self::Settings => 1,
+        }
+    }
+}
+
+/// An open popover's fade in, the window that draws it and the render that last drew it.
+type Opened = (Fade, Surface, u64);
+
 /// The colour fades of the controls on screen, keyed by element id, with whether each is
 /// hovered, and the fade in of each open popover.
 ///
@@ -136,12 +158,14 @@ pub(crate) struct Fades {
     length: Duration,
     /// Each control's hover and fade.
     each: RefCell<HashMap<ElementId, (End, Fade)>>,
-    /// Each open popover's fade in, with the render that last drew it.
-    opened: RefCell<HashMap<ElementId, (Fade, u64)>>,
-    /// How many renders have ended, counting the popovers drawn.
-    render: Cell<u64>,
-    /// Whether any fade still moved in the frame being rendered.
-    moving: Cell<bool>,
+    /// Each open popover's fade in, with the window and the render that last drew it.
+    opened: RefCell<HashMap<ElementId, Opened>>,
+    /// The window being drawn now, whose frames the fades it draws ask for.
+    drawing: Cell<Surface>,
+    /// How many renders of each window have ended, counting the popovers drawn.
+    render: [Cell<u64>; 2],
+    /// Whether any fade drawn in each window still moved since its last render ended.
+    moving: [Cell<bool>; 2],
 }
 
 impl Fades {
@@ -152,8 +176,21 @@ impl Fades {
             length: transitions.length(COLOUR_FADE),
             each: RefCell::default(),
             opened: RefCell::default(),
-            render: Cell::new(0),
-            moving: Cell::new(false),
+            drawing: Cell::new(Surface::Main),
+            render: [Cell::new(0), Cell::new(0)],
+            moving: [Cell::new(false), Cell::new(false)],
+        }
+    }
+
+    /// Starts drawing `surface`: the fades drawn until the next call ask for its frames.
+    pub(crate) fn draw_on(&self, surface: Surface) {
+        self.drawing.set(surface);
+    }
+
+    /// Marks the window being drawn as having a fade that still moves.
+    fn mark_moving(&self) {
+        if let Some(moving) = self.moving.get(self.drawing.get().slot()) {
+            moving.set(true);
         }
     }
 
@@ -189,7 +226,7 @@ impl Fades {
         };
         fade.turn(want, now, self.length);
         if fade.moving(now, self.length) {
-            self.moving.set(true);
+            self.mark_moving();
         }
         fade.level(now, self.length)
     }
@@ -200,34 +237,40 @@ impl Fades {
         let Ok(mut opened) = self.opened.try_borrow_mut() else {
             return End::High.level();
         };
-        let render = self.render.get();
-        let (fade, drawn) = opened.entry(key.clone()).or_insert_with(|| {
+        let surface = self.drawing.get();
+        let render = self.renders(surface);
+        let (fade, on, drawn) = opened.entry(key.clone()).or_insert_with(|| {
             let mut fade = Fade::settled(End::Low);
             fade.turn(End::High, now, self.length);
-            (fade, render)
+            (fade, surface, render)
         });
+        *on = surface;
         *drawn = render;
         if fade.moving(now, self.length) {
-            self.moving.set(true);
+            self.mark_moving();
         }
         fade.level(now, self.length)
     }
 
-    /// Returns whether any fade moved since the last [`Fades::take_moving`], leaving that to
-    /// it; a second window drawn over the same fades asks for frames by it.
-    pub(crate) fn moving(&self) -> bool {
-        self.moving.get()
+    /// Returns how many renders of `surface` have ended.
+    fn renders(&self, surface: Surface) -> u64 {
+        self.render.get(surface.slot()).map_or(0, Cell::get)
     }
 
-    /// Returns whether any fade moved since the last call, forgets the popovers this render
-    /// did not draw, and starts the next render's count.
-    pub(crate) fn take_moving(&self) -> bool {
-        let render = self.render.get();
+    /// Returns whether a fade drawn in `surface` moved since the last call for it, forgets
+    /// the popovers of `surface` this render did not draw, and starts its next render's count;
+    /// the other window's fades and popovers are left as they are.
+    pub(crate) fn take_moving(&self, surface: Surface) -> bool {
+        let render = self.renders(surface);
         if let Ok(mut opened) = self.opened.try_borrow_mut() {
-            opened.retain(|_, (_, drawn)| *drawn == render);
+            opened.retain(|_, (_, on, drawn)| *on != surface || *drawn == render);
         }
-        self.render.set(render.wrapping_add(1));
-        self.moving.replace(false)
+        if let Some(count) = self.render.get(surface.slot()) {
+            count.set(render.wrapping_add(1));
+        }
+        self.moving
+            .get(surface.slot())
+            .is_some_and(|moving| moving.replace(false))
     }
 }
 
@@ -300,12 +343,12 @@ mod tests {
         let key = ElementId::Name("row".into());
         assert_eq!(fades.level(&key, End::High, ms(0)), 1.);
         assert_eq!(fades.level(&key, End::Low, ms(0)), 1.);
-        assert!(fades.take_moving());
+        assert!(fades.take_moving(Surface::Main));
         assert!((fades.level(&key, End::Low, ms(70)) - 0.125).abs() < 1e-6);
         assert_eq!(fades.level(&key, End::Low, ms(200)), 0.);
-        assert!(fades.take_moving());
+        assert!(fades.take_moving(Surface::Main));
         assert_eq!(fades.level(&key, End::Low, ms(300)), 0.);
-        assert!(!fades.take_moving());
+        assert!(!fades.take_moving(Surface::Main));
         fades.hover(&key, End::High);
         assert_eq!(fades.level(&key, End::Low, ms(370)), 0.);
         assert!((fades.level(&key, End::Low, ms(440)) - 0.875).abs() < 1e-6);
@@ -322,13 +365,43 @@ mod tests {
         let fades = Fades::new(Transitions::Run);
         let key = ElementId::Name("menu".into());
         assert_eq!(fades.opening(&key, ms(1000)), 0.);
-        assert!(fades.take_moving());
+        assert!(fades.take_moving(Surface::Main));
         assert!((fades.opening(&key, ms(1070)) - 0.875).abs() < 1e-6);
-        assert!(fades.take_moving());
+        assert!(fades.take_moving(Surface::Main));
         assert_eq!(fades.opening(&key, ms(1200)), 1.);
-        assert!(!fades.take_moving());
-        assert!(!fades.take_moving());
+        assert!(!fades.take_moving(Surface::Main));
+        assert!(!fades.take_moving(Surface::Main));
         assert_eq!(fades.opening(&key, ms(2000)), 0.);
+    }
+
+    /// Checks that each window asks for its own frames.
+    ///
+    /// A fade drawn in the settings window leaves the main window's flag clear, and the main
+    /// window's render forgets neither the settings window's flag nor its open popover.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn each_window_asks_for_its_own_frames() {
+        let fades = Fades::new(Transitions::Run);
+        let row = ElementId::Name("settings-row".into());
+        let menu = ElementId::Name("theme-menu".into());
+        fades.draw_on(Surface::Settings);
+        assert_eq!(fades.level(&row, End::Low, ms(0)), 0.);
+        fades.hover(&row, End::High);
+        assert_eq!(fades.level(&row, End::Low, ms(10)), 0.);
+        assert_eq!(fades.opening(&menu, ms(10)), 0.);
+        fades.draw_on(Surface::Main);
+        assert!(!fades.take_moving(Surface::Main));
+        assert!(!fades.take_moving(Surface::Main));
+        fades.draw_on(Surface::Settings);
+        assert!((fades.opening(&menu, ms(80)) - 0.875).abs() < 1e-6);
+        assert!(fades.take_moving(Surface::Settings));
+        fades.draw_on(Surface::Settings);
+        assert_eq!(fades.level(&row, End::Low, ms(500)), 1.);
+        assert_eq!(fades.opening(&menu, ms(500)), 1.);
+        assert!(!fades.take_moving(Surface::Settings));
     }
 
     /// Checks that under reduced motion every fade ends at once and asks for no frames.
@@ -345,7 +418,7 @@ mod tests {
         fades.hover(&key, End::High);
         assert_eq!(fades.level(&key, End::Low, ms(10)), 1.);
         assert_eq!(fades.opening(&ElementId::Name("menu".into()), ms(10)), 1.);
-        assert!(!fades.take_moving());
+        assert!(!fades.take_moving(Surface::Main));
         let mut dock = Fade::settled(End::High);
         dock.turn(End::Low, ms(20), Duration::ZERO);
         assert_eq!(dock.level(ms(20), Duration::ZERO), 0.);

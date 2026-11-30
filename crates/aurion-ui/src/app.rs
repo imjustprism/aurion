@@ -28,7 +28,7 @@ use gpui_kit::{
 use crate::actions::{Action, Lit};
 use crate::chooser::Chooser;
 use crate::colour;
-use crate::fade::{DOCK_FADE, Fades, Transitions};
+use crate::fade::{DOCK_FADE, Fades, Surface, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
@@ -925,6 +925,7 @@ impl Lights {
 impl Render for Lights {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         live::clear(&self.live);
+        self.fades.draw_on(Surface::Main);
         self.form_area.set(None);
         self.clock = cx
             .background_executor()
@@ -970,7 +971,7 @@ impl Render for Lights {
         let moving = [self.left, self.right]
             .iter()
             .any(|panel| panel.moving(self.clock));
-        if self.fades.take_moving() || moving {
+        if self.fades.take_moving(Surface::Main) || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }
         self.keep_prefs(window, cx);

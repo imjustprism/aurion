@@ -21,11 +21,13 @@ use strum::VariantArray as _;
 
 use crate::actions::MAX_QUERY;
 use crate::app::{Choice, Lights, Motion};
+use crate::fade::Surface;
 use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::row::{list_row, row_content, row_name};
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
 use crate::kit::switch::switch;
+use crate::live;
 use crate::palette::{SYSTEM, pal};
 use crate::prefs::Saving;
 use crate::selection::Selection;
@@ -514,6 +516,7 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
 
 /// Returns the window's whole body, built over the app's state in `window`.
 fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+    screen.fades.draw_on(Surface::Settings);
     screen.clock = cx
         .background_executor()
         .now()
@@ -544,8 +547,8 @@ fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEl
                 .child(settings_column(screen, &query, cx)),
         )
         .into_any_element();
-    if screen.fades.moving() {
-        window.request_animation_frame();
+    if screen.fades.take_moving(Surface::Settings) {
+        live::ask_frame(&screen.live, crate::pace::FULL, window);
     }
     element
 }
