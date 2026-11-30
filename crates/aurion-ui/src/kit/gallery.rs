@@ -14,7 +14,7 @@ use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::icon_button::icon_button;
-use crate::kit::input::text_input;
+use crate::kit::input::{Script, text_input};
 use crate::kit::kbd::kbd;
 use crate::kit::popover::popover;
 use crate::kit::row::menu_row;
@@ -28,7 +28,7 @@ use crate::kit::tooltip::Tip;
 use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
-use crate::theme::{self, Face};
+use crate::theme;
 use strum::VariantArray as _;
 
 /// The width of one column of the page.
@@ -158,7 +158,7 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .child(
             line()
                 .child(text_input(
-                    (&screen.hex, screen.hex_entry, Face::Data),
+                    (&screen.hex, screen.hex_entry, Script::Hex),
                     theme::HEX_INPUT_WIDTH,
                     window,
                     cx,

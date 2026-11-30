@@ -16,13 +16,13 @@ use gpui_kit::{
 use crate::actions::{self, Action, score};
 use crate::app::Lights;
 use crate::kit::empty::empty_state;
-use crate::kit::input::{Entry, text_input};
+use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::kbd::kbd;
 use crate::kit::popover::popover;
 use crate::kit::row::menu_row;
 use crate::kit::section::divider;
 use crate::selection::Selection;
-use crate::theme::{self, Face};
+use crate::theme;
 
 /// The palette's width.
 const WIDTH: f32 = 520.;
@@ -193,7 +193,7 @@ pub(crate) fn finder(
             this.close_finder(win, cx);
         }))
         .child(text_input(
-            (&open.input, Entry::Fine, Face::Ui),
+            (&open.input, Entry::Fine, Script::Words),
             px(WIDTH - 10.),
             window,
             cx,

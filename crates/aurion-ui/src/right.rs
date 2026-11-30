@@ -18,7 +18,7 @@ use crate::colour;
 use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
-use crate::kit::input::{Entry, text_input};
+use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::section::{key_code, key_value, section};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
@@ -252,7 +252,7 @@ fn colours(
             .gap(theme::SPACE_8)
             .child(Face::Small.apply(div(), cx).child("Hex"))
             .child(text_input(
-                (&screen.hex, screen.hex_entry, Face::Data),
+                (&screen.hex, screen.hex_entry, Script::Hex),
                 theme::HEX_INPUT_WIDTH,
                 window,
                 cx,

@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::app::Lights;
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::icon_button::icon_button;
-use crate::kit::input::{Entry, text_input};
+use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::menu::{Item, menu};
 use crate::kit::popover::popover;
 use crate::kit::select::{Wiring, select};
@@ -317,7 +317,7 @@ fn naming(open: &Naming, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .gap(theme::SPACE_8)
         .child(Face::Small.apply(div(), cx).child(title))
         .child(text_input(
-            (&open.input, entry, Face::Ui),
+            (&open.input, entry, Script::Words),
             px(POPOVER_WIDTH - 26.),
             window,
             cx,
