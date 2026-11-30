@@ -30,7 +30,7 @@ use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
 use crate::kit::switch::switch;
 use crate::live;
-use crate::material::{self, Material, Transparency};
+use crate::material::{self, Material, SeeThrough, Transparency};
 use crate::palette::{SYSTEM, pal};
 use crate::prefs::Saving;
 use crate::selection::Selection;
@@ -43,6 +43,8 @@ const OPEN: (f32, f32) = (760., 560.);
 const LEAST: (f32, f32) = (600., 420.);
 /// The width of the column holding the search field and the categories.
 const SIDE: f32 = 208.;
+/// What the transparency row says in place of its control while the material is opaque.
+const SOLID_WORDS: &str = "None while the material is opaque";
 /// The widest a setting's control runs.
 const CONTROL_WIDTH: f32 = 200.;
 
@@ -210,6 +212,11 @@ enum Clear {
 }
 
 impl SettingsState {
+    /// Returns the settings window while it is open.
+    pub(crate) const fn window(&self) -> Option<AnyWindowHandle> {
+        self.window
+    }
+
     /// Returns what a hover in window `id` redraws: only that window when it is the settings
     /// window, which is drawn afresh each time, else the app, so the main window's kept
     /// drawing is rebuilt.
@@ -461,21 +468,24 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
             },
             (screen, cx),
         ),
-        Setting::Transparency => look_select(
-            "transparency",
-            Transparency::VARIANTS
-                .iter()
-                .map(|&each| (each.name().into(), each))
-                .collect(),
-            (screen.transparency, &screen.selects.transparency),
-            Wiring {
-                state: |this| &mut this.selects.transparency,
-                pick: Lights::choose_transparency,
-                trails: None,
-                none: MIXED,
-            },
-            (screen, cx),
-        ),
+        Setting::Transparency => match screen.material.see_through() {
+            SeeThrough::Solid => value(SOLID_WORDS.into()),
+            SeeThrough::Shows => look_select(
+                "transparency",
+                Transparency::VARIANTS
+                    .iter()
+                    .map(|&each| (each.name().into(), each))
+                    .collect(),
+                (screen.transparency, &screen.selects.transparency),
+                Wiring {
+                    state: |this| &mut this.selects.transparency,
+                    pick: Lights::choose_transparency,
+                    trails: None,
+                    none: MIXED,
+                },
+                (screen, cx),
+            ),
+        },
         Setting::ReduceMotion => switch(
             "reduce-motion",
             "Reduce LED animation",

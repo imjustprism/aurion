@@ -25,6 +25,15 @@ pub(crate) enum Material {
     Mica,
 }
 
+/// Whether the material shows through the window at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SeeThrough {
+    /// Nothing does: every surface is solid, and the transparency has no effect.
+    Solid,
+    /// The material shows through as the transparency says.
+    Shows,
+}
+
 /// How much of the material shows through; its `&'static str` is the word the preference file
 /// writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
@@ -46,6 +55,14 @@ impl Material {
             Self::Blurred => "Blurred",
             Self::Transparent => "Transparent",
             Self::Mica => "Mica",
+        }
+    }
+
+    /// Returns whether anything shows through the window under this material.
+    pub(crate) const fn see_through(self) -> SeeThrough {
+        match self {
+            Self::Opaque => SeeThrough::Solid,
+            Self::Blurred | Self::Transparent | Self::Mica => SeeThrough::Shows,
         }
     }
 
@@ -123,6 +140,9 @@ impl Lights {
     }
 
     /// Shows `material` behind the main window and the settings window.
+    ///
+    /// `window` is the window the choice was made in, set at once; the app's other open
+    /// window is set through its handle. A window that cannot be set is reported.
     pub(crate) fn choose_material(
         &mut self,
         material: Material,
@@ -130,12 +150,21 @@ impl Lights {
         cx: &mut Context<'_, Self>,
     ) {
         self.material = material;
-        window.set_background_appearance(material.appearance());
-        self.main
-            .update(cx, |_, main, _| {
-                main.set_background_appearance(material.appearance());
-            })
-            .unwrap_or_default();
+        let appearance = material.appearance();
+        window.set_background_appearance(appearance);
+        let here = window.window_handle();
+        let others = [Some(self.main), self.settings.window()]
+            .into_iter()
+            .flatten()
+            .filter(|other| *other != here);
+        for other in others {
+            let set = other.update(cx, |_, other, _| {
+                other.set_background_appearance(appearance);
+            });
+            if let Err(error) = set {
+                crate::report(&format!("the window material could not be set: {error}"));
+            }
+        }
         cx.notify();
     }
 
@@ -163,6 +192,22 @@ mod tests {
     /// Returns `value` rounded to three places, so written-out percentages compare.
     fn three(value: f32) -> f32 {
         (value * 1000.).round() / 1000.
+    }
+
+    /// Checks which materials show through: every one but Opaque, so the transparency is a
+    /// live setting under the three others and not under Opaque.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_opaque_is_solid() {
+        let solid: Vec<Material> = Material::VARIANTS
+            .iter()
+            .copied()
+            .filter(|material| material.see_through() == SeeThrough::Solid)
+            .collect();
+        assert_eq!(solid, [Material::Opaque]);
     }
 
     /// Checks the alphas: solid when opaque, and the frame and the container together 96.5,
