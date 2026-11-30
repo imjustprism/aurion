@@ -16,7 +16,6 @@ use crate::actions;
 use crate::app::Lights;
 use crate::colour;
 use crate::icons::icon;
-use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::empty::empty_state;
 use crate::kit::menu::{Item, menu};
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
@@ -53,12 +52,17 @@ pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &Ap
     }
 }
 
-/// Returns a ready device row's one badge: its effect. A device that is not ready says why
-/// through its dot's colour here, and in a badge on the stage and in the Lighting dock.
-fn device_badge(device: &Device, cx: &App) -> Option<Div> {
-    device
-        .ready_lighting()
-        .map(|lighting| badge(Badge::Neutral, lighting.effect.name(), Dot::Hidden, cx))
+/// Where a device row's name starts after its chevron and dot, so the All lights row and the
+/// zone rows line up with it.
+const NAME_START: Pixels = px(28.);
+
+/// Returns an LED count as a list row shows it at its right: plain, muted, tabular.
+fn row_count(text: String, cx: &App) -> Div {
+    Face::Small
+        .apply(div(), cx)
+        .flex_shrink_0()
+        .text_color(pal(cx).text_3)
+        .child(text)
 }
 
 /// Returns the key of zone `index` of device `device`, unique over every device and zone: the
@@ -109,7 +113,8 @@ fn tree_row(
     .into_any_element()
 }
 
-/// Returns the tree row of `device`: chevron, icon, name, its one badge and its live colour.
+/// Returns the list row of `device`: chevron, its live or status colour as a quiet dot, its
+/// name, and its known LED count at the right.
 fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let id = device.id();
     let open = screen.expanded.contains(&id);
@@ -140,16 +145,19 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
         row_content()
             .ml(-theme::SPACE_4)
             .child(chevron)
-            .child(row_icon(kind_icon(device.kind), level, cx))
-            .child(row_name(model::friendly_name(device), level, cx))
-            .children(device_badge(device, cx))
             .child(device_dot(device, theme::DOT, screen, cx))
+            .child(row_name(model::friendly_name(device), level, cx))
+            .children(
+                device
+                    .led_count()
+                    .map(|count| row_count(count.to_string(), cx)),
+            )
     };
     tree_row(Row::Device(id), content, screen, cx)
 }
 
-/// Returns the tree row of zone `index` of `device`: its name, its header label, and its LED
-/// count.
+/// Returns the list row of zone `index` of `device`, indented under it: its name, its header
+/// label, and its LED count at the right.
 fn zone_row(
     device: &Device,
     index: usize,
@@ -169,23 +177,22 @@ fn zone_row(
     });
     let content = |level| {
         row_content()
-            .pl(theme::SPACE_12 + theme::SPACE_2)
+            .pl(NAME_START - theme::INDENT + theme::SPACE_12)
             .child(row_name(zone.name().to_owned(), level, cx).flex_none())
             .children(label)
             .child(div().flex_1())
-            .child(badge(Badge::Count, count, Dot::Hidden, cx))
+            .child(row_count(count, cx))
     };
     Some(tree_row(Row::Zone(device.id(), index), content, screen, cx))
 }
 
-/// Returns the devices tree under its header: `All lights`, then each device with its zones
+/// Returns the devices list under its label: `All lights`, then each device with its zones
 /// when open.
 pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
     let list = screen.model.read(cx);
     let content = |level| {
         row_content()
-            .pl(theme::SPACE_12 + theme::SPACE_2)
-            .child(row_icon(IconName::LayoutGrid, level, cx))
+            .pl(NAME_START - theme::SPACE_4)
             .child(row_name("All lights", level, cx))
     };
     let mut rows: Vec<AnyElement> = vec![tree_row(Row::All, content, screen, cx)];

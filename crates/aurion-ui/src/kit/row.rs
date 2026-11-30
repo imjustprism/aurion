@@ -1,11 +1,11 @@
-//! The list and tree row: 26 px, an icon, a name and a trailing slot, bright while hovered or
-//! chosen and faintly filled while chosen; and the menu row inside a popover.
+//! The list row: 26 px, an icon, a name and a trailing slot, bright while hovered or chosen
+//! and faintly filled while chosen, indented when nested; and the menu row inside a popover.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, ParentElement as _,
-    SharedString, Stateful, Styled as _, div, px,
+    SharedString, Stateful, Styled as _, div,
 };
 
 use crate::app::Lights;
@@ -16,7 +16,7 @@ use crate::selection::Selection;
 use crate::theme::{self, Face};
 
 /// Returns a row at tree `depth` keyed `id`, holding what `content` makes for its brightness;
-/// inset from its list's edges, with an indent guide when nested.
+/// inset from its list's edges and indented by its depth, with no guide line.
 pub(crate) fn list_row(
     (id, depth): (&ElementId, u8),
     chosen: Selection,
@@ -38,15 +38,6 @@ pub(crate) fn list_row(
         .rounded(theme::RADIUS)
         .when(chosen.is_selected(), |row| row.bg(pal(cx).elevated))
         .cursor_pointer()
-        .children((depth > 0).then(|| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(theme::SPACE_8 + px(7.))
-                .w(theme::HAIRLINE)
-                .bg(pal(cx).border)
-        }))
         .child(content(level))
 }
 
