@@ -87,9 +87,12 @@ pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &Ap
     }
 }
 
-/// Where a device row's name starts after its chevron and dot, so the All lights row and the
-/// zone rows line up with it.
-const NAME_START: Pixels = px(28.);
+/// Returns where a device row's name starts in its content: after the chevron and the dot,
+/// each followed by a gap, less the row's pull to the left; the All lights row and the zone
+/// rows line up with it.
+fn name_start() -> Pixels {
+    theme::SMALL_ICON + theme::SPACE_6 + theme::DOT + theme::SPACE_6 - theme::SPACE_4
+}
 
 /// Returns an LED count as a list row shows it at its right: plain, muted, tabular.
 fn row_count(text: String, cx: &App) -> Div {
@@ -213,7 +216,7 @@ fn zone_row(
     });
     let content = |level| {
         row_content()
-            .pl(NAME_START - theme::INDENT + theme::SPACE_12)
+            .pl(name_start() - theme::INDENT + theme::SPACE_12)
             .child(row_name(zone.name().to_owned(), level, cx).flex_none())
             .children(label)
             .child(div().flex_1())
@@ -228,7 +231,7 @@ pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
     let list = screen.model.read(cx);
     let content = |level| {
         row_content()
-            .pl(NAME_START - theme::SPACE_4)
+            .pl(name_start())
             .child(row_name("All lights", level, cx))
     };
     let mut rows: Vec<AnyElement> = vec![tree_row(Row::All, content, screen, cx)];
