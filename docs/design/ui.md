@@ -377,8 +377,11 @@ dragging their inner edge (left 200 to 420, right 260 to 460).
 ### 5.3 Centre
 
 Tabs with back and forward. The active tab is the centre fill and bright text; the others are on
-the panel fill and dim; tabs shrink to 96 px when the bar is full. The breadcrumb row holds the
-path, Show details and Reduce LED animation. Bodies:
+the panel fill and dim; tabs shrink to 96 px when the bar is full. The breadcrumb row holds what
+the tab's title does not say (`centre::crumb`: the devices and LEDs shown, a device's model,
+zones and LEDs or the zone picked, whom a click on the Effects page sets, an effect's
+options, where the preferences are saved), then Show details and Reduce LED animation.
+Bodies:
 
 - **Stage** (All lights or one device): the selected lights drawn flat. A device that lights is
   drawn from its zones, whatever its kind: a column per zone of fans with its real number of

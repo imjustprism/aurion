@@ -4,10 +4,14 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
+
+use std::path::Path;
+
+use aurion_proto::DeviceList;
 
 use crate::app::{Lights, Motion, RightTab, Shown};
 use crate::icons::icon;
@@ -26,10 +30,10 @@ use crate::{left, pages};
 const TAB_MIN: f32 = 96.;
 
 /// Returns a tab's title and icon.
-fn label(doc: Doc, cx: &App, screen: &Lights) -> (String, IconName) {
+fn label(doc: Doc, list: &DeviceList) -> (String, IconName) {
     match doc {
         Doc::Lights(Pick::All) => ("All lights".to_owned(), Nav::Devices.icon()),
-        Doc::Lights(Pick::Device(id)) => screen.model.read(cx).get(id).map_or_else(
+        Doc::Lights(Pick::Device(id)) => list.get(id).map_or_else(
             || ("Device".to_owned(), Nav::Devices.icon()),
             |device| (model::friendly_name(device), kind_icon(device.kind)),
         ),
@@ -80,7 +84,7 @@ fn close_button(
 /// the panel fill in dim text; a close button shows on hover for every tab but `All lights`.
 fn tab(screen: &Lights, index: usize, doc: Doc, cx: &Context<'_, Lights>) -> impl IntoElement {
     let active = screen.tabs.active() == doc;
-    let (title, glyph) = label(doc, cx, screen);
+    let (title, glyph) = label(doc, screen.model.read(cx));
     let group: SharedString = format!("tab-{index}").into();
     let close = doc
         .closable()
@@ -192,27 +196,65 @@ fn tab_bar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         )
 }
 
-/// Returns the breadcrumb of the active tab, such as `Lian Li fan hub › Port 2`.
-fn breadcrumb(screen: &Lights, cx: &App) -> String {
-    let doc = screen.tabs.active();
-    let (title, _) = label(doc, cx, screen);
-    let zone = match (doc, screen.row) {
-        (Doc::Lights(Pick::Device(id)), Row::Zone(of, index)) if id == of => screen
-            .model
-            .read(cx)
-            .get(id)
-            .and_then(|device| device.zones().get(index))
-            .map(|zone| zone.name().to_owned()),
-        _ => None,
-    };
-    match (doc, zone) {
-        (_, Some(zone)) => format!("{title} \u{203a} {zone}"),
-        (Doc::Effect(_), None) => format!("Effects \u{203a} {title}"),
-        (Doc::Lights(_) | Doc::Effects | Doc::Layout | Doc::Settings, None) => title,
+/// Returns `count` LEDs in words, or that they are not set when unknown.
+fn leds(count: Option<usize>) -> String {
+    count.map_or_else(
+        || "LEDs not set".to_owned(),
+        |count| model::counted(count, "LED", "LEDs"),
+    )
+}
+
+/// Returns what the breadcrumb row says about `doc` with tree row `row` selected: what its
+/// tab does not, such as how many devices and LEDs it shows, a device's model, or where the
+/// preferences are `saved`.
+fn crumb(doc: Doc, row: Row, list: &DeviceList, saved: Option<&Path>) -> String {
+    let devices = model::counted(list.devices().len(), "device", "devices");
+    match doc {
+        Doc::Lights(Pick::All) => {
+            format!("{devices} \u{b7} {}", leds(Some(model::known_leds(list))))
+        }
+        Doc::Lights(Pick::Device(id)) => list.get(id).map_or_else(String::new, |device| {
+            let zone = match row {
+                Row::Zone(of, index) if of == id => device.zones().get(index),
+                Row::All | Row::Device(_) | Row::Zone(..) => None,
+            };
+            match zone {
+                Some(zone) => format!(
+                    "{} \u{203a} {} \u{b7} {}",
+                    device.name,
+                    zone.name(),
+                    leds(zone.topology().led_count())
+                ),
+                None => format!(
+                    "{} \u{b7} {} \u{b7} {}",
+                    device.name,
+                    model::counted(device.zones().len(), "zone", "zones"),
+                    leds(device.led_count())
+                ),
+            }
+        }),
+        Doc::Effects => {
+            let target = match row.pick() {
+                Pick::All => "All lights".to_owned(),
+                Pick::Device(id) => list
+                    .get(id)
+                    .map_or_else(|| "the selected device".to_owned(), model::friendly_name),
+            };
+            format!("Click an effect to set it on {target}")
+        }
+        Doc::Effect(effect) => {
+            let options: Vec<&str> = effect.params().iter().map(|spec| spec.label).collect();
+            format!("Effects \u{203a} sets {}", options.join(", "))
+        }
+        Doc::Layout => format!("{devices} on the layout"),
+        Doc::Settings => saved.map_or_else(
+            || "Not saved: no config folder".to_owned(),
+            |path| format!("Saved to {}", path.display()),
+        ),
     }
 }
 
-/// Returns the breadcrumb row: the path at the left, the details and animation toggles at the
+/// Returns the breadcrumb row: what the tab does not say at the left, the details and animation toggles at the
 /// right.
 fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let details = Selection::of(
@@ -237,7 +279,12 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(breadcrumb(screen, cx)),
+                .child(crumb(
+                    screen.tabs.active(),
+                    screen.row,
+                    screen.model.read(cx),
+                    screen.saver.path(),
+                )),
         )
         .child(
             icon_button(
@@ -312,4 +359,74 @@ pub(crate) fn centre(
                 .overflow_y_scroll()
                 .child(body),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use aurion_core::{EffectKind, VariantArray as _};
+    use aurion_proto::DeviceId;
+
+    use super::*;
+
+    /// Checks the breadcrumb on the sample devices: it says counts and models, never the tab's
+    /// own title, for every kind of tab.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_breadcrumb_never_repeats_the_tab() {
+        let list = crate::sample::devices().unwrap();
+        let hub = list.devices().first().unwrap().id();
+        let saved = Path::new("C:/aurion/preferences.toml");
+        let at = |doc, row| crumb(doc, row, &list, Some(saved));
+        assert_eq!(
+            at(Doc::Lights(Pick::All), Row::All),
+            "3 devices \u{b7} 241 LEDs"
+        );
+        assert_eq!(
+            at(Doc::Lights(Pick::Device(hub)), Row::Device(hub)),
+            "UNI HUB SL-Infinity \u{b7} 4 zones \u{b7} 240 LEDs"
+        );
+        assert_eq!(
+            at(Doc::Lights(Pick::Device(hub)), Row::Zone(hub, 1)),
+            "UNI HUB SL-Infinity \u{203a} Port 2 \u{b7} 60 LEDs"
+        );
+        assert_eq!(
+            at(Doc::Effects, Row::Device(hub)),
+            "Click an effect to set it on Lian Li fan hub"
+        );
+        assert_eq!(
+            at(Doc::Effect(EffectKind::Rainbow), Row::All),
+            "Effects \u{203a} sets Speed, Direction, Spread"
+        );
+        assert_eq!(
+            crumb(Doc::Settings, Row::All, &list, None),
+            "Not saved: no config folder"
+        );
+        let mut docs = vec![
+            Doc::Lights(Pick::All),
+            Doc::Effects,
+            Doc::Layout,
+            Doc::Settings,
+        ];
+        docs.extend(
+            list.devices()
+                .iter()
+                .map(|device| Doc::Lights(Pick::Device(device.id()))),
+        );
+        docs.extend(
+            EffectKind::VARIANTS
+                .iter()
+                .map(|effect| Doc::Effect(*effect)),
+        );
+        for doc in docs {
+            let (title, _) = label(doc, &list);
+            assert!(!at(doc, Row::All).starts_with(&title), "{title}");
+        }
+        assert_eq!(
+            at(Doc::Lights(Pick::Device(DeviceId::new(99))), Row::All),
+            ""
+        );
+    }
 }

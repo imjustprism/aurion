@@ -389,6 +389,11 @@ impl Saver {
             ..Self::default()
         }
     }
+
+    /// Returns the file the preferences are written to, or `None` when nothing is kept.
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
 }
 
 impl Lights {
