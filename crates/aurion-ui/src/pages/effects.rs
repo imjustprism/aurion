@@ -4,8 +4,6 @@
 //! takes; an effect's tab draws it live on a fan and a strip with a way to set it on every
 //! device that is set up. Every colour comes from `aurion-engine`.
 
-use std::rc::Rc;
-
 use aurion_core::{EffectKind, Lighting, Rgb8, VariantArray as _};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
@@ -19,7 +17,7 @@ use crate::{
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
     lists::{effect_index, preview_lighting},
-    live::{self, Board, Change},
+    live::{self, Board},
     model::{self, Shared},
     palette::pal,
     render,
@@ -55,39 +53,31 @@ fn preview_colour(screen: &Lights, cx: &App) -> Rgb8 {
 
 /// Returns the live preview of `lighting` on one fan and one strip, a slot on `live`.
 fn preview(live: &Board, lighting: Lighting) -> impl IntoElement {
-    live::slot(
-        live,
-        Change::of(lighting.effect),
-        Rc::new(move |_, at, bounds, window| {
-            let mut inner = [Rgb8::BLACK; RINGS.0];
-            let mut outer = [Rgb8::BLACK; RINGS.1];
-            let mut strip = [Rgb8::BLACK; RINGS.2];
-            render::preview(&mut inner, &lighting, at, 0);
-            render::preview(&mut outer, &lighting, at, 8);
-            render::preview(&mut strip, &lighting, at, 20);
-            let middle = f32::from(bounds.size.height) / 2.;
-            let centre = bounds.origin + point(px(24. + FAN / 2.), px(middle));
-            leds::paint_fan(centre, FAN, (&inner, &outer), Shown::Lit, window);
-            let left = bounds.origin + point(px(FAN + 64.), px(middle));
-            leds::paint_strip(&strip, left, PREVIEW_WIDTH - FAN - 88., Shown::Lit, window);
-        }),
-    )
+    live::preview_slot(live, lighting, |lighting, at, bounds, window| {
+        let mut inner = [Rgb8::BLACK; RINGS.0];
+        let mut outer = [Rgb8::BLACK; RINGS.1];
+        let mut strip = [Rgb8::BLACK; RINGS.2];
+        render::preview(&mut inner, lighting, at, 0);
+        render::preview(&mut outer, lighting, at, 8);
+        render::preview(&mut strip, lighting, at, 20);
+        let middle = f32::from(bounds.size.height) / 2.;
+        let centre = bounds.origin + point(px(24. + FAN / 2.), px(middle));
+        leds::paint_fan(centre, FAN, (&inner, &outer), Shown::Lit, window);
+        let left = bounds.origin + point(px(FAN + 64.), px(middle));
+        leds::paint_strip(&strip, left, PREVIEW_WIDTH - FAN - 88., Shown::Lit, window);
+    })
     .w(px(PREVIEW_WIDTH))
     .h(px(PREVIEW_HEIGHT))
 }
 
 /// Returns a live strip of [`LIST_LEDS`] showing `lighting`, a slot on `live`.
 fn strip(live: &Board, lighting: Lighting) -> impl IntoElement {
-    live::slot(
-        live,
-        Change::of(lighting.effect),
-        Rc::new(move |_, at, bounds, window| {
-            let mut leds = [Rgb8::BLACK; LIST_LEDS];
-            render::preview(&mut leds, &lighting, at, 0);
-            let left = point(bounds.origin.x, bounds.center().y);
-            leds::paint_strip(&leds, left, LIST_STRIP, Shown::Lit, window);
-        }),
-    )
+    live::preview_slot(live, lighting, |lighting, at, bounds, window| {
+        let mut leds = [Rgb8::BLACK; LIST_LEDS];
+        render::preview(&mut leds, lighting, at, 0);
+        let left = point(bounds.origin.x, bounds.center().y);
+        leds::paint_strip(&leds, left, LIST_STRIP, Shown::Lit, window);
+    })
     .flex_shrink_0()
     .w(px(LIST_STRIP))
     .h(px(leds::STRIP_DOT))

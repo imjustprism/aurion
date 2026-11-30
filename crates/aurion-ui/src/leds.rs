@@ -226,7 +226,7 @@ pub(crate) fn painter(
     let id = device.id();
     live::slot(
         live,
-        change(device),
+        (change(device), Some(id)),
         Rc::new(move |list, _, bounds, window| {
             if let Some(found) = list.get(id) {
                 paint(found, bounds, window);

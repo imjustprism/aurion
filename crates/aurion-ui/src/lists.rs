@@ -1,7 +1,6 @@
 //! The left dock's lists: the devices tree with its context menu, the effects, the devices'
 //! layout positions and the setting groups.
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray as _};
@@ -25,7 +24,7 @@ use crate::kit::section::section_header;
 use crate::kit::swatch::colour_dot;
 use crate::kit::tooltip::Tip;
 use crate::leds;
-use crate::live::{self, Board, Change};
+use crate::live::{self, Board};
 use crate::model::{self, Shared, kind_icon};
 use crate::pages::settings::Section;
 use crate::palette::pal;
@@ -343,12 +342,12 @@ pub(crate) fn live_effect_strip(
     ink: StripInk,
 ) -> impl IntoElement {
     let lighting = preview_lighting(effect, ink.colour);
-    strip_sized(live::slot(
+    strip_sized(live::preview_slot(
         live,
-        Change::of(effect),
-        Rc::new(move |_, at, bounds, window| {
-            paint_effect_strip((&lighting, ink.track), at, bounds, window);
-        }),
+        lighting,
+        move |lighting, at, bounds, window| {
+            paint_effect_strip((lighting, ink.track), at, bounds, window);
+        },
     ))
 }
 

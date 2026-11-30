@@ -1,17 +1,17 @@
 //! Times a frame of every effect over a long strip: the nanoseconds the engine takes per LED.
 //!
 //! Run with `cargo bench -p aurion-engine`. Each effect renders [`LEDS`] LEDs along one strip
-//! for [`FRAMES`] frames 16 ms apart, the way the app renders a frame; the best of [`ROUNDS`]
-//! rounds is printed, so a busy machine reads high rather than low.
+//! for [`FRAMES`] frames 16 ms apart, the way the app renders a frame: the spots worked out
+//! once, as the layout does not change, then one [`Frame`] per frame and a colour per LED. The
+//! best of [`ROUNDS`] rounds is printed, so a busy machine reads high rather than low.
 
 use std::hint::black_box;
 use std::time::Duration;
 
 use aurion_core::{
-    Along, DeviceSerial, EffectKind, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8, RunAcross,
-    VariantArray as _,
+    DeviceSerial, EffectKind, LedCount, Lighting, Millis, Rgb8, RunAcross, VariantArray as _,
 };
-use aurion_engine::{colour, spot};
+use aurion_engine::{Frame, Spot, run_spots};
 use aurion_hal::pacing::Stopwatch;
 
 /// The LEDs on the strip: one full IT5711 header.
@@ -26,20 +26,13 @@ const FRAME_MS: u64 = 16;
 /// Returns the time [`FRAMES`] frames of `lighting` over `leds` take; each frame's colours are
 /// passed through [`black_box`] so the work cannot be skipped.
 fn time(lighting: &Lighting, leds: &mut [Rgb8]) -> Duration {
-    let count = LedCount::clamped(LEDS);
+    let spots: Vec<Spot> =
+        run_spots(LedCount::clamped(LEDS), DeviceSerial(0), lighting.run).collect();
     let watch = Stopwatch::start();
     for frame in 0..FRAMES {
-        let at = Millis(frame * FRAME_MS);
-        for (led, index) in leds.iter_mut().zip(0_u16..) {
-            let Some(along) = Along::new(LedIndex(index), count) else {
-                continue;
-            };
-            let pos = LedPos {
-                along,
-                serial: DeviceSerial(index),
-                room: None,
-            };
-            *led = colour(lighting, at, spot(pos, lighting.run, None));
+        let now = Frame::new(lighting, Millis(frame * FRAME_MS));
+        for (led, at) in leds.iter_mut().zip(&spots) {
+            *led = now.colour(*at);
         }
         black_box(&mut *leds);
     }

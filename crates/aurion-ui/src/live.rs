@@ -3,9 +3,10 @@
 //!
 //! The workspace, [`Lights`], is a cached view: GPUI replays its last frame until its state
 //! changes. Where it shows live colours it lays out a slot, an empty box that records where it
-//! is, what clips it and how to paint it each time the workspace is drawn. The window's root,
-//! [`Shell`], draws the workspace and over it one canvas that renders every device's effect at
-//! the frame's time and paints each slot that can be seen. So an animation frame rebuilds the
+//! is, what clips it, which device it reads and how to paint it each time the workspace is
+//! drawn. The window's root, [`Shell`], draws the workspace and over it one canvas that renders
+//! the effects of the devices the slots read, and only those, at the frame's time and paints
+//! each slot that can be seen. So an animation frame rebuilds the
 //! root and that canvas, never the workspace, and asks for the next frame only while a slot in
 //! view moves. Menus and tooltips are drawn after the root and stay on top.
 //!
@@ -17,8 +18,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aurion_core::{EffectKind, Millis};
-use aurion_proto::DeviceList;
+use aurion_core::{EffectKind, Lighting, Millis};
+use aurion_proto::{DeviceId, DeviceList};
 use gpui_kit::{
     App, AppContext as _, Bounds, Canvas, ContentMask, Context, Entity, EntityId, IntoElement,
     ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _, TextAlign,
@@ -27,7 +28,7 @@ use gpui_kit::{
 
 use crate::app::{Boot, Lights, Motion};
 use crate::pace::{self, Pacer, Rate, Run};
-use crate::render;
+use crate::render::{self, Renderer};
 use crate::theme::Face;
 
 /// Paints a slot from the device model at a time into its bounds.
@@ -68,6 +69,8 @@ struct Slot {
     clip: Bounds<Pixels>,
     /// Whether it changes every frame.
     change: Change,
+    /// The device whose LED colours it paints, if any.
+    reads: Option<DeviceId>,
     /// How it is painted.
     paint: Paint,
 }
@@ -100,6 +103,11 @@ pub(crate) struct Slots {
     asked: Change,
     /// The frames asked for and when the next is due.
     frames: Frames,
+    /// Renders the devices the slots read, keeping their spots between frames.
+    renderer: Renderer,
+    /// The devices the slots read this frame, sorted, each once; kept so a frame allocates
+    /// nothing.
+    reads: Vec<DeviceId>,
 }
 
 /// The views waiting for an animation frame, and when the next is due.
@@ -145,6 +153,8 @@ pub(crate) fn board(model: Entity<DeviceList>) -> Board {
         at: Millis(0),
         asked: Change::Still,
         frames: Frames::default(),
+        renderer: Renderer::default(),
+        reads: Vec::new(),
     }))
 }
 
@@ -177,9 +187,13 @@ fn moving(each: &[Slot], covers: &[Cover]) -> bool {
     shown(each, covers).any(|slot| slot.change == Change::Moving)
 }
 
-/// Returns an empty box that records itself on `board` as a slot painted by `paint`; under a
-/// cover it paints itself, still, with the workspace.
-pub(crate) fn slot(board: &Board, change: Change, paint: Paint) -> Canvas<Order> {
+/// Returns an empty box that records itself on `board` as a slot painted by `paint`, reading
+/// device `reads` when it shows one; under a cover it paints itself, still, with the workspace.
+pub(crate) fn slot(
+    board: &Board,
+    (change, reads): (Change, Option<DeviceId>),
+    paint: Paint,
+) -> Canvas<Order> {
     let laid = Rc::clone(board);
     let painted = Rc::clone(board);
     let still = Rc::clone(&paint);
@@ -193,6 +207,7 @@ pub(crate) fn slot(board: &Board, change: Change, paint: Paint) -> Canvas<Order>
                 bounds,
                 clip,
                 change,
+                reads,
                 paint,
             });
             order
@@ -203,6 +218,20 @@ pub(crate) fn slot(board: &Board, change: Change, paint: Paint) -> Canvas<Order>
                 still(slots.model.read(cx), slots.at, bounds, window);
             }
         },
+    )
+}
+
+/// Returns a slot on `board` that paints a preview of `lighting` away from any device with
+/// `paint`, moving while its effect does.
+pub(crate) fn preview_slot(
+    board: &Board,
+    lighting: Lighting,
+    paint: impl Fn(&Lighting, Millis, Bounds<Pixels>, &mut Window) + 'static,
+) -> Canvas<Order> {
+    slot(
+        board,
+        (Change::of(lighting.effect), None),
+        Rc::new(move |_, at, bounds, window| paint(&lighting, at, bounds, window)),
     )
 }
 
@@ -227,6 +256,25 @@ pub(crate) fn fps_slot(board: &Board) -> Canvas<()> {
         move |bounds, _, _| board.borrow_mut().fps = Some(bounds),
         |_, (), _, _| {},
     )
+}
+
+/// Renders the devices the slots of `board` read at time `at` into their LED colours, each
+/// once, and no other.
+fn render_read(board: &Board, at: Millis, cx: &mut App) {
+    let model = {
+        let mut slots = board.borrow_mut();
+        let slots = &mut *slots;
+        slots.reads.clear();
+        slots
+            .reads
+            .extend(slots.each.iter().filter_map(|slot| slot.reads));
+        slots.reads.sort_unstable();
+        slots.reads.dedup();
+        slots.model.clone()
+    };
+    let mut slots = board.borrow_mut();
+    let slots = &mut *slots;
+    model.update(cx, |list, _| slots.renderer.render(list, at, &slots.reads));
 }
 
 /// Paints the slots of `board` the layer shows at `at`, each inside its clip, and returns
@@ -321,6 +369,7 @@ fn paint_layer(
     window: &mut Window,
     cx: &mut App,
 ) {
+    render_read(board, at, cx);
     let moves = paint_slots(board, at, window, cx);
     let asked = if window.is_visible() {
         moves
@@ -371,8 +420,6 @@ impl RateText {
 pub(crate) struct Shell {
     /// The workspace.
     lights: Entity<Lights>,
-    /// The devices, whose LED colours the layer renders.
-    model: Entity<DeviceList>,
     /// The slots the workspace lays out.
     board: Board,
     /// When the effects' clock started, read from GPUI's clock.
@@ -390,8 +437,6 @@ impl Render for Shell {
             .now()
             .saturating_duration_since(self.epoch);
         let at = render::millis(now);
-        self.model
-            .update(cx, |list, _| render::render_all(list, at));
         let run = match self.board.borrow().asked {
             Change::Moving => Run::Continues,
             Change::Still => Run::Starts,
@@ -431,11 +476,10 @@ pub(crate) fn root(
 ) -> Entity<Shell> {
     let model = cx.new(|_| list);
     let board = board(model.clone());
-    let shared = (model.clone(), Rc::clone(&board));
+    let shared = (model, Rc::clone(&board));
     let lights = cx.new(|cx| Lights::new(shared, boot, window, cx));
     cx.new(|cx| Shell {
         lights,
-        model,
         board,
         epoch: cx.background_executor().now(),
         rate: Rate::default(),
@@ -461,6 +505,7 @@ mod tests {
             bounds: square(x),
             clip: Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.))),
             change,
+            reads: None,
             paint: Rc::new(|_, _, _, _| {}),
         }
     }

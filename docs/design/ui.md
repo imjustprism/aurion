@@ -318,8 +318,13 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
   slides) is off app-wide.
 - **LED animation.** The workspace is a cached view, rebuilt only when its state changes. Every
   LED drawing, live colour dot and effect preview is a slot of the live layer (`live.rs`): the
-  workspace lays the slot out, and the layer, drawn over it, renders the effects at the frame's
-  time and paints each slot that can be seen. An animation frame rebuilds only the layer, and
+  workspace lays the slot out, naming the device it reads, and the layer, drawn over it,
+  renders the effects of only the devices the slots read at the frame's time and paints each
+  slot that can be seen. Rendering keeps each device's LED spots (`render::Renderer`) until its
+  place, zones or run change, and works out what a lighting shares at a time once a frame
+  (`aurion_engine::Frame`), so a frame allocates nothing; `cargo bench -p aurion-engine`
+  times it (a 1024-LED strip: 15.5 ns per LED on average over the effects with the spot and
+  time worked out per LED, 8.5 ns with both kept, on 2026-11-30). An animation frame rebuilds only the layer, and
   the layer asks for frames only while a slot in view moves: a still effect, a device scrolled
   out of view or a page with nothing moving asks for none. A block drawn over a slot (a device
   dragged onto another on the Layout page) leaves that slot painted still under it. The frame

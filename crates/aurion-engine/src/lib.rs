@@ -1,8 +1,10 @@
 //! Aurion's effect engine: the colour of one LED as a pure function of the time it is given,
 //! where the LED sits and the lighting's parameters.
 //!
-//! Nothing here reads a clock, sleeps, allocates or touches a device. A caller reads the time
-//! once per frame, works out each LED's [`Spot`] with [`spot`] and asks [`colour`] for it.
+//! Nothing here reads a clock, sleeps, allocates or touches a device. A caller works out each
+//! LED's [`Spot`] with [`spot`] once per layout change and keeps it; each frame it reads the
+//! time once, makes one [`Frame`] per lighting, which works out what every LED of that
+//! lighting shares at that time, and asks the frame for each LED's colour.
 //!
 //! # Examples
 //!
@@ -10,7 +12,7 @@
 //! use aurion_core::{
 //!     Along, DeviceSerial, EffectKind, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8,
 //! };
-//! use aurion_engine::{colour, spot};
+//! use aurion_engine::{Frame, spot};
 //!
 //! let led = LedPos {
 //!     along: Along::new(LedIndex(0), LedCount::clamped(12)).unwrap(),
@@ -19,14 +21,16 @@
 //! };
 //! let lighting = Lighting::of(EffectKind::Solid);
 //! let at = spot(led, lighting.run, None);
-//! assert_eq!(colour(&lighting, Millis(0), at), Rgb8::new(255, 122, 26));
+//! let frame = Frame::new(&lighting, Millis(0));
+//! assert_eq!(frame.colour(at), Rgb8::new(255, 122, 26));
 //! ```
 
 mod effects;
 mod light;
 
 use aurion_core::{
-    Along, EffectKind, EffectParams, LedPos, Lighting, Millis, Rgb8, RoomPoint, RunAcross,
+    Along, Brightness, DeviceSerial, EffectParams, LedCount, LedIndex, LedPos, Lighting, Millis,
+    Rgb8, RoomPoint, RunAcross,
 };
 
 pub use light::{dim, hue, mix};
@@ -162,31 +166,53 @@ pub fn spot(led: LedPos, run: RunAcross, span: Option<RoomSpan>) -> Spot {
     }
 }
 
-/// Returns the colour `effect` with `params` gives the LED at `spot` at time `at`, before
-/// brightness.
-#[must_use]
-pub fn effect_colour(effect: EffectKind, params: &EffectParams, at: Millis, spot: Spot) -> Rgb8 {
-    match effect {
-        EffectKind::Solid => params.colour,
-        EffectKind::Breathing => effects::breathing(params, at),
-        EffectKind::Rainbow => effects::rainbow(params, at, spot),
-        EffectKind::Wave => effects::wave(params, at, spot),
-        EffectKind::ColourCycle => effects::colour_cycle(params, at),
-        EffectKind::Gradient => effects::gradient(params, spot),
-        EffectKind::Comet => effects::comet(params, at, spot),
-        EffectKind::Twinkle => effects::twinkle(params, at, spot),
-        EffectKind::Chase => effects::chase(params, at, spot),
-        EffectKind::Aurora => effects::aurora(params, at, spot),
-    }
+/// Returns the spot of each LED of one straight run of `count` LEDs with no place in the layout,
+/// numbered from `first` along their device, as `run` sees them; for previews away from any
+/// device.
+pub fn run_spots(
+    count: LedCount,
+    first: DeviceSerial,
+    run: RunAcross,
+) -> impl Iterator<Item = Spot> {
+    (0..count.value()).filter_map(move |index| {
+        let along = Along::new(LedIndex(index), count)?;
+        let led = LedPos {
+            along,
+            serial: DeviceSerial(first.0.saturating_add(index)),
+            room: None,
+        };
+        Some(spot(led, run, None))
+    })
 }
 
-/// Returns the colour `lighting` gives the LED at `spot` at time `at`, at its brightness.
-#[must_use]
-pub fn colour(lighting: &Lighting, at: Millis, spot: Spot) -> Rgb8 {
-    dim(
-        effect_colour(lighting.effect, &lighting.params, at, spot),
-        lighting.brightness,
-    )
+/// One lighting at one time: what every LED it lights shares, worked out once a frame, so
+/// each LED costs only what depends on where it sits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Frame {
+    /// The lighting's parameters.
+    params: EffectParams,
+    /// How bright its LEDs are.
+    brightness: Brightness,
+    /// What its effect shares across LEDs at this time.
+    now: effects::Now,
+}
+
+impl Frame {
+    /// Returns `lighting` at time `at`.
+    #[must_use]
+    pub fn new(lighting: &Lighting, at: Millis) -> Self {
+        Self {
+            params: lighting.params,
+            brightness: lighting.brightness,
+            now: effects::Now::of(lighting.effect, &lighting.params, at),
+        }
+    }
+
+    /// Returns the colour of the LED at `spot`, at the lighting's brightness.
+    #[must_use]
+    pub fn colour(&self, spot: Spot) -> Rgb8 {
+        dim(self.now.colour(&self.params, spot), self.brightness)
+    }
 }
 
 #[cfg(test)]
