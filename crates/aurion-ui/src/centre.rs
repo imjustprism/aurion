@@ -253,7 +253,8 @@ pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
 }
 
 /// Returns the centre: the page's header, and its body in a rounded card inset by the gutter,
-/// on the stage colour for the lights, on the centre colour for every other page.
+/// on the stage colour for the lights and the layout canvas, on the centre colour for every
+/// other page.
 pub(crate) fn centre(
     screen: &Lights,
     window: &Window,
@@ -282,8 +283,8 @@ pub(crate) fn centre(
                 .mb(theme::GUTTER)
                 .rounded(theme::RADIUS_CARD)
                 .bg(match screen.doc {
-                    Doc::Lights(_) => pal(cx).stage,
-                    Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => pal(cx).center,
+                    Doc::Lights(_) | Doc::Layout => pal(cx).stage,
+                    Doc::Effects | Doc::Effect(_) | Doc::Settings => pal(cx).center,
                 })
                 .overflow_y_scroll()
                 .child(body),

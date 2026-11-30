@@ -455,7 +455,9 @@ sit at the right. Bodies, each in the page card:
   same check. Only a ready device's effect is marked (`lighting::shown_of`).
 - **Effect**: a live preview on a fan and a strip, a badge saying how many devices use it, one
   line on what it looks like, and Apply to all devices; the name is the header's.
-- **Layout**: the canvas fills the page card, less its 12 px padding and the line under it; the
+- **Layout**: the canvas is the page card itself, one dark surface on the stage palette in
+  every theme, with the line and Reset layout in a quiet footer on it; the canvas fills the
+  card less its 12 px padding and that footer; the
   layout space (560 x 400 units, grown on a side only to hold a device box larger than that,
   such as a zone of sixteen fans; `DeviceList::space`) is scaled to the largest that fits it with 16 px round it and
   room for a name under it, keeping its shape, centred, never under half size, and its dot grid

@@ -336,8 +336,6 @@ fn board(screen: &Lights, fit: Fit, cx: &Context<'_, Lights>) -> impl IntoElemen
         .w(px(fit.canvas.0))
         .h(px(fit.canvas.1))
         .overflow_hidden()
-        .rounded(theme::RADIUS_CARD)
-        .bg(pal(cx).stage)
         .child(
             canvas(
                 |_, _, _| {},
@@ -381,9 +379,15 @@ fn caption(screen: &Lights, cx: &Context<'_, Lights>) -> String {
     format!("Drag each device to where it sits; the arrows nudge the one picked.{effect}{room}")
 }
 
-/// Returns the Layout tab: the canvas filling the tab with the devices live, and the line
-/// under it.
+/// Returns the Layout page: the canvas, which the page card's dark surface is, with the
+/// devices live, and a quiet footer on the same surface; everything on it is built with the
+/// stage palette.
 pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+    on_stage(cx, || surface(screen, window, cx))
+}
+
+/// Returns what [`doc`] shows, built on the stage palette.
+fn surface(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
     if screen.model.read(cx).devices().is_empty() {
         return div()
             .p(theme::SPACE_24)
@@ -395,7 +399,7 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
             .into_any_element();
     }
     let fit = fit(centre::body(screen, window), screen.model.read(cx).space());
-    let form = on_stage(cx, || {
+    let form = (|| {
         let id = screen.top?;
         let open = screen.setup.as_ref().filter(|form| form.device() == id)?;
         let block = div()
@@ -414,7 +418,7 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
             .child(live::cover(&screen.live).absolute().inset_0())
             .child(setup::form((open, screen.model.read(cx)), window, cx));
         Some(block)
-    });
+    })();
     div()
         .flex()
         .flex_col()
@@ -423,7 +427,7 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
         .child(
             div()
                 .relative()
-                .child(on_stage(cx, || board(screen, fit, cx)))
+                .child(board(screen, fit, cx))
                 .children(form),
         )
         .child(
