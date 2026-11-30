@@ -7,13 +7,18 @@
 
 use std::collections::HashMap;
 
+mod codec;
 mod command;
+mod message;
+pub mod wire;
 
+pub use codec::MAX_LEDS;
 pub use command::{Change, Command, CommandError, Target, Was};
+pub use message::{Refusal, Reply, Request, StateVersion};
 
 use aurion_core::layout::{self, RoomSize};
 pub use aurion_core::{Brightness, DeviceId, FanCount, LedCount, Lighting, StripLength, Topology};
-use aurion_core::{CountError, ProductId, Rgb8, RoomPoint, VendorId};
+use aurion_core::{CountError, ProductId, Rgb8, RoomPoint, VariantArray, VendorId};
 
 /// One independently addressed part of a device, with the current colour of each LED.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,7 +85,7 @@ impl Zone {
 }
 
 /// What kind of hardware a device is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
 pub enum DeviceKind {
     /// A hub that drives chained fans.
     FanHub,
@@ -97,6 +102,46 @@ pub enum Control {
     Driven(Lighting),
     /// Aurion sees the device but cannot change its light yet; its LED colours are not known.
     Unsupported,
+    /// Aurion has a driver for the device but cannot drive it, for this reason.
+    Faulted(Fault),
+}
+
+/// Why a device Aurion has a driver for is not driven.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray, thiserror::Error)]
+pub enum Fault {
+    /// The system would not open it; another program may hold it.
+    #[error("the system would not open it; another program may hold it")]
+    NotOpened,
+    /// It answered in a way Aurion does not know, so nothing was written to it.
+    #[error("it answered in a way Aurion does not know, so nothing was sent")]
+    UnknownReply,
+    /// It did not finish starting in time.
+    #[error("it did not answer in time")]
+    NoAnswer,
+    /// It stopped answering while Aurion drove it.
+    #[error("it stopped answering")]
+    Lost,
+}
+
+/// What the device itself shows of an effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reach {
+    /// Every LED its own colour, as a preview draws it.
+    EveryLed,
+    /// One colour for each of its zones, each a unit of this kind: an effect that is not one
+    /// colour is shown as the colour at each unit's place.
+    OneColourPer(Unit),
+}
+
+/// The part of a device that shows one colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
+pub enum Unit {
+    /// A fan hub's port, with every fan on it.
+    Port,
+    /// A motherboard's ARGB header, with everything on it.
+    Header,
+    /// A whole graphics card.
+    Card,
 }
 
 /// What a device needs before it lights as asked, worked out from what the service knows.
@@ -160,6 +205,8 @@ pub struct Device {
     /// Where its box's top-left corner sits in the layout space; `None` until it has a place,
     /// and in a [`DeviceList`] always set and inside the space.
     place: Option<RoomPoint>,
+    /// What the device itself shows of an effect.
+    pub reach: Reach,
 }
 
 impl Device {
@@ -181,7 +228,15 @@ impl Device {
             zones: Vec::new(),
             hardware: None,
             place: None,
+            reach: Reach::EveryLed,
         }
+    }
+
+    /// Returns the device showing only `reach` of an effect.
+    #[must_use]
+    pub const fn with_reach(mut self, reach: Reach) -> Self {
+        self.reach = reach;
+        self
     }
 
     /// Returns the device with its bus identity set to `hardware`.
@@ -243,7 +298,7 @@ impl Device {
     pub const fn lighting(&self) -> Option<Lighting> {
         match self.control {
             Control::Driven(lighting) => Some(lighting),
-            Control::Unsupported => None,
+            Control::Unsupported | Control::Faulted(_) => None,
         }
     }
 
@@ -252,7 +307,7 @@ impl Device {
     pub(crate) const fn lighting_mut(&mut self) -> Option<&mut Lighting> {
         match &mut self.control {
             Control::Driven(lighting) => Some(lighting),
-            Control::Unsupported => None,
+            Control::Unsupported | Control::Faulted(_) => None,
         }
     }
 
@@ -265,7 +320,7 @@ impl Device {
     /// while a strip's LED count is not set.
     pub fn ready(&self) -> Result<Lighting, NotReady> {
         match self.control {
-            Control::Unsupported => Err(NotReady::Unsupported),
+            Control::Unsupported | Control::Faulted(_) => Err(NotReady::Unsupported),
             Control::Driven(_) if self.led_count().is_none() => Err(NotReady::NeedsSetup),
             Control::Driven(lighting) => Ok(lighting),
         }
@@ -612,6 +667,21 @@ impl DeviceList {
         Ok(())
     }
 
+    /// Marks device `id` as not driven, for `fault`; its lighting is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
+    pub fn fault(&mut self, id: DeviceId, fault: Fault) -> Result<(), ProtoError> {
+        let device = self
+            .index
+            .get(&id)
+            .and_then(|at| self.devices.get_mut(*at))
+            .ok_or(ProtoError::UnknownDevice(id))?;
+        device.control = Control::Faulted(fault);
+        Ok(())
+    }
+
     /// Returns the devices in order.
     #[must_use]
     pub fn devices(&self) -> &[Device] {
@@ -678,6 +748,32 @@ mod tests {
                 Topology::Strip(StripLength::unset(LedCount::clamped(20))),
             ))
             .with_zone(Zone::new("Logo".to_owned(), Topology::Single))
+    }
+
+    /// Checks that a faulted device is not ready, takes no lighting command, and that only a
+    /// listed device can be faulted.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_faulted_device_takes_no_lighting() {
+        let mut list = DeviceList::new(vec![device(1, 10), device(2, 10)]).unwrap();
+        list.fault(DeviceId::new(1), Fault::Lost).unwrap();
+        let faulted = list.get(DeviceId::new(1)).unwrap();
+        assert_eq!(faulted.control, Control::Faulted(Fault::Lost));
+        assert_eq!(faulted.status(), Status::Unsupported);
+        assert_eq!(faulted.lighting(), None);
+        let refused = list.apply(&Command::SetBrightness {
+            target: Target::Device(DeviceId::new(1)),
+            brightness: Brightness::FULL,
+        });
+        assert_eq!(refused, Err(CommandError::NotDrivable(DeviceId::new(1))));
+        assert_eq!(
+            list.fault(DeviceId::new(9), Fault::NotOpened),
+            Err(ProtoError::UnknownDevice(DeviceId::new(9)))
+        );
+        assert_eq!(list.get(DeviceId::new(2)).unwrap().status(), Status::Ready);
     }
 
     /// Checks that a fan zone holds one colour per LED over every fan and both rings.

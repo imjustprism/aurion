@@ -520,6 +520,7 @@ name = "aurion-proto"
 version = "0.0.1"
 dependencies = [
  "aurion-core",
+ "strum",
  "thiserror 2.0.21",
 ]
 

@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 aurion-core.workspace = true
+# Derives the variant lists the wire form numbers enums by, as aurion-core already does.
+strum.workspace = true
 thiserror.workspace = true
 
 [lints]

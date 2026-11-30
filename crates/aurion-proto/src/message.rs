@@ -1,0 +1,606 @@
+//! The messages a client and the service exchange, one request and one reply at a time.
+//!
+//! A client opens with [`Request::Hello`]; the service takes nothing else first. A client that
+//! wants to follow the state sends [`Request::Watch`] with the version it holds, and the service
+//! answers once the state moves past it, or after a while with the state as it is.
+
+use crate::codec::{
+    get_command, get_command_error, get_list, put_command, put_command_error, put_list,
+};
+use crate::wire::{Reader, WireError, Writer};
+use crate::{Command, CommandError, DeviceList};
+
+/// How many changes the service's state has taken since it started; it only grows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct StateVersion(pub u64);
+
+/// What a client asks the service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Opens the conversation; the frame's version says which protocol the client speaks.
+    Hello,
+    /// Asks for every device and the state's version.
+    ListDevices,
+    /// Asks the service to apply a command to its state.
+    Apply(Command),
+    /// Asks for the state once its version is past `since`, or after the service's wait.
+    Watch {
+        /// The version the client holds.
+        since: StateVersion,
+    },
+}
+
+/// Why the service would not take a request at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    /// A request came before [`Request::Hello`].
+    #[error("the service needs a hello first")]
+    HelloFirst,
+    /// The request did not decode.
+    #[error("the service could not read the request")]
+    Malformed,
+    /// The service already serves as many clients as it takes.
+    #[error("the service serves as many clients as it takes")]
+    Busy,
+}
+
+/// What the service answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// The hello was taken.
+    Welcome,
+    /// Every device, at this version of the state.
+    State {
+        /// The state's version.
+        version: StateVersion,
+        /// The devices.
+        devices: DeviceList,
+    },
+    /// The command was applied; the state is now at this version.
+    Applied {
+        /// The state's version after the command.
+        version: StateVersion,
+    },
+    /// The command was refused and changed nothing.
+    Refused(CommandError),
+    /// The request was not taken.
+    Refusal(Refusal),
+}
+
+impl Request {
+    /// Returns the request as a frame for [`crate::wire::write_frame`].
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut writer = match self {
+            Self::Hello => Writer::new(0),
+            Self::ListDevices => Writer::new(1),
+            Self::Apply(command) => {
+                let mut writer = Writer::new(2);
+                put_command(&mut writer, command);
+                writer
+            }
+            Self::Watch { since } => {
+                let mut writer = Writer::new(3);
+                writer.u64(since.0);
+                writer
+            }
+        };
+        writer.u8(END);
+        writer.finish()
+    }
+
+    /// Returns the request in `frame`, as [`crate::wire::read_frame`] returned it.
+    ///
+    /// # Errors
+    ///
+    /// [`WireError`] for another version, an unknown tag, a value out of its range, a body cut
+    /// short or bytes after it.
+    pub fn decode(frame: &[u8]) -> Result<Self, WireError> {
+        let (mut reader, tag) = Reader::open(frame)?;
+        let request = match tag {
+            0 => Self::Hello,
+            1 => Self::ListDevices,
+            2 => Self::Apply(get_command(&mut reader)?),
+            3 => Self::Watch {
+                since: StateVersion(reader.u64()?),
+            },
+            tag => {
+                return Err(WireError::UnknownTag {
+                    what: "request",
+                    tag,
+                });
+            }
+        };
+        end(reader)?;
+        Ok(request)
+    }
+}
+
+impl Reply {
+    /// Returns the reply as a frame for [`crate::wire::write_frame`].
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut writer = match self {
+            Self::Welcome => Writer::new(0),
+            Self::State { version, devices } => {
+                let mut writer = Writer::new(1);
+                writer.u64(version.0);
+                put_list(&mut writer, devices);
+                writer
+            }
+            Self::Applied { version } => {
+                let mut writer = Writer::new(2);
+                writer.u64(version.0);
+                writer
+            }
+            Self::Refused(error) => {
+                let mut writer = Writer::new(3);
+                put_command_error(&mut writer, error);
+                writer
+            }
+            Self::Refusal(refusal) => {
+                let mut writer = Writer::new(4);
+                writer.u8(match refusal {
+                    Refusal::HelloFirst => 0,
+                    Refusal::Malformed => 1,
+                    Refusal::Busy => 2,
+                });
+                writer
+            }
+        };
+        writer.u8(END);
+        writer.finish()
+    }
+
+    /// Returns the reply in `frame`, as [`crate::wire::read_frame`] returned it.
+    ///
+    /// # Errors
+    ///
+    /// [`WireError`] for another version, an unknown tag, a value out of its range, a device
+    /// list its own checks refuse, a body cut short or bytes after it.
+    pub fn decode(frame: &[u8]) -> Result<Self, WireError> {
+        let (mut reader, tag) = Reader::open(frame)?;
+        let reply = match tag {
+            0 => Self::Welcome,
+            1 => Self::State {
+                version: StateVersion(reader.u64()?),
+                devices: get_list(&mut reader)?,
+            },
+            2 => Self::Applied {
+                version: StateVersion(reader.u64()?),
+            },
+            3 => Self::Refused(get_command_error(&mut reader)?),
+            4 => Self::Refusal(match reader.u8()? {
+                0 => Refusal::HelloFirst,
+                1 => Refusal::Malformed,
+                2 => Refusal::Busy,
+                other => {
+                    return Err(WireError::UnknownTag {
+                        what: "refusal",
+                        tag: other,
+                    });
+                }
+            }),
+            tag => return Err(WireError::UnknownTag { what: "reply", tag }),
+        };
+        end(reader)?;
+        Ok(reply)
+    }
+}
+
+/// The byte every message ends with, so a body cut at a value's edge is still caught.
+const END: u8 = 0xA5;
+
+/// Checks that the message ends with [`END`] and nothing after it.
+///
+/// # Errors
+///
+/// [`WireError::Truncated`] without the end byte, [`WireError::OutOfRange`] for another byte
+/// there, [`WireError::Trailing`] after it.
+fn end(mut reader: Reader<'_>) -> Result<(), WireError> {
+    let byte = reader.u8()?;
+    if byte != END {
+        return Err(WireError::OutOfRange {
+            what: "end byte",
+            value: u32::from(byte),
+        });
+    }
+    reader.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use aurion_core::{
+        Brightness, Direction, EffectKind, FanCount, LedCount, Lighting, Param, ParamId, ProductId,
+        Rgb8, RoomPoint, RunAcross, Speed, StripLength, Topology, VariantArray, VendorId,
+    };
+
+    use super::*;
+    use crate::{
+        Control, Device, DeviceId, DeviceKind, Fault, Hardware, ProtoError, Reach, Target, Unit,
+        Zone,
+    };
+
+    /// Returns a list of devices of every shape the list can hold.
+    ///
+    /// Fans with a hardware id and a place, a counted and an uncounted labelled strip, a single
+    /// light, a faulted device reaching one colour per header, and an unsupported card.
+    ///
+    /// # Panics
+    ///
+    /// Never: the counts fit and the ids differ.
+    fn every_shape() -> DeviceList {
+        let lighting = Lighting {
+            brightness: Brightness::new(40).unwrap(),
+            run: RunAcross::WholeLayout,
+            ..Lighting::of(EffectKind::Wave)
+        };
+        let hub = Device::new(
+            DeviceId::new(7),
+            "Hub".to_owned(),
+            "Lian Li".to_owned(),
+            DeviceKind::FanHub,
+            Control::Driven(lighting),
+        )
+        .with_hardware(Hardware {
+            controller: "ENE 6K77".to_owned(),
+            vendor: VendorId(0x0CF2),
+            product: ProductId(0xA102),
+        })
+        .with_place(RoomPoint::new(-3, 40))
+        .with_zone(Zone::new(
+            "Port 1".to_owned(),
+            Topology::Fans {
+                fans: FanCount::new(3).unwrap(),
+                inner: LedCount::clamped(8),
+                outer: LedCount::clamped(12),
+            },
+        ));
+        let counted = StripLength::unset(LedCount::clamped(256))
+            .with_count(LedCount::clamped(30))
+            .unwrap();
+        let labelled = Zone::new("Header 1".to_owned(), Topology::Strip(counted))
+            .with_label("D_LED1".to_owned());
+        let board = Device::new(
+            DeviceId::new(9),
+            "Board".to_owned(),
+            "Gigabyte".to_owned(),
+            DeviceKind::Motherboard,
+            Control::Faulted(Fault::Lost),
+        )
+        .with_reach(Reach::OneColourPer(Unit::Header))
+        .with_zone(labelled)
+        .with_zone(Zone::new(
+            "Header 2".to_owned(),
+            Topology::Strip(StripLength::unset(LedCount::clamped(1024))),
+        ))
+        .with_zone(Zone::new("Logo".to_owned(), Topology::Single));
+        let card = Device::new(
+            DeviceId::new(3),
+            "Card".to_owned(),
+            "Sapphire".to_owned(),
+            DeviceKind::Graphics,
+            Control::Unsupported,
+        );
+        DeviceList::new(vec![hub, board, card]).unwrap()
+    }
+
+    /// Returns every command, one of each kind and each kind of parameter value.
+    ///
+    /// # Panics
+    ///
+    /// Never: the values are in range.
+    fn every_command() -> Vec<Command> {
+        let one = Target::Device(DeviceId::new(2));
+        vec![
+            Command::SetEffect {
+                target: Target::AllDevices,
+                effect: EffectKind::Aurora,
+            },
+            Command::SetParam {
+                target: one,
+                param: Param::Colour2(Rgb8::new(1, 2, 3)),
+            },
+            Command::SetParam {
+                target: one,
+                param: Param::Direction(Direction::UpRight),
+            },
+            Command::SetParam {
+                target: one,
+                param: Param::Speed(Speed::new(9).unwrap()),
+            },
+            Command::SetBrightness {
+                target: one,
+                brightness: Brightness::new(50).unwrap(),
+            },
+            Command::SetRunAcross {
+                target: one,
+                run: RunAcross::WholeLayout,
+            },
+            Command::SetLighting {
+                target: Target::AllDevices,
+                lighting: Lighting::of(EffectKind::Comet),
+            },
+            Command::SetStripCounts {
+                device: DeviceId::new(4),
+                counts: vec![LedCount::clamped(20), LedCount::clamped(0)],
+            },
+            Command::SetLayoutPosition {
+                device: DeviceId::new(4),
+                at: RoomPoint::new(-7, 99),
+            },
+            Command::ResetLayout,
+            Command::ApplyToAll {
+                from: DeviceId::new(5),
+            },
+        ]
+    }
+
+    /// Returns every refusal of a command, each model refusal included.
+    fn every_refusal() -> Vec<CommandError> {
+        let id = DeviceId::new(6);
+        vec![
+            CommandError::UnknownDevice(id),
+            CommandError::NotDrivable(id),
+            CommandError::CountsNotSet(id),
+            CommandError::NothingReady,
+            CommandError::ParamNotTaken {
+                device: id,
+                effect: EffectKind::Solid,
+                param: ParamId::Density,
+            },
+            CommandError::Model(ProtoError::DuplicateDevice(id)),
+            CommandError::Model(ProtoError::UnknownDevice(id)),
+            CommandError::Model(ProtoError::TooManyLeds {
+                device: id,
+                zone: 2,
+                count: LedCount::clamped(30),
+                max: LedCount::clamped(20),
+            }),
+            CommandError::Model(ProtoError::TooManyDevices { count: 65 }),
+            CommandError::Model(ProtoError::TooManyZones {
+                device: id,
+                count: 33,
+            }),
+            CommandError::Model(ProtoError::StripCountMismatch {
+                expected: 3,
+                got: 1,
+            }),
+        ]
+    }
+
+    /// Returns every reply, one of each kind and every refusal.
+    fn every_reply() -> Vec<Reply> {
+        let mut replies = vec![
+            Reply::Welcome,
+            Reply::State {
+                version: StateVersion(12),
+                devices: every_shape(),
+            },
+            Reply::Applied {
+                version: StateVersion(u64::MAX),
+            },
+            Reply::Refusal(Refusal::HelloFirst),
+            Reply::Refusal(Refusal::Malformed),
+            Reply::Refusal(Refusal::Busy),
+        ];
+        replies.extend(every_refusal().into_iter().map(Reply::Refused));
+        replies
+    }
+
+    /// Checks that every request and reply comes back as it went.
+    ///
+    /// Every variant of the enums sent by index survives the trip too.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_message_round_trips() {
+        let mut requests = vec![
+            Request::Hello,
+            Request::ListDevices,
+            Request::Watch {
+                since: StateVersion(3),
+            },
+        ];
+        requests.extend(every_command().into_iter().map(Request::Apply));
+        requests.extend(EffectKind::VARIANTS.iter().map(|effect| {
+            Request::Apply(Command::SetEffect {
+                target: Target::AllDevices,
+                effect: *effect,
+            })
+        }));
+        for request in requests {
+            assert_eq!(Request::decode(&request.encode()), Ok(request));
+        }
+        for reply in every_reply() {
+            assert_eq!(Reply::decode(&reply.encode()), Ok(reply));
+        }
+        for fault in Fault::VARIANTS {
+            let mut list = every_shape();
+            list.fault(DeviceId::new(7), *fault).unwrap();
+            let state = Reply::State {
+                version: StateVersion(1),
+                devices: list,
+            };
+            assert_eq!(Reply::decode(&state.encode()), Ok(state));
+        }
+    }
+
+    /// Checks messages against written-out bytes: version, tag, body little-endian, end byte.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn messages_have_their_documented_bytes() {
+        assert_eq!(Request::Hello.encode(), [1, 0, 0xA5]);
+        let watch = Request::Watch {
+            since: StateVersion(0x0102),
+        };
+        assert_eq!(watch.encode(), [1, 3, 0x02, 0x01, 0, 0, 0, 0, 0, 0, 0xA5]);
+        let dim = Command::SetBrightness {
+            target: Target::Device(DeviceId::new(7)),
+            brightness: Brightness::new(50).unwrap(),
+        };
+        assert_eq!(
+            Request::Apply(dim).encode(),
+            [1, 2, 2, 1, 7, 0, 0, 0, 50, 0xA5]
+        );
+        assert_eq!(
+            Reply::Refused(CommandError::NothingReady).encode(),
+            [1, 3, 3, 0xA5]
+        );
+    }
+
+    /// Checks one refusal per way a request can be wrong.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn bad_requests_are_refused() {
+        let refused = |bytes: &[u8]| Request::decode(bytes).err();
+        assert_eq!(
+            refused(&[]),
+            Some(WireError::Truncated { need: 1, left: 0 })
+        );
+        assert_eq!(
+            refused(&[2, 0, 0xA5]),
+            Some(WireError::BadVersion { got: 2 })
+        );
+        assert_eq!(
+            refused(&[1, 9, 0xA5]),
+            Some(WireError::UnknownTag {
+                what: "request",
+                tag: 9
+            })
+        );
+        assert_eq!(
+            refused(&[1, 2, 42, 0xA5]),
+            Some(WireError::UnknownTag {
+                what: "command",
+                tag: 42
+            })
+        );
+        assert_eq!(
+            refused(&[1, 2, 2, 1, 7, 0, 0, 0, 101, 0xA5]),
+            Some(WireError::OutOfRange {
+                what: "brightness",
+                value: 101
+            })
+        );
+        assert_eq!(
+            refused(&[1, 3, 1, 0, 0]),
+            Some(WireError::Truncated { need: 8, left: 3 })
+        );
+        assert_eq!(
+            refused(&[1, 0]),
+            Some(WireError::Truncated { need: 1, left: 0 })
+        );
+        assert_eq!(
+            refused(&[1, 0, 0x00]),
+            Some(WireError::OutOfRange {
+                what: "end byte",
+                value: 0
+            })
+        );
+        assert_eq!(
+            refused(&[1, 0, 0xA5, 0]),
+            Some(WireError::Trailing { extra: 1 })
+        );
+        assert_eq!(
+            refused(&[1, 2, 5, 4, 0, 0, 0, 33, 0, 0, 0]),
+            Some(WireError::OutOfRange {
+                what: "strip counts",
+                value: 33
+            })
+        );
+    }
+
+    /// Returns the head of a state reply at version 1 holding `devices` devices.
+    fn state_head(devices: usize) -> Writer {
+        let mut writer = Writer::new(1);
+        writer.u64(1);
+        writer.count(devices);
+        writer
+    }
+
+    /// Writes a driven-free device `id` up to its zone count: names, a graphics card that is
+    /// unsupported, every LED, no hardware, no place.
+    fn bare_device(writer: &mut Writer, id: u32, zones: usize) {
+        writer.u32(id);
+        writer.text("A");
+        writer.text("B");
+        writer.u8(2);
+        writer.u8(1);
+        writer.u8(0);
+        writer.u8(0);
+        writer.u8(0);
+        writer.count(zones);
+    }
+
+    /// Checks that a device list the model refuses, or one too large, is refused whole.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn bad_device_lists_are_refused() {
+        let mut twice = state_head(2);
+        bare_device(&mut twice, 5, 0);
+        bare_device(&mut twice, 5, 0);
+        twice.u8(END);
+        assert_eq!(
+            Reply::decode(&twice.finish()),
+            Err(WireError::Model(ProtoError::DuplicateDevice(
+                DeviceId::new(5)
+            )))
+        );
+        assert_eq!(
+            Reply::decode(&state_head(65).finish()),
+            Err(WireError::OutOfRange {
+                what: "devices",
+                value: 65
+            })
+        );
+        let mut huge = state_head(1);
+        bare_device(&mut huge, 1, 32);
+        for _ in 0..32 {
+            huge.text("Z");
+            huge.u8(0);
+            huge.u8(0);
+            huge.u8(16);
+            huge.u16(1024);
+            huge.u16(1024);
+        }
+        assert!(matches!(
+            Reply::decode(&huge.finish()),
+            Err(WireError::OutOfRange { what: "LEDs", .. })
+        ));
+    }
+
+    /// Checks that every cut of a valid reply is refused, and every byte of it changed is
+    /// refused or read, never a panic.
+    ///
+    /// # Panics
+    ///
+    /// When a cut frame decodes.
+    #[test]
+    fn cut_and_changed_frames_never_panic() {
+        for reply in every_reply() {
+            let frame = reply.encode();
+            for cut in 0..frame.len() {
+                assert!(Reply::decode(&frame[..cut]).is_err());
+            }
+            for at in 0..frame.len() {
+                for flip in [0x01, 0x80, 0xFF] {
+                    let mut changed = frame.clone();
+                    changed[at] ^= flip;
+                    drop(Reply::decode(&changed));
+                }
+            }
+        }
+    }
+}
