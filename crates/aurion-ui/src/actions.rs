@@ -125,13 +125,27 @@ impl Action {
         self.keys().first().copied()
     }
 
-    /// Returns the actions that have shortcuts: each navigation entry, each panel, the palette.
-    fn bound() -> impl Iterator<Item = Self> {
+    /// Returns every action that acts on no one device, effect, theme or profile: each page,
+    /// each panel and the app's own commands, quitting last.
+    fn plain() -> impl Iterator<Item = Self> {
         Nav::VARIANTS
             .iter()
             .map(|nav| Self::Go(*nav))
             .chain(Side::VARIANTS.iter().map(|side| Self::Toggle(*side)))
-            .chain([Self::Palette, Self::Settings])
+            .chain([
+                Self::Palette,
+                Self::Settings,
+                Self::About,
+                Self::Motion,
+                Self::ProfileMenu,
+                Self::Quit,
+            ])
+    }
+
+    /// Returns the actions that have shortcuts: those of [`Action::plain`] whose
+    /// [`Action::keys`] name any.
+    fn bound() -> impl Iterator<Item = Self> {
+        Self::plain().filter(|action| !action.keys().is_empty())
     }
 
     /// Returns the action whose shortcut `keystroke` presses.
@@ -328,9 +342,8 @@ pub(crate) fn listed(screen: &Lights, cx: &App) -> Vec<(SharedString, Action)> {
     let themes = std::iter::once(Choice::System)
         .chain(screen.themes.iter().map(|(id, _)| Choice::Theme(id)))
         .map(Action::Theme);
-    Action::bound()
-        .filter(|action| *action != Action::Palette)
-        .chain([Action::About, Action::Motion, Action::ProfileMenu])
+    Action::plain()
+        .filter(|action| !matches!(action, Action::Palette | Action::Quit))
         .chain(std::iter::once(Action::Select(Row::All)))
         .chain(devices)
         .chain(
@@ -443,6 +456,25 @@ mod tests {
         }
         assert_eq!(Action::Go(Nav::Layout).shortcut(), Some("Ctrl+3"));
         assert_eq!(Action::Effect(EffectKind::Wave).shortcut(), None);
+    }
+
+    /// Checks that every action with a shortcut is found by each of its shortcuts.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_shortcut_runs_its_action() {
+        let found: Vec<(Action, &str)> = Action::plain()
+            .flat_map(|action| action.keys().iter().map(move |keys| (action, *keys)))
+            .collect();
+        assert_eq!(found.len(), 8);
+        for (action, keys) in found {
+            let written: &'static str =
+                Box::leak(keys.to_lowercase().replace('+', "-").into_boxed_str());
+            let pressed = Keystroke::parse(written).unwrap();
+            assert_eq!(Action::of_keystroke(&pressed), Some(action), "{keys}");
+        }
     }
 
     /// Checks a device's own actions, which its menu and the palette both read: the hub opens
