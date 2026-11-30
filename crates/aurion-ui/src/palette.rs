@@ -146,6 +146,32 @@ pub(crate) const DARK: Palette = Palette {
     accent: hex(0xED_EDED),
 };
 
+/// The built-in "Black" palette: the first Dark theme's near-black, neutral values, kept as
+/// they were when Dark moved to its grey scale.
+pub(crate) const BLACK: Palette = Palette {
+    base: Base::Dark,
+    center: hex(0x00_0000),
+    panel: hex(0x0A_0A0A),
+    stage: hex(0x00_0000),
+    elevated: hex(0x11_1111),
+    selected: hex(0x1A_1A1A),
+    field: hex(0x0A_0A0A),
+    border: hex(0x1F_1F1F),
+    border_soft: hex(0x1F_1F1F),
+    border_strong: hex(0x2E_2E2E),
+    control: hex(0x6B_6B6B),
+    text: hex(0xED_EDED),
+    text_2: hex(0xA1_A1A1),
+    text_3: hex(0x8F_8F8F),
+    text_off: hex(0x52_5252),
+    ok: hex(0x3D_D68C),
+    warn: hex(0xF5_A623),
+    red: hex(0xFF_6166),
+    primary: hex(0xED_EDED),
+    on_primary: hex(0x0A_0A0A),
+    accent: hex(0xED_EDED),
+};
+
 /// The built-in "Light" palette: white docks around a dark stage.
 pub(crate) const LIGHT: Palette = Palette {
     base: Base::Light,
@@ -423,12 +449,17 @@ const BUNDLED: [&str; 4] = [
     include_str!("../themes/paper.toml"),
 ];
 
-/// Returns the built-in themes: "Dark", "Light", then the bundled theme files in order.
+/// Returns the built-in themes: "Dark", "Black", "Light", then the bundled theme files in
+/// order.
 pub(crate) fn built_in() -> Vec<Theme> {
     let mut themes = vec![
         Theme {
             name: "Dark".into(),
             palette: DARK,
+        },
+        Theme {
+            name: "Black".into(),
+            palette: BLACK,
         },
         Theme {
             name: "Light".into(),
@@ -602,7 +633,9 @@ mod tests {
         let names: Vec<&str> = themes.iter().map(|(_, theme)| &*theme.name).collect();
         assert_eq!(
             names,
-            ["Dark", "Light", "Midnight", "Ember", "Contrast", "Paper"]
+            [
+                "Dark", "Black", "Light", "Midnight", "Ember", "Contrast", "Paper"
+            ]
         );
         let light = themes.named("LIGHT").and_then(|id| themes.get(id));
         assert_eq!(light.map(|theme| theme.palette), Some(LIGHT));
@@ -756,6 +789,25 @@ mod tests {
         }
         let mut dark = DARK;
         assert!(field_mut(&mut dark, "glow").is_none());
+    }
+
+    /// Checks the built-ins' order and that Black keeps the first Dark theme's near-black
+    /// values: Black right after Dark, its name taken from user themes.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn black_keeps_the_near_black_look() {
+        let themes = built_in();
+        let names: Vec<&str> = themes.iter().map(|theme| theme.name.as_ref()).collect();
+        assert_eq!(names.get(..3), Some(["Dark", "Black", "Light"].as_slice()));
+        assert_eq!(BLACK.center, hex(0x00_0000));
+        assert_eq!(BLACK.panel, hex(0x0A_0A0A));
+        assert_eq!(BLACK.selected, hex(0x1A_1A1A));
+        assert_eq!(BLACK.text_3, hex(0x8F_8F8F));
+        let taken = parse_theme(b"name = \"black\"\nbase = \"dark\"\n", &themes);
+        assert!(matches!(taken, Err(ThemeError::DuplicateName(_))));
     }
 
     /// Checks that a theme is light or dark by its centre, not by the `base` it starts from: a
