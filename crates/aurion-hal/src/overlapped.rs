@@ -13,7 +13,9 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, HANDLE, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{
+    ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, WAIT_TIMEOUT,
+};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResultEx, OVERLAPPED};
 use windows::Win32::System::Threading::CreateEventW;
 use windows::core::{HRESULT, PCWSTR};
@@ -92,6 +94,9 @@ impl Overlapped {
     /// Starts one transfer with `start` and waits up to `wait` for it; returns the bytes it
     /// moved.
     ///
+    /// A start that fails with `ERROR_PIPE_CONNECTED` started nothing: a client connected to a
+    /// pipe before the wait for one began, so it is done at once.
+    ///
     /// # Safety
     ///
     /// `start` must start at most one overlapped transfer on `handle`, using only the buffer
@@ -113,10 +118,12 @@ impl Overlapped {
             hEvent: HANDLE(block.event.as_raw_handle()),
             ..OVERLAPPED::default()
         };
-        if let Err(error) = start(&mut block.buf, &raw mut block.overlapped)
-            && !is(&error, ERROR_IO_PENDING.0)
-        {
-            return Err(Stalled::Os(error.into()));
+        match start(&mut block.buf, &raw mut block.overlapped) {
+            Err(error) if is(&error, ERROR_PIPE_CONNECTED.0) => return Ok(0),
+            Err(error) if !is(&error, ERROR_IO_PENDING.0) => {
+                return Err(Stalled::Os(error.into()));
+            }
+            Ok(()) | Err(_) => {}
         }
         let mut moved = 0_u32;
         // SAFETY: the block holds the transfer's OVERLAPPED and outlives the wait; `handle` is open.

@@ -10,6 +10,8 @@ use std::io;
 use aurion_core::{ProductId, ReportKind, Usage, UsagePage, VendorId};
 use thiserror::Error;
 
+#[cfg(windows)]
+mod console_win;
 pub mod gpu;
 #[cfg(windows)]
 mod gpu_win;
@@ -17,6 +19,9 @@ pub mod link;
 #[cfg(windows)]
 mod overlapped;
 pub mod pacing;
+pub mod pipe;
+#[cfg(windows)]
+mod pipe_win;
 #[cfg(windows)]
 mod win;
 
