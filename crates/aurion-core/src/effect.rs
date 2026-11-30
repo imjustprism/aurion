@@ -153,7 +153,7 @@ impl Direction {
 pub enum RunAcross {
     /// Along each ring and strip of each device, by LED index.
     EachDevice,
-    /// Across the whole layout, by where each LED sits on the Layout page.
+    /// Across the whole layout, by where each LED sits in the layout space.
     WholeLayout,
 }
 
@@ -473,7 +473,7 @@ impl EffectKind {
         }
     }
 
-    /// Returns the parameters the effect takes, in the order its controls show.
+    /// Returns the parameters the effect takes, in the order a client lists them.
     #[must_use]
     pub const fn params(self) -> &'static [ParamSpec] {
         match self {

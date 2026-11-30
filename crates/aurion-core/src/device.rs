@@ -65,7 +65,7 @@ pub struct FanIndex(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CountError {
     /// A strip was given more LEDs than its header can drive.
-    #[error("{count:?} LEDs is more than the header's {max:?}")]
+    #[error("{} LEDs is more than the header's {}", count.value(), max.value())]
     TooManyLeds {
         /// The count asked for.
         count: LedCount,
@@ -276,6 +276,14 @@ mod tests {
                 count: leds(21),
                 max: leds(20)
             })
+        );
+        assert_eq!(
+            CountError::TooManyLeds {
+                count: leds(21),
+                max: leds(20)
+            }
+            .to_string(),
+            "21 LEDs is more than the header's 20"
         );
     }
 

@@ -2,9 +2,9 @@
 //!
 //! A device takes a box laid out from its zones: each zone of fans is a column of fans, side by
 //! side from the left, and each other zone a row under them. Every LED's point is its device's
-//! place plus its offset in that box, so the same geometry draws the Layout page and feeds the
-//! effects that run across the whole layout. All of it integer, so a point is the same on every
-//! machine.
+//! place plus its offset in that box, so the same geometry places what a client draws and
+//! feeds the effects that run across the whole layout. All of it integer, so a point is the
+//! same on every machine.
 
 use crate::{FanCount, FanIndex, LedCount, Place, Ring, RoomPoint, StripLength, Topology};
 
@@ -29,8 +29,8 @@ pub const INNER_RADIUS: i32 = 7;
 pub const ROW_WIDTH: i32 = 160;
 /// The height of one strip or single-light row.
 pub const ROW_HEIGHT: i32 = 14;
-/// The room kept free around a device when Aurion places it: its name and frame on the Layout
-/// page fit in it.
+/// The room kept free around a device when Aurion places it, so a client can draw its name
+/// and frame there.
 pub const CLEARANCE: i32 = 60;
 /// The step Aurion tries places at when it places a device.
 const PLACE_STEP: i32 = 20;

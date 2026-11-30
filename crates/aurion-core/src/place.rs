@@ -118,13 +118,13 @@ impl Along {
     }
 }
 
-/// A point in the layout space, in layout units: one unit is one pixel of the Layout page's
-/// canvas at 100% scale, x growing to the right and y downward.
+/// A point in the layout space, in layout units, x growing to the right and y downward; a
+/// client draws the space at whatever scale it likes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct RoomPoint {
-    /// Units from the canvas's left edge.
+    /// Units from the space's left edge.
     pub x: i32,
-    /// Units from the canvas's top edge.
+    /// Units from the space's top edge.
     pub y: i32,
 }
 
