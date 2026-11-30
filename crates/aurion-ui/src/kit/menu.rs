@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::kit::popover::popover;
+use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
 use crate::selection::Selection;
 use crate::theme;
@@ -26,16 +26,40 @@ pub(crate) struct Item {
     pub(crate) run: Action,
 }
 
-/// Returns where a menu opened by a press at `pointer` puts its corner: a row's height under
-/// the pointer, so it opens below the row or button pressed and never over its label.
-fn below(pointer: Point<Pixels>) -> Point<Pixels> {
-    point(pointer.x, pointer.y + theme::ROW)
+/// Where a menu opens from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Anchor {
+    /// A pointer press at this point, somewhere on the row or button pressed.
+    Press(Point<Pixels>),
+    /// This point under the button, from the keyboard.
+    Under(Point<Pixels>),
 }
 
-/// Returns the menu of `items` opened by a press at `at`, its corner [`below`] it; choosing
-/// one, or pressing outside, closes it through `close`.
+impl Anchor {
+    /// Returns where `event` opens a menu from: the button's bottom-left from the keyboard,
+    /// else the press.
+    pub(crate) fn of(event: &ClickEvent) -> Self {
+        match event {
+            ClickEvent::Keyboard(_) => Self::Under(event.position()),
+            ClickEvent::Mouse(_) | ClickEvent::Touch(_) => Self::Press(event.position()),
+        }
+    }
+
+    /// Returns the menu's corner: a row's height under a press, so the menu opens below the
+    /// row or button pressed, or the point under the button itself. Near the window's bottom
+    /// the menu is pushed up to stay in it, and may then cover the row.
+    fn corner(self) -> Point<Pixels> {
+        match self {
+            Self::Press(pointer) => point(pointer.x, pointer.y + theme::ROW),
+            Self::Under(corner) => corner,
+        }
+    }
+}
+
+/// Returns the menu `which` of `items` opened from `at`, its corner [`Anchor::corner`];
+/// choosing one, or pressing outside, closes it through `close`.
 pub(crate) fn menu(
-    at: Point<Pixels>,
+    (which, at): (Popover, Anchor),
     items: Vec<Item>,
     close: fn(&mut Lights),
     screen: &Lights,
@@ -59,10 +83,10 @@ pub(crate) fn menu(
     });
     deferred(
         anchored()
-            .position(below(at))
+            .position(at.corner())
             .snap_to_window_with_margin(theme::SPACE_8)
             .child(
-                popover("menu", screen, cx)
+                popover(which, screen, cx)
                     .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         close(this);
                         cx.notify();
@@ -88,7 +112,17 @@ mod tests {
     /// When the check fails.
     #[test]
     fn a_menu_opens_below_the_row_pressed() {
-        assert_eq!(below(point(px(110.), px(404.))), point(px(110.), px(432.)));
-        assert_eq!(below(point(px(0.), px(0.))), point(px(0.), px(28.)));
+        let press = Anchor::Press(point(px(110.), px(404.)));
+        assert_eq!(press.corner(), point(px(110.), px(432.)));
+        assert_eq!(
+            Anchor::Press(point(px(0.), px(0.))).corner(),
+            point(px(0.), px(28.))
+        );
+        let under = Anchor::Under(point(px(295.), px(28.)));
+        assert_eq!(under.corner(), point(px(295.), px(28.)));
+        assert!(matches!(
+            Anchor::of(&ClickEvent::default()),
+            Anchor::Under(_)
+        ));
     }
 }

@@ -18,7 +18,7 @@ use crate::app::Lights;
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::kbd::kbd;
-use crate::kit::popover::popover;
+use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
 use crate::kit::section::divider;
 use crate::selection::Selection;
@@ -183,7 +183,7 @@ pub(crate) fn finder(
             .children(shown)
             .into_any_element()
     };
-    let panel = popover("finder", screen, cx)
+    let panel = popover(Popover::Finder, screen, cx)
         .w(px(WIDTH))
         .gap(theme::SPACE_4)
         .capture_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {

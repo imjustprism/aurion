@@ -9,16 +9,16 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
-    Styled as _, Subscription, Window, anchored, deferred, div, px,
+    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString, Styled as _,
+    Subscription, Window, anchored, deferred, div, px,
 };
 
 use crate::app::Lights;
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::icon_button::icon_button;
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::menu::{Item, menu};
-use crate::kit::popover::popover;
+use crate::kit::menu::{Anchor, Item, menu};
+use crate::kit::popover::{Popover, popover};
 use crate::kit::select::{Wiring, select};
 use crate::kit::swatch::colour_dot;
 use crate::kit::tooltip::Tip;
@@ -59,7 +59,7 @@ pub(crate) struct Naming {
 #[derive(Default)]
 pub(crate) struct Chooser {
     /// The actions menu while it is open, and where.
-    pub(crate) menu: Option<Point<Pixels>>,
+    pub(crate) menu: Option<Anchor>,
     /// The naming popover while it is open.
     pub(crate) naming: Option<Naming>,
     /// The profile whose delete waits for a yes.
@@ -207,8 +207,8 @@ fn modified(id: ProfileId, screen: &Lights, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Returns the menu of actions on the profiles, at `at`.
-fn actions(at: Point<Pixels>, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+/// Returns the menu of actions on the profiles, opened from `at`.
+fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let mut items = vec![Item {
         icon: IconName::Plus,
         label: "Save as new profile",
@@ -241,14 +241,20 @@ fn actions(at: Point<Pixels>, screen: &Lights, cx: &Context<'_, Lights>) -> AnyE
             },
         ]);
     }
-    menu(at, items, |this| this.chooser.menu = None, screen, cx)
+    menu(
+        (Popover::ProfileMenu, at),
+        items,
+        |this| this.chooser.menu = None,
+        screen,
+        cx,
+    )
 }
 
 /// Returns a popover under the chooser holding `content`, closed by a press outside it.
 fn under(content: Div, screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
     deferred(
         anchored().snap_to_window_with_margin(theme::SPACE_8).child(
-            popover("chooser-popover", screen, cx)
+            popover(Popover::ProfileForm, screen, cx)
                 .mt(theme::SPACE_4)
                 .w(px(POPOVER_WIDTH))
                 .p(theme::SPACE_12)
@@ -383,7 +389,7 @@ pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>
         cx,
     )
     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-        this.chooser.menu = Some(event.position());
+        this.chooser.menu = Some(Anchor::of(event));
         cx.notify();
     }));
     let popup = match (&screen.chooser.naming, screen.chooser.confirm) {

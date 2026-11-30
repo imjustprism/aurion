@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
-use crate::kit::popover::popover;
+use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
 use crate::palette::pal;
 use crate::selection::Selection;
@@ -254,7 +254,7 @@ fn menu<T: Copy + PartialEq + 'static>(
     });
     deferred(
         anchored().snap_to_window_with_margin(theme::SPACE_8).child(
-            popover(id, screen, cx)
+            popover(Popover::Select(id), screen, cx)
                 .when(width > px(0.), |menu| menu.min_w(width).w(width))
                 .id("select-menu")
                 .mt(theme::SPACE_4)

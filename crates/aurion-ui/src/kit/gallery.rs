@@ -16,7 +16,7 @@ use crate::kit::empty::empty_state;
 use crate::kit::icon_button::icon_button;
 use crate::kit::input::{Script, text_input};
 use crate::kit::kbd::kbd;
-use crate::kit::popover::popover;
+use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
@@ -259,7 +259,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(
             div()
                 .pt(theme::SPACE_6)
-                .child(popover("kit-popover", screen, cx).children(menu_rows)),
+                .child(popover(Popover::Kit, screen, cx).children(menu_rows)),
         )
         .child(div().pt(theme::SPACE_6).child(empty_state(
             "No lights found.",

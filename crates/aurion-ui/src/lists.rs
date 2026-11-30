@@ -17,7 +17,8 @@ use crate::app::Lights;
 use crate::colour;
 use crate::icons::icon;
 use crate::kit::empty::empty_state;
-use crate::kit::menu::{Item, menu};
+use crate::kit::menu::{Anchor, Item, menu};
+use crate::kit::popover::Popover;
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::section_header;
 use crate::kit::swatch::colour_dot;
@@ -269,7 +270,8 @@ pub(crate) fn device_menu(screen: &Lights, cx: &Context<'_, Lights>) -> Option<A
             run: Box::new(move |this, win, app| action.run(this, win, app)),
         })
         .collect();
-    Some(menu(at, items, close_menu, screen, cx))
+    let anchor = (Popover::DeviceMenu(id), Anchor::Press(at));
+    Some(menu(anchor, items, close_menu, screen, cx))
 }
 
 /// Closes the device menu.
