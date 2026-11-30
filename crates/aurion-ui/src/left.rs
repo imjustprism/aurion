@@ -162,37 +162,56 @@ pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement 
         )
 }
 
-/// Returns what the dock shows under its navigation, the dock `open` of the way open.
-///
-/// More than half open it shows the shown tab's list, else one button per device; each fades
-/// out and the other in as the dock opens or closes, so neither swaps in with a jump.
-fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    if open > 0.5 {
-        let list = match screen.nav {
-            Nav::Devices => lists::tree(screen, cx).into_any_element(),
-            Nav::Effects => lists::effects(screen, cx).into_any_element(),
-            Nav::Layout => lists::layout(screen, cx).into_any_element(),
-            Nav::Settings => lists::settings(screen, cx).into_any_element(),
-        };
-        return div()
-            .opacity(open.mul_add(2., -1.))
-            .child(list)
-            .into_any_element();
+/// How far open the dock is where its list and its rail buttons swap, each faded out there.
+const SWAP: f32 = 0.5;
+
+/// What the dock shows under its navigation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Body {
+    /// The shown tab's list, this opaque.
+    List(f32),
+    /// One button per device, this opaque.
+    Rail(f32),
+}
+
+/// Returns what the dock shows while `open` of the way open: the list past [`SWAP`], else the
+/// rail buttons, each fading out toward the swap so neither comes in with a jump.
+fn body_at(open: f32) -> Body {
+    if open > SWAP {
+        Body::List((open - SWAP) / (1. - SWAP))
+    } else {
+        Body::Rail((SWAP - open) / SWAP)
     }
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_4)
-        .opacity(open.mul_add(-2., 1.))
-        .children(
-            screen
-                .model
-                .read(cx)
-                .devices()
-                .iter()
-                .map(|device| rail_device(device, open, screen, cx)),
-        )
-        .into_any_element()
+}
+
+/// Returns what the dock shows under its navigation, the dock `open` of the way open, as
+/// [`body_at`] says.
+fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    match body_at(open) {
+        Body::List(faded) => {
+            let list = match screen.nav {
+                Nav::Devices => lists::tree(screen, cx).into_any_element(),
+                Nav::Effects => lists::effects(screen, cx).into_any_element(),
+                Nav::Layout => lists::layout(screen, cx).into_any_element(),
+                Nav::Settings => lists::settings(screen, cx).into_any_element(),
+            };
+            div().opacity(faded).child(list).into_any_element()
+        }
+        Body::Rail(faded) => div()
+            .flex()
+            .flex_col()
+            .gap(theme::SPACE_4)
+            .opacity(faded)
+            .children(
+                screen
+                    .model
+                    .read(cx)
+                    .devices()
+                    .iter()
+                    .map(|device| rail_device(device, open, screen, cx)),
+            )
+            .into_any_element(),
+    }
 }
 
 /// Returns the left dock and its edge.
@@ -244,4 +263,24 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
             .into_any_element(),
     };
     [panel.into_any_element(), edge]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks the dock's cross-fade: the list whole when open, the rail whole when closed,
+    /// half of each a quarter from either end, and nothing at the swap.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_list_and_rail_cross_fade() {
+        assert_eq!(body_at(1.), Body::List(1.));
+        assert_eq!(body_at(0.), Body::Rail(1.));
+        assert_eq!(body_at(0.75), Body::List(0.5));
+        assert_eq!(body_at(0.25), Body::Rail(0.5));
+        assert_eq!(body_at(0.5), Body::Rail(0.));
+    }
 }

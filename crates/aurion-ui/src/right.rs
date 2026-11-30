@@ -19,7 +19,7 @@ use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::section::{key_code, key_value, section};
+use crate::kit::section::{key_code, key_value, padded, section};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
 use crate::kit::slider::slider;
@@ -335,12 +335,7 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .child(section("Effect", None, effects(screen, cx), cx))
         .children(colour)
         .children(options)
-        .child(
-            div()
-                .px(theme::SPACE_12)
-                .py(theme::SPACE_8 + theme::SPACE_2)
-                .child(brightness),
-        )
+        .child(padded().child(brightness))
         .children(apply_to(screen, cx))
 }
 

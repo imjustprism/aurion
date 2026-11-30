@@ -26,14 +26,20 @@ pub(crate) fn section(
     content: impl IntoElement,
     cx: &App,
 ) -> Div {
-    div()
+    padded()
         .flex()
         .flex_col()
         .gap(theme::SPACE_6)
-        .px(theme::SPACE_12)
-        .py(theme::SPACE_8 + theme::SPACE_2)
         .child(section_header(title, action, cx))
         .child(content)
+}
+
+/// Returns an empty box with a section's padding, for a section whose rows carry their own
+/// labels.
+pub(crate) fn padded() -> Div {
+    div()
+        .px(theme::SPACE_12)
+        .py(theme::SPACE_8 + theme::SPACE_2)
 }
 
 /// Returns one key and value row: `name`, then `value` at the right.

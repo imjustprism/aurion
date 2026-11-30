@@ -1,8 +1,9 @@
-//! The effects pages: the list of every effect, and one effect's tab.
+//! The effects pages: the gallery of every effect, and one effect's page.
 //!
 //! The gallery shows each effect with a live strip and what it looks like, checking the one
 //! the selected lights run, and sets an effect on them when clicked; an effect's page draws it
-//! live on a fan and a strip with a way to set it on every device that is set up. Every colour comes from `aurion-engine`.
+//! live on a fan and a strip with a way to set it on every device that is set up. Every
+//! colour comes from `aurion-engine`.
 
 use aurion_core::{EffectKind, Lighting, Rgb8, VariantArray as _};
 use gpui_kit::prelude::FluentBuilder as _;
