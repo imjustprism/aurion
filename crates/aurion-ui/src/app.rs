@@ -45,7 +45,7 @@ use crate::prefs::{Prefs, Saver, WindowPlace};
 use crate::profiles::Shelf;
 use crate::settings::SettingsState;
 use crate::setup::SetupForm;
-use crate::workspace::{Direction, Doc, Row, rows, step};
+use crate::workspace::{Direction, Doc, Row, kept_on, rows, step};
 use crate::{centre, finder, left, lists, sample, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
@@ -626,10 +626,8 @@ impl Lights {
     /// Makes `doc` the page shown; a refusal said on another page is forgotten, so it never
     /// stands over a page it is not about.
     fn show_page(&mut self, doc: Doc) {
-        if self.doc != doc {
-            self.refusal = None;
-            self.chooser.failed = None;
-        }
+        self.refusal = kept_on(self.doc, doc, self.refusal.take());
+        self.chooser.failed = kept_on(self.doc, doc, self.chooser.failed.take());
         self.doc = doc;
     }
 

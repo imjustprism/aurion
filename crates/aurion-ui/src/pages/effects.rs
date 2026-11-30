@@ -19,11 +19,11 @@ use crate::{
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
     lists::{
-        GALLERY_STRIP, STRIP_COLOUR, check_slot, live_effect_strip, preview_lighting, running,
+        GALLERY_STRIP, check_slot, live_effect_strip, preview_colour, preview_lighting, running,
         strip_ink,
     },
     live::{self, Board},
-    model::{self, Shared},
+    model,
     palette::pal,
     render,
     theme::{self, Face},
@@ -40,12 +40,9 @@ const PREVIEW_WIDTH: f32 = 520.;
 /// The height of each row of the effects list: a name line and a hint line.
 const LIST_ROW: f32 = 48.;
 
-/// Returns the colour previews show: the one the ready devices share, or [`STRIP_COLOUR`].
-fn preview_colour(screen: &Lights, cx: &App) -> Rgb8 {
-    match model::together(screen.model.read(cx)).colour {
-        Shared::Same(colour) => colour,
-        Shared::None | Shared::Mixed => STRIP_COLOUR,
-    }
+/// Returns the colour previews show: the one the ready devices share, or the strips' own.
+fn shown_colour(screen: &Lights, cx: &App) -> Rgb8 {
+    preview_colour(model::together(screen.model.read(cx)).colour)
 }
 
 /// Returns the live preview of `lighting` on one fan and one strip, a slot on `live`.
@@ -132,7 +129,7 @@ pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>)
         0 => "Not in use".to_owned(),
         count => format!("On {}", model::counted(count, "device", "devices")),
     };
-    let lighting = preview_lighting(effect, preview_colour(screen, cx));
+    let lighting = preview_lighting(effect, shown_colour(screen, cx));
     div()
         .flex()
         .flex_col()

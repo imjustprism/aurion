@@ -44,6 +44,12 @@ impl Doc {
     }
 }
 
+/// Returns what was said about page `from` once page `to` is shown: kept on the same page,
+/// forgotten on another, so it never stands over a page it is not about.
+pub(crate) fn kept_on<T>(from: Doc, to: Doc, said: Option<T>) -> Option<T> {
+    said.filter(|_| from == to)
+}
+
 /// A row of the devices tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Row {
@@ -101,6 +107,28 @@ pub(crate) enum Direction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks that a refusal stays on its own page and is forgotten on another.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_refusal_stays_on_its_page() {
+        assert_eq!(
+            kept_on(Doc::Layout, Doc::Layout, Some("refused")),
+            Some("refused")
+        );
+        assert_eq!(kept_on(Doc::Layout, Doc::Effects, Some("refused")), None);
+        assert_eq!(
+            kept_on(
+                Doc::Effect(EffectKind::Wave),
+                Doc::Effect(EffectKind::Solid),
+                Some(1)
+            ),
+            None
+        );
+    }
 
     /// Checks that each page's navigation entry follows from the page alone: the lights under
     /// Devices, an effect's page under Effects.

@@ -292,15 +292,20 @@ pub(crate) struct StripInk {
     pub(crate) track: Rgb8,
 }
 
+/// Returns the colour a preview shows: the selected lights' one colour `shared`, or
+/// [`STRIP_COLOUR`] when they share none.
+pub(crate) const fn preview_colour(shared: Shared<Rgb8>) -> Rgb8 {
+    match shared {
+        Shared::Same(colour) => colour,
+        Shared::None | Shared::Mixed => STRIP_COLOUR,
+    }
+}
+
 /// Returns the colours the effect strips show: the selected lights' one colour `shared`, or
 /// [`STRIP_COLOUR`] when they share none, and the theme's track for dots that are off.
 pub(crate) fn strip_ink(shared: Shared<Rgb8>, cx: &App) -> StripInk {
-    let colour = match shared {
-        Shared::Same(colour) => colour,
-        Shared::None | Shared::Mixed => STRIP_COLOUR,
-    };
     StripInk {
-        colour,
+        colour: preview_colour(shared),
         track: colour::from_rgba(pal(cx).border_strong),
     }
 }
@@ -472,6 +477,30 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks where a device row's name starts, which the All lights and zone rows line up
+    /// with: after the 16 px chevron, the 6 px dot and their gaps, less the row's pull.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn names_start_after_the_chevron_and_dot() {
+        assert_eq!(name_start(), px(30.));
+    }
+
+    /// Checks the preview colour: the lights' one colour, or orange when they share none.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn previews_fall_back_to_orange() {
+        let teal = Rgb8::new(0, 200, 180);
+        assert_eq!(preview_colour(Shared::Same(teal)), teal);
+        assert_eq!(preview_colour(Shared::Mixed), Rgb8::new(255, 122, 26));
+        assert_eq!(preview_colour(Shared::None), Rgb8::new(255, 122, 26));
+    }
 
     /// Checks strip dots on the chrome: an LED that is off takes the track, a lit one keeps
     /// its colour, and one just bright enough to show is kept.

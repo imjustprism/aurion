@@ -885,6 +885,28 @@ mod tests {
         assert!(Saver::new(None).queue(changed()).is_none());
     }
 
+    /// Checks that a failed write's text is written again on close, though nothing changed.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_failed_write_is_retried_on_close() {
+        let dir = scratch("prefs-retry");
+        let mut saver = Saver::new(Some(&dir));
+        saver.wrote(
+            Err(std::io::Error::other("disk full")),
+            "theme = \"Paper\"\n".to_owned(),
+        );
+        assert_eq!(saver.saving(), Saving::Failed("disk full"));
+        saver.flush();
+        assert_eq!(saver.saving(), Saving::Saved);
+        assert_eq!(
+            std::fs::read_to_string(dir.join(FILE)).unwrap(),
+            "theme = \"Paper\"\n"
+        );
+    }
+
     /// Checks the folders a shown path will not name: an empty, a relative and a root
     /// `APPDATA` each leave the path as it is, which they would otherwise all prefix.
     ///

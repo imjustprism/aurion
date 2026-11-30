@@ -16,7 +16,7 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, SharedString, Stateful,
+    IntoElement, ParentElement as _, Pixels, Point, Rgba, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, size,
 };
 
@@ -33,7 +33,7 @@ use crate::pages::fit::{
     self, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, LABEL_GAP, LINE, Others, PADDING, PLACEHOLDER,
     ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Room, Shape,
 };
-use crate::palette::{on_stage, pal};
+use crate::palette::{Palette, on_stage, pal, stage_palette};
 use crate::theme::{self, Face};
 use crate::workspace::Row;
 use crate::{centre, setup};
@@ -48,8 +48,14 @@ fn label(zone: &Zone, cx: &App) -> Div {
     Face::Small
         .apply(div(), cx)
         .h(px(LINE))
-        .text_color(pal(cx).text_3)
+        .text_color(label_ink(pal(cx)))
         .child(zone.name().to_owned())
+}
+
+/// Returns the colour of a zone's label on the stage under `palette`: the stage palette's
+/// third text colour, so a light theme's grey never sits on the dark stage.
+fn label_ink(palette: &Palette) -> Rgba {
+    stage_palette(palette).text_3
 }
 
 /// Paints a column of fans `fan` across from `top_left` down, one per pair of `rings`, shown as
@@ -486,6 +492,25 @@ pub(crate) fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the zone label's colour on the stage: the dark stage palette's in a light theme,
+    /// the theme's own in a dark one.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn zone_labels_take_the_stage_palette() {
+        let grey = |value: f32| Rgba {
+            r: value / 255.,
+            g: value / 255.,
+            b: value / 255.,
+            a: 1.,
+        };
+        assert_eq!(label_ink(&crate::palette::LIGHT), grey(153.));
+        assert_eq!(label_ink(&crate::palette::DARK), grey(153.));
+        assert_eq!(label_ink(&crate::palette::BLACK), grey(143.));
+    }
 
     /// Checks what a press on a device's block does: a device that needs setup opens like a
     /// ready one, one Aurion cannot drive is inert.
