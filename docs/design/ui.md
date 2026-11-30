@@ -650,8 +650,11 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   in `kind_facts` in `crates/aurion-ui/src/model.rs` (name, short word, icon); the tree, rail,
   tabs, palette and refusals read it from there.
 - **A topology.** Add the `Topology` variant in `crates/aurion-core/src/device.rs` with its LED
-  count and places, its lane in `crates/aurion-core/src/layout.rs`, and its painter in
-  `pages/stage.rs` and `pages/layout.rs`; the compiler lists every match that must take it.
+  count and places, and its `Lane` variant in `crates/aurion-core/src/layout.rs` (a lane holds
+  its zone's counts, so a lane never pairs with a zone of another shape, and `Lane::leds` gives
+  every LED's offset), then its painter in `pages/stage.rs` and `pages/layout.rs`; the compiler
+  lists every match that must take it. The Layout page draws every LED at `Lane::leds`, fans'
+  bodies at `Lane::fan_centre`, and the stage draws its rings at the layout's radii.
 - **An effect.** Add the `EffectKind` variant with its descriptors in
   `crates/aurion-core/src/effect.rs` and its function in `crates/aurion-engine/src/effects.rs`;
   the dock, the effect pages, the palette and profile files need no change.

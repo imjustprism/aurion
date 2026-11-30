@@ -6,7 +6,7 @@
 //! effects that run across the whole layout. All of it integer, so a point is the same on every
 //! machine.
 
-use crate::{Place, Ring, RoomPoint, Topology};
+use crate::{FanCount, FanIndex, LedCount, Place, Ring, RoomPoint, StripLength, Topology};
 
 /// The layout space's least size, in layout units: the space grows past it only to hold a
 /// device box larger than it, so every box stays inside.
@@ -87,13 +87,107 @@ pub fn space_for<I: IntoIterator<Item = RoomSize>>(sizes: I) -> RoomSize {
     })
 }
 
-/// Where a zone sits in its device's box.
+/// Where a zone sits in its device's box, holding the zone's own counts, so a lane and the
+/// shape it is drawn as always agree; [`Lanes`] gives each zone its lane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lane {
-    /// A column of fans whose left edge is this many units from the box's left.
-    Column(i32),
-    /// A row whose top edge is this many units from the box's top.
-    Row(i32),
+    /// A column of fans.
+    Fans {
+        /// Units from the box's left to the column's left edge.
+        left: i32,
+        /// Fans in the column.
+        fans: FanCount,
+        /// LEDs on each fan's inner ring.
+        inner: LedCount,
+        /// LEDs on each fan's outer ring.
+        outer: LedCount,
+    },
+    /// A strip's row.
+    Strip {
+        /// Units from the box's top to the row's top edge.
+        top: i32,
+        /// The strip's length.
+        length: StripLength,
+    },
+    /// A single light's row.
+    Single {
+        /// Units from the box's top to the row's top edge.
+        top: i32,
+    },
+}
+
+impl Lane {
+    /// Returns the zone's topology.
+    #[must_use]
+    pub const fn topology(self) -> Topology {
+        match self {
+            Self::Fans {
+                fans, inner, outer, ..
+            } => Topology::Fans { fans, inner, outer },
+            Self::Strip { length, .. } => Topology::Strip(length),
+            Self::Single { .. } => Topology::Single,
+        }
+    }
+
+    /// Returns the centre of fan `fan` of a column of fans, from the box's top-left; `None`
+    /// for a row.
+    #[must_use]
+    pub fn fan_centre(self, fan: FanIndex) -> Option<RoomPoint> {
+        match self {
+            Self::Fans { left, .. } => Some(fan_centre(left, fan)),
+            Self::Strip { .. } | Self::Single { .. } => None,
+        }
+    }
+
+    /// Returns each LED of the zone, in the order its colours are held, with its offset from
+    /// the box's top-left.
+    ///
+    /// Rings start at 12 o'clock and run clockwise; a strip's LEDs spread evenly across its
+    /// row, each at the middle of its share; a single light sits in the middle of its row.
+    pub fn leds(self) -> impl Iterator<Item = (Place, RoomPoint)> {
+        self.topology()
+            .places()
+            .map(move |place| (place, self.offset(place)))
+    }
+
+    /// Returns the offset of LED `place` of this zone from the box's top-left.
+    fn offset(self, place: Place) -> RoomPoint {
+        let index = i64::from(place.along.index().0);
+        let count = i64::from(place.along.count().value()).max(1);
+        match self {
+            Self::Fans { left, .. } => {
+                let centre = fan_centre(left, place.fan.unwrap_or(FanIndex(0)));
+                let radius = i64::from(match place.ring {
+                    Ring::Inner => INNER_RADIUS,
+                    Ring::Outer | Ring::Run => OUTER_RADIUS,
+                });
+                let x = sine(index, count, radius);
+                let y = -sine(4 * index + count, 4 * count, radius);
+                RoomPoint::new(
+                    centre.x.saturating_add(i32::try_from(x).unwrap_or(0)),
+                    centre.y.saturating_add(i32::try_from(y).unwrap_or(0)),
+                )
+            }
+            Self::Strip { top, .. } | Self::Single { top } => {
+                let x = (2 * index + 1) * i64::from(ROW_WIDTH) / (2 * count);
+                RoomPoint::new(
+                    i32::try_from(x).unwrap_or(0),
+                    top.saturating_add(ROW_HEIGHT / 2),
+                )
+            }
+        }
+    }
+}
+
+/// Returns the centre of fan `fan` of a column whose left edge is `left`, from the box's
+/// top-left.
+fn fan_centre(left: i32, fan: FanIndex) -> RoomPoint {
+    RoomPoint::new(
+        left.saturating_add(FAN / 2),
+        (FAN + FAN_GAP)
+            .saturating_mul(i32::from(fan.0))
+            .saturating_add(FAN / 2),
+    )
 }
 
 /// Walks a device's zones in order, giving each its [`Lane`]; holds only counters, so it
@@ -136,19 +230,27 @@ impl Lanes {
 
     /// Returns the lane of the next zone, of `topology`.
     pub fn next_lane(&mut self, topology: Topology) -> Lane {
+        let top = self
+            .band
+            .saturating_add(ROW_HEIGHT.saturating_mul(self.rows));
         match topology {
-            Topology::Fans { .. } => {
-                let lane = Lane::Column((FAN + FAN_GAP).saturating_mul(self.columns));
+            Topology::Fans { fans, inner, outer } => {
+                let left = (FAN + FAN_GAP).saturating_mul(self.columns);
                 self.columns = self.columns.saturating_add(1);
-                lane
+                Lane::Fans {
+                    left,
+                    fans,
+                    inner,
+                    outer,
+                }
             }
-            Topology::Strip(_) | Topology::Single => {
-                let lane = Lane::Row(
-                    self.band
-                        .saturating_add(ROW_HEIGHT.saturating_mul(self.rows)),
-                );
+            Topology::Strip(length) => {
                 self.rows = self.rows.saturating_add(1);
-                lane
+                Lane::Strip { top, length }
+            }
+            Topology::Single => {
+                self.rows = self.rows.saturating_add(1);
+                Lane::Single { top }
             }
         }
     }
@@ -195,40 +297,6 @@ fn sine(part: i64, whole: i64, radius: i64) -> i64 {
     let top = 16 * product * radius;
     let bottom = (5 * whole * whole - 4 * product).max(1);
     sign * ((2 * top + bottom) / (2 * bottom))
-}
-
-/// Returns the offset of LED `place` of a zone in lane `lane` from its device box's top-left.
-///
-/// Rings start at 12 o'clock and run clockwise; a strip's LEDs spread evenly across its row,
-/// each at the middle of its share; a single light sits in the middle of its row.
-#[must_use]
-pub fn led_offset(lane: Lane, place: Place) -> RoomPoint {
-    let index = i64::from(place.along.index().0);
-    let count = i64::from(place.along.count().value()).max(1);
-    match (lane, place.ring) {
-        (Lane::Column(left), Ring::Inner | Ring::Outer) => {
-            let radius = i64::from(match place.ring {
-                Ring::Inner => INNER_RADIUS,
-                Ring::Outer | Ring::Run => OUTER_RADIUS,
-            });
-            let fan = i32::from(place.fan.map_or(0, |fan| fan.0));
-            let centre_x = left.saturating_add(FAN / 2);
-            let centre_y = (FAN + FAN_GAP).saturating_mul(fan).saturating_add(FAN / 2);
-            let x = sine(index, count, radius);
-            let y = -sine(4 * index + count, 4 * count, radius);
-            RoomPoint::new(
-                centre_x.saturating_add(i32::try_from(x).unwrap_or(0)),
-                centre_y.saturating_add(i32::try_from(y).unwrap_or(0)),
-            )
-        }
-        (Lane::Row(top) | Lane::Column(top), Ring::Run | Ring::Inner | Ring::Outer) => {
-            let x = (2 * index + 1) * i64::from(ROW_WIDTH) / (2 * count);
-            RoomPoint::new(
-                i32::try_from(x).unwrap_or(0),
-                top.saturating_add(ROW_HEIGHT / 2),
-            )
-        }
-    }
 }
 
 /// Returns `at` moved the least to keep a box of `size` inside the layout space `space`.
@@ -356,7 +424,6 @@ fn crowds(at: RoomPoint, size: RoomSize, (other, other_size): (RoomPoint, RoomSi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FanCount, LedCount, StripLength};
 
     /// Returns the size `width` by `height`.
     ///
@@ -413,21 +480,33 @@ mod tests {
     /// When the check fails.
     #[test]
     fn leds_sit_on_their_rings_and_rows() {
-        let mut lanes = Lanes::new([port(), port(), strip(4)]);
-        assert_eq!(lanes.next_lane(port()), Lane::Column(0));
+        let mut lanes = Lanes::new([port(), port(), strip(4), Topology::Single]);
+        let first = lanes.next_lane(port());
+        assert!(matches!(first, Lane::Fans { left: 0, .. }));
         let second = lanes.next_lane(port());
-        assert_eq!(second, Lane::Column(40));
+        assert!(matches!(second, Lane::Fans { left: 40, .. }));
+        assert_eq!(second.topology(), port());
         let row = lanes.next_lane(strip(4));
-        assert_eq!(row, Lane::Row(120));
-        let places: Vec<Place> = port().places().collect();
-        let at = |serial: usize| led_offset(second, places[serial]);
-        assert_eq!(at(28), RoomPoint::new(56, 44));
-        assert_eq!(at(31), RoomPoint::new(68, 56));
-        assert_eq!(at(34), RoomPoint::new(56, 68));
-        assert_eq!(at(22), RoomPoint::new(63, 56));
-        let strip_places: Vec<Place> = strip(4).places().collect();
-        assert_eq!(led_offset(row, strip_places[0]), RoomPoint::new(20, 127));
-        assert_eq!(led_offset(row, strip_places[3]), RoomPoint::new(140, 127));
+        assert!(matches!(row, Lane::Strip { top: 120, .. }));
+        assert_eq!(lanes.next_lane(Topology::Single), Lane::Single { top: 134 });
+        let offsets: Vec<RoomPoint> = second.leds().map(|(_, offset)| offset).collect();
+        assert_eq!(offsets.len(), 60);
+        assert_eq!(offsets[28], RoomPoint::new(56, 44));
+        assert_eq!(offsets[31], RoomPoint::new(68, 56));
+        assert_eq!(offsets[34], RoomPoint::new(56, 68));
+        assert_eq!(offsets[22], RoomPoint::new(63, 56));
+        assert_eq!(second.fan_centre(FanIndex(1)), Some(RoomPoint::new(56, 56)));
+        let strip_offsets: Vec<RoomPoint> = row.leds().map(|(_, offset)| offset).collect();
+        assert_eq!(
+            strip_offsets,
+            [
+                RoomPoint::new(20, 127),
+                RoomPoint::new(60, 127),
+                RoomPoint::new(100, 127),
+                RoomPoint::new(140, 127)
+            ]
+        );
+        assert_eq!(row.fan_centre(FanIndex(0)), None);
     }
 
     /// Checks the sine approximation at the quarter turns and at a twelfth (sin 30 degrees is

@@ -6,7 +6,8 @@
 //! sizes in, sizes out. The stage sizes every block it draws with [`Shape::size`], so what
 //! this module measures is what is drawn.
 
-use aurion_proto::{Device, Status, Topology};
+use aurion_core::layout::{Lane, Lanes};
+use aurion_proto::{Device, Status, Zone};
 
 /// The gap between the stage's columns, and between the devices with fans and the others.
 pub(crate) const COLUMN_GAP: f32 = 32.;
@@ -52,16 +53,18 @@ pub(crate) enum Shape {
     Placeholder,
 }
 
-/// Returns what `device` is drawn as: its zones while it lights, else a placeholder.
+/// Returns what `device` is drawn as: its zones while it lights, in the lanes
+/// `aurion_core::layout` gives them, else a placeholder.
 pub(crate) fn shape(device: &Device) -> Shape {
     match device.status() {
         Status::Ready => {
+            let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
             let mut columns = Vec::new();
             let mut rows = 0;
             for zone in device.zones() {
-                match zone.topology() {
-                    Topology::Fans { fans, .. } => columns.push(fans.get()),
-                    Topology::Strip(_) | Topology::Single => rows += 1,
+                match lanes.next_lane(zone.topology()) {
+                    Lane::Fans { fans, .. } => columns.push(fans.get()),
+                    Lane::Strip { .. } | Lane::Single { .. } => rows += 1,
                 }
             }
             Shape::Drawn { columns, rows }

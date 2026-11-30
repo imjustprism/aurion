@@ -9,7 +9,7 @@ use std::f32::consts::TAU;
 use std::ops::Range;
 use std::rc::Rc;
 
-use aurion_core::Rgb8;
+use aurion_core::{Rgb8, layout};
 use aurion_proto::Device;
 use gpui_kit::{
     BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
@@ -18,14 +18,10 @@ use gpui_kit::{
 use crate::live::{self, Board, Change, Order};
 use crate::{colour, theme};
 
-/// The share of a fan's size its outer ring's LED centres sit at, from the centre.
-const OUTER_RADIUS: f32 = 0.38;
 /// The share of a fan's size an outer LED's diameter is.
-const OUTER_DOT: f32 = 0.085;
-/// The share of a fan's size its inner ring's LED centres sit at, from the centre.
-const INNER_RADIUS: f32 = 0.22;
+pub(crate) const OUTER_DOT: f32 = 0.085;
 /// The share of a fan's size an inner LED's diameter is.
-const INNER_DOT: f32 = 0.075;
+pub(crate) const INNER_DOT: f32 = 0.075;
 /// The share of a fan's size its hub ring's diameter is.
 const HUB: f32 = 0.22;
 /// A strip dot's diameter.
@@ -71,6 +67,15 @@ pub(crate) fn strip_fit(count: usize, width: f32) -> StripFit {
     } else {
         StripFit::Averaged(room)
     }
+}
+
+/// The narrowest cell a long strip on the Layout page is averaged into, in pixels.
+pub(crate) const MIN_CELL: f32 = 2.;
+
+/// Returns how many cells a strip of `count` LEDs is drawn as across `width` pixels: one per
+/// LED while each gets [`MIN_CELL`], else as many [`MIN_CELL`] cells as fit, at least one.
+pub(crate) fn strip_cells(count: usize, width: f32) -> usize {
+    count.min(whole(width / MIN_CELL).max(1))
 }
 
 /// Returns the LEDs cell `index` of `cells` stands for, out of `count`: each cell covers an
@@ -133,8 +138,21 @@ fn ring(centre: Point<Pixels>, diameter: f32, window: &mut Window) {
     );
 }
 
+/// Returns the share of a fan's size `units` layout units are, so a fan drawn at any size
+/// keeps the layout's proportions (`aurion_core::layout`).
+fn share_of_fan(units: i32) -> f32 {
+    let whole = |value: i32| f32::from(i16::try_from(value).unwrap_or(i16::MAX));
+    whole(units) / whole(layout::FAN).max(1.)
+}
+
+/// Paints the body and hub of one fan `fan` across centred at `centre`, as 1 px rings.
+pub(crate) fn paint_fan_body(centre: Point<Pixels>, fan: f32, window: &mut Window) {
+    ring(centre, fan, window);
+    ring(centre, fan * HUB, window);
+}
+
 /// Paints one fan `fan` across centred at `centre`: its body and hub as rings, then the inner
-/// and outer rings of LEDs.
+/// and outer rings of LEDs at the layout's radii.
 pub(crate) fn paint_fan(
     centre: Point<Pixels>,
     fan: f32,
@@ -142,11 +160,10 @@ pub(crate) fn paint_fan(
     shown: Shown,
     window: &mut Window,
 ) {
-    ring(centre, fan, window);
-    ring(centre, fan * HUB, window);
+    paint_fan_body(centre, fan, window);
     for (leds, radius, dot) in [
-        (inner, INNER_RADIUS, INNER_DOT),
-        (outer, OUTER_RADIUS, OUTER_DOT),
+        (inner, share_of_fan(layout::INNER_RADIUS), INNER_DOT),
+        (outer, share_of_fan(layout::OUTER_RADIUS), OUTER_DOT),
     ] {
         for (index, led) in leds.iter().enumerate() {
             let (x, y) = ring_offset(index, leds.len(), fan * radius);
@@ -248,6 +265,20 @@ mod tests {
         assert_eq!(strip_fit(26, 246.), StripFit::Averaged(25));
         assert_eq!(strip_fit(40, 100.), StripFit::Averaged(10));
         assert_eq!(strip_fit(0, 0.), StripFit::Every);
+    }
+
+    /// Checks the Layout page's strip cells: a short strip keeps a cell per LED, a header of
+    /// 1024 LEDs across 80 px becomes forty 2 px cells, and a strip with no LEDs none.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn long_strips_average_into_cells() {
+        assert_eq!(strip_cells(10, 160.), 10);
+        assert_eq!(strip_cells(1024, 80.), 40);
+        assert_eq!(strip_cells(1024, 0.5), 1);
+        assert_eq!(strip_cells(0, 80.), 0);
     }
 
     /// Checks that averaged cells split the LEDs evenly, cover each LED once, and that

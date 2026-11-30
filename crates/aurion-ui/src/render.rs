@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use aurion_core::layout::{Lanes, led_offset};
+use aurion_core::layout::Lanes;
 use aurion_core::{Along, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8, RoomPoint};
 use aurion_engine::{RoomSpan, colour, spot};
 use aurion_proto::{DeviceList, DeviceMut, Zone};
@@ -50,9 +50,8 @@ pub(crate) fn render(device: &mut DeviceMut<'_>, at: Millis, span: Option<RoomSp
     let mut first = 0_u16;
     for (topology, leds) in device.leds_mut() {
         let lane = lanes.next_lane(topology);
-        for (place, led) in topology.places().zip(leds.iter_mut()) {
+        for ((place, offset), led) in lane.leds().zip(leds.iter_mut()) {
             let room = origin.map(|origin| {
-                let offset = led_offset(lane, place);
                 RoomPoint::new(
                     origin.x.saturating_add(offset.x),
                     origin.y.saturating_add(offset.y),

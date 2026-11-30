@@ -7,8 +7,8 @@
 //! shape, and centred, and the devices scale with it.
 
 use aurion_core::layout::{self, Lane, Lanes, ROW_HEIGHT, ROW_WIDTH, RoomSize};
-use aurion_core::{RoomPoint, RunAcross};
-use aurion_proto::{Command, Device, Status, Topology, Zone};
+use aurion_core::{FanIndex, Rgb8, Ring, RoomPoint, RunAcross};
+use aurion_proto::{Command, Device, Status, Zone};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::{
@@ -137,10 +137,11 @@ fn paint_dots(bounds: Bounds<Pixels>, grid: f32, window: &mut Window) {
 }
 
 /// Paints zone `zone` in lane `lane` of a box whose top-left is `origin`, at `scale` pixels a
-/// unit.
+/// unit, every LED where `aurion_core::layout` puts it.
 ///
-/// Fans are drawn as fans, a strip's LEDs where they sit, a single light as a bar, and a
-/// strip whose count is not set, or a light Aurion cannot show, as an outlined bar.
+/// Fans are drawn as fans, a strip's LEDs where they sit (a long strip averaged into cells at
+/// least [`leds::MIN_CELL`] across), a single light as a bar, and a strip whose count is not
+/// set as an outlined bar.
 fn paint_zone(
     (origin, scale): (Point<Pixels>, f32),
     (zone, lane): (&Zone, Lane),
@@ -149,47 +150,79 @@ fn paint_zone(
 ) {
     let scaled = |value: i32| pixels(value) * scale;
     let at = |offset: RoomPoint| origin + point(px(scaled(offset.x)), px(scaled(offset.y)));
-    match (zone.topology(), lane) {
-        (Topology::Fans { .. }, Lane::Column(left)) => {
+    let lit = |led: Option<Rgb8>| match shown {
+        Shown::Lit => led,
+        Shown::Outline => None,
+    };
+    let bar = |top: i32| {
+        let middle = at(RoomPoint::new(0, top.saturating_add(ROW_HEIGHT / 2)));
+        Bounds::new(
+            middle - point(px(0.), px(BAR * scale / 2.)),
+            size(px(scaled(ROW_WIDTH)), px(BAR * scale)),
+        )
+    };
+    match lane {
+        Lane::Fans { fans, .. } => {
             let fan = scaled(layout::FAN);
-            for (slot, rings) in zone.topology().fan_rings(zone.leds()).enumerate() {
-                let top = (fan + scaled(layout::FAN_GAP)) * leds::count_f32(slot);
-                let centre = at(RoomPoint::new(left, 0)) + point(px(fan / 2.), px(top + fan / 2.));
-                leds::paint_fan(centre, fan, rings, shown, window);
+            for index in (0..fans.get()).filter_map(|index| u8::try_from(index).ok()) {
+                if let Some(centre) = lane.fan_centre(FanIndex(index)) {
+                    leds::paint_fan_body(at(centre), fan, window);
+                }
             }
-        }
-        (Topology::Strip(_), Lane::Row(top)) if !zone.leds().is_empty() => {
-            let count = leds::count_f32(zone.leds().len());
-            let dot = (scaled(ROW_WIDTH) / count).min(DOT * scale);
-            for (place, led) in zone.topology().places().zip(zone.leds()) {
-                let lit = match shown {
-                    Shown::Lit => Some(*led),
-                    Shown::Outline => None,
+            for ((place, offset), led) in lane.leds().zip(zone.leds()) {
+                let dot = match place.ring {
+                    Ring::Inner => leds::INNER_DOT,
+                    Ring::Outer | Ring::Run => leds::OUTER_DOT,
                 };
-                leds::paint_led(
-                    at(layout::led_offset(Lane::Row(top), place)),
-                    dot,
-                    lit,
-                    window,
-                );
+                leds::paint_led(at(offset), fan * dot, lit(Some(*led)), window);
             }
         }
-        (
-            Topology::Fans { .. } | Topology::Strip(_) | Topology::Single,
-            Lane::Row(top) | Lane::Column(top),
-        ) => {
-            let middle = at(RoomPoint::new(0, top + ROW_HEIGHT / 2));
-            let bar = Bounds::new(
-                middle - point(px(0.), px(BAR * scale / 2.)),
-                size(px(scaled(ROW_WIDTH)), px(BAR * scale)),
-            );
-            let led = match (zone.topology(), shown) {
-                (Topology::Single, Shown::Lit) => zone.leds().first().copied(),
-                (Topology::Fans { .. } | Topology::Strip(_) | Topology::Single, _) => None,
-            };
-            leds::paint_bar(led, bar, window);
+        Lane::Strip { top, .. } if zone.leds().is_empty() => {
+            leds::paint_bar(None, bar(top), window);
+        }
+        Lane::Strip { .. } => paint_cells(
+            (zone.leds(), lane),
+            (at, scaled(ROW_WIDTH), scale),
+            shown,
+            window,
+        ),
+        Lane::Single { top } => {
+            leds::paint_bar(lit(zone.leds().first().copied()), bar(top), window);
         }
     }
+}
+
+/// Paints a strip's `leds` in `lane` as [`leds::strip_cells`] cells across `width` pixels,
+/// each in the average colour of its LEDs, centred between its first and last LED's place.
+fn paint_cells(
+    (leds_of, lane): (&[Rgb8], Lane),
+    (at, width, scale): (impl Fn(RoomPoint) -> Point<Pixels>, f32, f32),
+    shown: Shown,
+    window: &mut Window,
+) {
+    let count = leds_of.len();
+    let cells = leds::strip_cells(count, width);
+    let dot = (width / leds::count_f32(cells.max(1))).min(DOT * scale);
+    let mut places = lane.leds();
+    for cell in 0..cells {
+        let span = leds::cell_span(cell, cells, count);
+        let mut ends = places.by_ref().take(span.len()).map(|(_, offset)| offset);
+        let Some(first) = ends.next() else {
+            return;
+        };
+        let last = ends.last().unwrap_or(first);
+        let centre = midpoint(at(first), at(last));
+        let led = match shown {
+            Shown::Lit => leds_of.get(span).map(leds::average),
+            Shown::Outline => None,
+        };
+        leds::paint_led(centre, dot, led, window);
+    }
+}
+
+/// Returns the point half way between `from` and `to`.
+fn midpoint(from: Point<Pixels>, to: Point<Pixels>) -> Point<Pixels> {
+    point((from.x + to.x) / 2., (from.y + to.y) / 2.)
 }
 
 /// Returns the live drawing of `device`, its box's size at `scale`, reading the newest colours
