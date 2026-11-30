@@ -255,6 +255,9 @@ pub(crate) const RADIUS: Pixels = px(8.);
 pub(crate) const RADIUS_SMALL: Pixels = px(6.);
 /// The corner radius of cards: a page's card, menus, popovers and the stage's blocks.
 pub(crate) const RADIUS_CARD: Pixels = px(12.);
+/// The corner radius of the sheet the pages sit on, the largest step: where it meets the
+/// titlebar and the sidebar.
+pub(crate) const RADIUS_SHEET: Pixels = px(16.);
 
 /// Returns the preset colours, each with its name.
 pub(crate) const fn led_presets() -> [(&'static str, Rgb8); 9] {
