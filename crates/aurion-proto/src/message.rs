@@ -249,11 +249,11 @@ mod tests {
         })
         .with_place(RoomPoint::new(-3, 40))
         .with_zone(Zone::new(
-            "Port 1".to_owned(),
+            "Fans".to_owned(),
             Topology::Fans {
-                fans: FanCount::new(3).unwrap(),
-                inner: LedCount::clamped(8),
-                outer: LedCount::clamped(12),
+                fans: FanCount::new(2).unwrap(),
+                outer: LedCount::clamped(6),
+                inner: LedCount::clamped(4),
             },
         ));
         let counted = StripLength::unset(LedCount::clamped(256))

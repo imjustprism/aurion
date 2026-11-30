@@ -631,12 +631,9 @@ impl DeviceList {
     ///
     /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
     pub(crate) fn set_place(&mut self, id: DeviceId, at: RoomPoint) -> Result<(), ProtoError> {
-        let device = self
-            .index
-            .get(&id)
-            .and_then(|position| self.devices.get_mut(*position))
-            .ok_or(ProtoError::UnknownDevice(id))?;
-        device.place = Some(layout::clamp(at, device.footprint(), self.space));
+        let space = self.space;
+        let device = self.found_mut(id)?;
+        device.place = Some(layout::clamp(at, device.footprint(), space));
         self.crowded.retain(|crowded| *crowded != id);
         Ok(())
     }
@@ -653,11 +650,7 @@ impl DeviceList {
         id: DeviceId,
         counts: &[LedCount],
     ) -> Result<(), ProtoError> {
-        self.index
-            .get(&id)
-            .and_then(|at| self.devices.get_mut(*at))
-            .ok_or(ProtoError::UnknownDevice(id))?
-            .set_strip_counts(counts)?;
+        self.found_mut(id)?.set_strip_counts(counts)?;
         self.space = layout::space_for(self.devices.iter().map(Device::footprint));
         let space = self.space;
         for device in &mut self.devices {
@@ -667,18 +660,25 @@ impl DeviceList {
         Ok(())
     }
 
+    /// Returns device `id` whole, for the list's own checked changes.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
+    fn found_mut(&mut self, id: DeviceId) -> Result<&mut Device, ProtoError> {
+        self.index
+            .get(&id)
+            .and_then(|at| self.devices.get_mut(*at))
+            .ok_or(ProtoError::UnknownDevice(id))
+    }
+
     /// Marks device `id` as not driven, for `fault`; its lighting is dropped.
     ///
     /// # Errors
     ///
     /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
     pub fn fault(&mut self, id: DeviceId, fault: Fault) -> Result<(), ProtoError> {
-        let device = self
-            .index
-            .get(&id)
-            .and_then(|at| self.devices.get_mut(*at))
-            .ok_or(ProtoError::UnknownDevice(id))?;
-        device.control = Control::Faulted(fault);
+        self.found_mut(id)?.control = Control::Faulted(fault);
         Ok(())
     }
 
