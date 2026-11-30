@@ -9,6 +9,15 @@ use crate::kit::kbd::kbd;
 use crate::palette::pal;
 use crate::theme::{self, Face};
 
+/// Whether a control's tooltip shows under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Show {
+    /// It shows.
+    Always,
+    /// It does not: something the control opened sits where it would.
+    Hidden,
+}
+
 /// What a tooltip says: its text and, when the action has one, its shortcut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Tip {
@@ -16,6 +25,8 @@ pub(crate) struct Tip {
     text: SharedString,
     /// The keys that do the same, such as `Ctrl+B`.
     keys: Option<&'static str>,
+    /// Whether it shows.
+    show: Show,
 }
 
 impl Tip {
@@ -24,7 +35,20 @@ impl Tip {
         Self {
             text: text.into(),
             keys: None,
+            show: Show::Always,
         }
+    }
+
+    /// Returns this tooltip showing as `show` says; the text still names the control.
+    #[must_use]
+    pub(crate) const fn show(mut self, show: Show) -> Self {
+        self.show = show;
+        self
+    }
+
+    /// Returns whether it shows.
+    pub(crate) const fn shown(&self) -> Show {
+        self.show
     }
 
     /// Returns this tooltip with the shortcut `keys`, when there is one, after its text.
