@@ -104,7 +104,7 @@ fn port(
         .w(px(width))
         .h(px(height))
         .p(px(COLUMN_PADDING))
-        .rounded(theme::RADIUS_POPOVER)
+        .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
         .border_color(gpui_kit::transparent_black())
         .when(screen.row == row, |column| {
@@ -165,7 +165,7 @@ fn selecting(element: Stateful<Div>, row: Row, cx: &Context<'_, Lights>) -> Stat
 fn block(element: Div, cx: &App) -> Div {
     element
         .p(theme::SPACE_12 + theme::SPACE_4)
-        .rounded(theme::RADIUS_POPOVER)
+        .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
         .border_color(pal(cx).border)
         .bg(pal(cx).panel)
@@ -203,7 +203,7 @@ fn placeholder(device: &Device, reach: Reach, cx: &App) -> Div {
         .w(px(PLACEHOLDER.0))
         .h(px(PLACEHOLDER.1))
         .p(theme::SPACE_8)
-        .rounded(theme::RADIUS_POPOVER)
+        .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
         .border_dashed()
         .border_color(pal(cx).border_strong)

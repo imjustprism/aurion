@@ -88,7 +88,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn a_menu_opens_below_the_row_pressed() {
-        assert_eq!(below(point(px(110.), px(404.))), point(px(110.), px(430.)));
-        assert_eq!(below(point(px(0.), px(0.))), point(px(0.), px(26.)));
+        assert_eq!(below(point(px(110.), px(404.))), point(px(110.), px(432.)));
+        assert_eq!(below(point(px(0.), px(0.))), point(px(0.), px(28.)));
     }
 }

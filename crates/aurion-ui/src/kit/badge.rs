@@ -16,8 +16,8 @@ pub(crate) enum Badge {
     Warn,
     /// Something worth knowing that needs nothing done.
     Info,
-    /// A number, in mono digits.
-    Count,
+    /// An id, such as a header's printed name, in mono.
+    Code,
 }
 
 /// Whether a badge leads with a dot in its text colour.
@@ -43,7 +43,7 @@ fn colours(badge: Badge, cx: &App) -> (Rgba, Rgba) {
     let palette = pal(cx);
     let washed = |colour: Rgba| Rgba { a: 0.14, ..colour };
     match badge {
-        Badge::Neutral | Badge::Count => (palette.elevated, palette.text_2),
+        Badge::Neutral | Badge::Code => (palette.elevated, palette.text_2),
         Badge::Warn => (washed(palette.warn), palette.warn),
         Badge::Info => (palette.selected, palette.text),
     }
@@ -53,7 +53,7 @@ fn colours(badge: Badge, cx: &App) -> (Rgba, Rgba) {
 pub(crate) fn badge(badge: Badge, text: impl Into<SharedString>, dot: Dot, cx: &App) -> Div {
     let (fill, ink) = colours(badge, cx);
     let face = match badge {
-        Badge::Count => Face::Key,
+        Badge::Code => Face::Data,
         Badge::Neutral | Badge::Warn | Badge::Info => Face::Badge,
     };
     face.apply(div(), cx)

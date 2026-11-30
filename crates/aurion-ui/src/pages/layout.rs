@@ -269,7 +269,7 @@ fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -
         .flex_col()
         .gap(theme::SPACE_8)
         .p(theme::SPACE_12)
-        .rounded(theme::RADIUS_POPOVER)
+        .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
         .border_color(if screen.top == Some(id) {
             pal(cx).border_strong
@@ -336,7 +336,7 @@ fn board(screen: &Lights, fit: Fit, cx: &Context<'_, Lights>) -> impl IntoElemen
         .w(px(fit.canvas.0))
         .h(px(fit.canvas.1))
         .overflow_hidden()
-        .rounded(theme::RADIUS_POPOVER)
+        .rounded(theme::RADIUS_CARD)
         .bg(pal(cx).stage)
         .child(
             canvas(
@@ -406,7 +406,7 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
             .flex_col()
             .gap(theme::SPACE_12)
             .p(theme::SPACE_12 + theme::SPACE_4)
-            .rounded(theme::RADIUS_POPOVER)
+            .rounded(theme::RADIUS_CARD)
             .border(theme::HAIRLINE)
             .border_color(pal(cx).border)
             .bg(pal(cx).panel)

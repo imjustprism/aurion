@@ -419,7 +419,7 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     .child(row_icon(kind_icon(device.kind), level, cx))
                     .child(row_name(model::friendly_name(device), level, cx))
                     .child(
-                        Face::Data
+                        Face::Small
                             .apply(div(), cx)
                             .text_color(pal(cx).text_3)
                             .child(place),

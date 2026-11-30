@@ -157,7 +157,7 @@ pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>)
         .p(theme::SPACE_24)
         .child(
             div()
-                .rounded(theme::RADIUS_POPOVER)
+                .rounded(theme::RADIUS_CARD)
                 .border(theme::HAIRLINE)
                 .border_color(pal(cx).border)
                 .bg(pal(cx).stage)

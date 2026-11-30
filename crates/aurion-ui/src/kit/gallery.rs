@@ -75,7 +75,7 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             Badge::Neutral => "Rainbow",
             Badge::Warn => "Needs setup",
             Badge::Info => "Sample",
-            Badge::Count => "48",
+            Badge::Code => "D_LED1",
         };
         badge(*kind, text, Dot::Hidden, cx)
     });
@@ -216,7 +216,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             row_content()
                 .child(row_icon(IconName::Fan, level, cx))
                 .child(row_name(name, level, cx))
-                .child(badge(Badge::Count, "60", Dot::Hidden, cx))
+                .child(badge(Badge::Code, "D_LED1", Dot::Hidden, cx))
         };
         list_row(
             (&ElementId::Name(key.into()), depth),

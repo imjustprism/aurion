@@ -7,7 +7,7 @@ use crate::theme::{self, Face};
 
 /// Returns the key cap for `keys`.
 pub(crate) fn kbd(keys: &'static str, cx: &App) -> Div {
-    Face::Key
+    Face::Badge
         .apply(div(), cx)
         .flex()
         .flex_shrink_0()

@@ -66,7 +66,7 @@ pub(crate) fn stepped(text: &str, direction: Direction, max: LedCount) -> LedCou
 }
 
 /// Returns the input over `state`, `width` wide, its text set in `face` (words in
-/// [`Face::Ui`], hex and numbers in [`Face::Data`]), red-edged when `entry` was refused.
+/// [`Face::Ui`], hex in [`Face::Data`]), red-edged when `entry` was refused.
 pub(crate) fn text_input(
     (state, entry, face): (&Entity<InputState>, Entry, Face),
     width: Pixels,
@@ -110,7 +110,7 @@ pub(crate) fn number_input(
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
-    text_input((field.0, field.1, Face::Data), width, window, cx)
+    text_input((field.0, field.1, Face::Ui), width, window, cx)
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, win, cx| {
             let direction = match event.keystroke.key.as_str() {
                 "up" => Direction::Up,

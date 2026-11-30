@@ -174,7 +174,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             Fps::Shown => Some(
                 live::fps_slot(&screen.live)
                     .w(FPS_WIDTH)
-                    .h(Face::Data.line()),
+                    .h(Face::Small.line()),
             ),
             Fps::Hidden => None,
         })

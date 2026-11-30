@@ -19,7 +19,7 @@ use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, text_input};
-use crate::kit::section::{key_value, section};
+use crate::kit::section::{key_code, key_value, section};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
 use crate::kit::slider::slider;
@@ -388,7 +388,7 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             rows.push(key_value("Model", device.name.clone(), cx));
             if let Some(hardware) = device.hardware.as_ref() {
                 rows.push(key_value("Controller", hardware.controller.clone(), cx));
-                rows.push(key_value("USB id", model::usb_id(hardware), cx));
+                rows.push(key_code("USB id", model::usb_id(hardware), cx));
             }
             rows.push(key_value("Zones", device.zones().len().to_string(), cx));
             rows.push(key_value("LEDs", leds, cx));

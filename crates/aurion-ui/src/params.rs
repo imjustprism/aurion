@@ -23,8 +23,8 @@ use crate::theme::{self, Face};
 
 /// The width of a parameter row's label, so the controls after it line up.
 const LABEL_WIDTH: f32 = 64.;
-/// The width of a slider's value: five mono characters, room for `100%` and `Mixed`, so
-/// every slider in the dock ends on one edge.
+/// The width of a slider's value: room for `100%` and `Mixed` in tabular figures, so every
+/// slider in the dock ends on one edge.
 const VALUE_WIDTH: f32 = 36.;
 
 /// Returns one parameter row: `label` in its column, then `control` taking the rest.
@@ -100,7 +100,7 @@ pub(crate) fn slider_row(
         .gap(theme::SPACE_8)
         .child(div().flex_1().child(slider))
         .child(
-            Face::Data
+            Face::Small
                 .apply(div(), cx)
                 .flex_shrink_0()
                 .w(px(VALUE_WIDTH))

@@ -160,7 +160,7 @@ fn field_row(index: usize, field: &CountField, window: &Window, cx: &Context<'_,
                 u64::try_from(index).unwrap_or(0),
             ))
             .tooltip(Tip::new(LABEL_HINT).build())
-            .child(badge(Badge::Count, label.clone(), Dot::Hidden, cx))
+            .child(badge(Badge::Code, label.clone(), Dot::Hidden, cx))
     });
     let entry = match field.refused {
         Some(_) => Entry::Refused,

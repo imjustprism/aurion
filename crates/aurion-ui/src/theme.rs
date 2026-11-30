@@ -106,9 +106,8 @@ pub(crate) enum Face {
     Label,
     /// Sans Medium 11/14 in the second text colour: badges.
     Badge,
-    /// Mono Regular 11/14 in the second text colour: key caps and count badges.
-    Key,
-    /// Mono Regular 12/16 in the second text colour: numbers, hex colours, positions, the version.
+    /// Mono Regular 12/16 in the second text colour: hex colours and ids, such as a USB id or
+    /// a header's printed name; every other number is set in the sans faces' tabular figures.
     Data,
 }
 
@@ -124,7 +123,6 @@ impl Face {
             Self::Heading => (Family::Sans, FontWeight::MEDIUM, 11., 14., Ink::Text3),
             Self::Label => (Family::Sans, FontWeight::MEDIUM, 12.5, 16., Ink::Text),
             Self::Badge => (Family::Sans, FontWeight::MEDIUM, 11., 14., Ink::Text2),
-            Self::Key => (Family::Mono, FontWeight::NORMAL, 11., 14., Ink::Text2),
             Self::Data => (Family::Mono, FontWeight::NORMAL, 12., 16., Ink::Text2),
         }
     }
@@ -200,7 +198,7 @@ pub(crate) const HEADER: Pixels = px(64.);
 /// and the stage card's margins.
 pub(crate) const GUTTER: Pixels = px(16.);
 /// A list, tree, menu or option row.
-pub(crate) const ROW: Pixels = px(26.);
+pub(crate) const ROW: Pixels = px(28.);
 /// A section header, and a key and value row.
 pub(crate) const LINE: Pixels = px(24.);
 /// A compact button or icon button, the default in docks, toolbars and bars.
@@ -208,7 +206,7 @@ pub(crate) const COMPACT: Pixels = px(24.);
 /// A button in a form.
 pub(crate) const FORM: Pixels = px(28.);
 /// An input, a select's trigger and a segmented control.
-pub(crate) const FIELD: Pixels = px(26.);
+pub(crate) const FIELD: Pixels = px(28.);
 /// A badge, and a key cap.
 pub(crate) const BADGE: Pixels = px(18.);
 /// An icon in a row, a tab, a toolbar, a button bar or the titlebar; even, so it centres on
@@ -264,13 +262,12 @@ pub(crate) const SPACE_12: Pixels = px(12.);
 /// 24 px: a page's padding.
 pub(crate) const SPACE_24: Pixels = px(24.);
 
-/// The corner radius of buttons, icon buttons, inputs, selects, rows and tooltips.
-pub(crate) const RADIUS: Pixels = px(6.);
+/// The radius scale, small to large: the corner radius of controls (buttons, icon buttons,
+/// inputs, selects, segmented trays, rows and tooltips).
+pub(crate) const RADIUS: Pixels = px(8.);
 /// The corner radius of badges, key caps, swatches and a segmented control's segments.
-pub(crate) const RADIUS_SMALL: Pixels = px(4.);
-/// The corner radius of menus, popovers and the stage's blocks.
-pub(crate) const RADIUS_POPOVER: Pixels = px(8.);
-/// The corner radius of a page's card.
+pub(crate) const RADIUS_SMALL: Pixels = px(6.);
+/// The corner radius of cards: a page's card, menus, popovers and the stage's blocks.
 pub(crate) const RADIUS_CARD: Pixels = px(12.);
 
 /// Returns the preset colours, each with its name.
@@ -332,7 +329,7 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
         theme.font_family = sans;
         theme.mono_font_family = mono;
         theme.radius = RADIUS;
-        theme.radius_lg = RADIUS_POPOVER;
+        theme.radius_lg = RADIUS_CARD;
         theme.shadow = false;
         theme.focus_ring = false;
     });

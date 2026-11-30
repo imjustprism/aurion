@@ -21,7 +21,7 @@ pub(crate) fn popover(key: impl Into<ElementId>, screen: &Lights, cx: &App) -> D
         .flex_col()
         .min_w(px(MIN_WIDTH))
         .p(theme::SPACE_4)
-        .rounded(theme::RADIUS_POPOVER)
+        .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
         .border_color(pal(cx).border)
         .bg(pal(cx).center)

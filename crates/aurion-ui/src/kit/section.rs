@@ -38,6 +38,16 @@ pub(crate) fn section(
 
 /// Returns one key and value row: `name`, then `value` at the right.
 pub(crate) fn key_value(name: &'static str, value: impl Into<SharedString>, cx: &App) -> Div {
+    key_row(name, (value.into(), Face::Small), cx)
+}
+
+/// Returns one key and value row whose value is an id, such as a USB id, set in mono.
+pub(crate) fn key_code(name: &'static str, value: impl Into<SharedString>, cx: &App) -> Div {
+    key_row(name, (value.into(), Face::Data), cx)
+}
+
+/// Returns one key and value row: `name`, then `value` set in `face` at the right.
+fn key_row(name: &'static str, (value, face): (SharedString, Face), cx: &App) -> Div {
     div()
         .flex()
         .items_center()
@@ -46,12 +56,11 @@ pub(crate) fn key_value(name: &'static str, value: impl Into<SharedString>, cx: 
         .h(theme::LINE)
         .child(Face::Small.apply(div(), cx).flex_shrink_0().child(name))
         .child(
-            Face::Small
-                .apply(div(), cx)
+            face.apply(div(), cx)
                 .text_color(pal(cx).text)
                 .min_w_0()
                 .truncate()
-                .child(value.into()),
+                .child(value),
         )
 }
 
