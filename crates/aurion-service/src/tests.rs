@@ -259,7 +259,8 @@ fn a_lost_card_is_faulted_and_put_back() {
     );
 }
 
-/// Checks that a panic on another thread has the card put back before the hook returns.
+/// Checks that a panic on another thread asks the service to stop and has the card put back
+/// before the hook returns.
 ///
 /// # Panics
 ///
@@ -269,11 +270,11 @@ fn a_panic_puts_the_card_back() {
     let rig = rig(Plug::In);
     rig.frame(&mut Renderer::default());
     assert_eq!(rig.wire.wait_for(5).len(), 5);
-    shutdown::on_panic(Arc::new(Shutdown::new(vec![Arc::clone(
-        &rig.output.mailbox,
-    )])));
+    let stop = Arc::new(Shutdown::new(vec![Arc::clone(&rig.output.mailbox)]));
+    shutdown::on_panic(Arc::clone(&stop));
     let panicked = thread::spawn(|| panic!("a test panic")).join();
     assert!(panicked.is_err());
+    assert!(stop.asked());
     assert!(rig.output.mailbox.wait_finished(Duration::ZERO));
     rig.thread.join().unwrap();
     let restore = [

@@ -73,6 +73,12 @@ impl Shutdown {
         }
     }
 
+    /// Returns whether someone asked the service to stop, for tests.
+    #[cfg(test)]
+    pub(crate) fn asked(&self) -> bool {
+        *self.phase() != Phase::Running
+    }
+
     /// Records that every device is back and the process may end.
     pub(crate) fn finish(&self) {
         *self.phase() = Phase::Done;
@@ -103,13 +109,16 @@ impl Shutdown {
     }
 }
 
-/// Installs a panic hook that, after the usual message, puts this thread's device back if it
-/// has one and has every other device thread put its own back, waiting up to [`PANIC_WAIT`].
+/// Installs a panic hook that puts every device back before the process ends.
+///
+/// After the usual message it puts this thread's device back if it has one, asks the service
+/// to stop, and has every other device thread put its own back, waiting up to [`PANIC_WAIT`].
 pub(crate) fn on_panic(shutdown: Arc<Shutdown>) {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         previous(info);
         device::restore_here();
+        shutdown.ask();
         let left = shutdown.stop_devices(PANIC_WAIT);
         if left > 0 {
             report(&format!(
