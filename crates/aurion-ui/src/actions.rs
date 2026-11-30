@@ -94,11 +94,10 @@ impl Action {
             Self::Toggle(Side::Right) => open(lit.right),
             Self::Palette => open(lit.finder),
             Self::ProfileMenu => open(lit.profile_menu),
-            Self::Settings => Selection::of(
-                &lit.settings
-                    .is_some_and(|category| category != Category::About),
-                &true,
-            ),
+            Self::Settings => match lit.settings {
+                Some(Category::Appearance | Category::General) => Selection::Selected,
+                Some(Category::About) | None => Selection::Unselected,
+            },
             Self::About => Selection::of(&lit.settings, &Some(Category::About)),
             Self::Motion => Selection::of(&lit.motion, &Motion::Reduced),
             Self::Quit
@@ -598,6 +597,16 @@ mod tests {
             ..lit
         };
         assert!(Action::Settings.state(general).is_selected());
+        let appearance = Lit {
+            settings: Some(Category::Appearance),
+            ..lit
+        };
+        assert!(Action::Settings.state(appearance).is_selected());
+        let closed = Lit {
+            settings: None,
+            ..lit
+        };
+        assert!(!Action::Settings.state(closed).is_selected());
         assert!(!Action::About.state(general).is_selected());
     }
 
