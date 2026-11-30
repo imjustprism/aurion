@@ -19,7 +19,7 @@ pub(crate) fn section_header(title: &'static str, action: Option<AnyElement>, cx
         .children(action)
 }
 
-/// Returns a section: its header, then `content`, with the section padding.
+/// Returns a section: its header, then `content`, with the section padding (12 by 12).
 pub(crate) fn section(
     title: &'static str,
     action: Option<AnyElement>,
@@ -37,9 +37,7 @@ pub(crate) fn section(
 /// Returns an empty box with a section's padding, for a section whose rows carry their own
 /// labels.
 pub(crate) fn padded() -> Div {
-    div()
-        .px(theme::SPACE_12)
-        .py(theme::SPACE_8 + theme::SPACE_2)
+    div().px(theme::SPACE_12).py(theme::SPACE_12)
 }
 
 /// Returns one key and value row: `name`, then `value` at the right.

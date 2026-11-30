@@ -62,7 +62,7 @@ pub(crate) fn button(
             Height::Compact => theme::COMPACT,
             Height::Form => theme::FORM,
         })
-        .px(theme::SPACE_8 + theme::SPACE_2)
+        .px(theme::SPACE_12)
         .rounded(theme::RADIUS)
         .border(theme::HAIRLINE)
         .cursor_pointer()

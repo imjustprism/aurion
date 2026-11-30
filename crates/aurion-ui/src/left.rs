@@ -106,6 +106,10 @@ fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Di
     inset(row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_to(nav, cx))))
 }
 
+/// Where a rail button's live colour dot sits, from its top and left: the icon box's top
+/// right corner, the dot's centre on the 18 px icon's edge.
+const DOT_AT: (Pixels, Pixels) = (px(5.), px(22.));
+
 /// Returns the rail's button for `device`: its type icon with its live colour as a dot at the
 /// corner, named in a tooltip, selecting it when clicked.
 fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
@@ -118,12 +122,13 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
         screen,
         cx,
     )
-    .child(div().absolute().top(px(5.)).left(px(22.)).child(device_dot(
-        device,
-        theme::DOT,
-        screen,
-        cx,
-    )));
+    .child(
+        div()
+            .absolute()
+            .top(DOT_AT.0)
+            .left(DOT_AT.1)
+            .child(device_dot(device, theme::DOT, screen, cx)),
+    );
     inset(
         button
             .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| this.select(row, win, cx))),

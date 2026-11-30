@@ -18,7 +18,10 @@ use crate::{
     kit::button::{Height, Variant, button},
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
-    lists::{GALLERY_STRIP, check_slot, live_effect_strip, preview_lighting, running, strip_ink},
+    lists::{
+        GALLERY_STRIP, STRIP_COLOUR, check_slot, live_effect_strip, preview_lighting, running,
+        strip_ink,
+    },
     live::{self, Board},
     model::{self, Shared},
     palette::pal,
@@ -26,8 +29,6 @@ use crate::{
     theme::{self, Face},
 };
 
-/// The colour the previews use when the devices share none.
-const PREVIEW_COLOUR: Rgb8 = Rgb8::new(255, 122, 26);
 /// The preview fan's size.
 const FAN: f32 = 160.;
 /// The LEDs on the preview fan's inner and outer rings, and on its strip.
@@ -39,11 +40,11 @@ const PREVIEW_WIDTH: f32 = 520.;
 /// The height of each row of the effects list: a name line and a hint line.
 const LIST_ROW: f32 = 48.;
 
-/// Returns the colour previews show: the one the ready devices share, or [`PREVIEW_COLOUR`].
+/// Returns the colour previews show: the one the ready devices share, or [`STRIP_COLOUR`].
 fn preview_colour(screen: &Lights, cx: &App) -> Rgb8 {
     match model::together(screen.model.read(cx)).colour {
         Shared::Same(colour) => colour,
-        Shared::None | Shared::Mixed => PREVIEW_COLOUR,
+        Shared::None | Shared::Mixed => STRIP_COLOUR,
     }
 }
 

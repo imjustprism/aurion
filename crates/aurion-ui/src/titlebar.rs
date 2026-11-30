@@ -8,7 +8,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, px,
 };
 
@@ -23,6 +23,9 @@ use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::Inspector;
+
+/// The brand mark's ring, its width and its corner radius: a quarter of the 12 px mark.
+const MARK_RING: Pixels = px(3.);
 
 /// Returns the toggle for the panel on `side`, bright while the panel is open.
 fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
@@ -113,8 +116,8 @@ pub(crate) fn titlebar(
                 .child(
                     div()
                         .size(theme::MARK)
-                        .rounded(px(3.))
-                        .border(px(3.))
+                        .rounded(MARK_RING)
+                        .border(MARK_RING)
                         .border_color(colour::to_hsla(screen.accent)),
                 )
                 .child(Face::Strong.apply(div(), cx).child("Aurion")),
