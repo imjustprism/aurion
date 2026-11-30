@@ -28,9 +28,32 @@ pub(crate) enum Doc {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Spot {
     /// The page.
-    pub(crate) doc: Doc,
-    /// The lights shown on the lights' page; All lights on any other.
-    pub(crate) pick: Pick,
+    doc: Doc,
+    /// The lights shown on the lights' page; All lights on any other, which
+    /// [`Spot::new`] keeps so.
+    pick: Pick,
+}
+
+impl Spot {
+    /// Returns page `doc` with lights `pick` on the lights' page, or All lights on any other,
+    /// so a page that shows no lights never keeps a device.
+    pub(crate) const fn new(doc: Doc, pick: Pick) -> Self {
+        let pick = match doc {
+            Doc::Lights => pick,
+            Doc::Effects | Doc::Effect(_) | Doc::Layout => Pick::All,
+        };
+        Self { doc, pick }
+    }
+
+    /// Returns the page.
+    pub(crate) const fn doc(self) -> Doc {
+        self.doc
+    }
+
+    /// Returns the lights the page shows.
+    pub(crate) const fn pick(self) -> Pick {
+        self.pick
+    }
 }
 
 impl Doc {
@@ -116,6 +139,23 @@ pub(crate) enum Direction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks that only the lights' page keeps a device: any other page keeps All lights.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_the_lights_page_keeps_a_device() {
+        let hub = Pick::Device(DeviceId::new(1));
+        assert_eq!(Spot::new(Doc::Lights, hub).pick(), hub);
+        assert_eq!(Spot::new(Doc::Layout, hub).pick(), Pick::All);
+        assert_eq!(
+            Spot::new(Doc::Effect(EffectKind::Wave), hub).pick(),
+            Pick::All
+        );
+        assert_eq!(Spot::new(Doc::Layout, hub).doc(), Doc::Layout);
+    }
 
     /// Checks each navigation entry's page, and that the page names the entry back.
     ///

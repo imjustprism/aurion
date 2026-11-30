@@ -108,10 +108,7 @@ impl Default for Prefs {
             left: open_dock(theme::LEFT_DOCK),
             right: open_dock(theme::RIGHT_DOCK),
             right_tab: RightTab::Lighting,
-            page: Spot {
-                doc: Doc::Lights,
-                pick: Pick::All,
-            },
+            page: Spot::new(Doc::Lights, Pick::All),
             window: None,
             profile: None,
         }
@@ -278,8 +275,8 @@ pub(crate) fn on_screen(place: WindowPlace, displays: &[Bounds<Pixels>]) -> Opti
 
 /// Returns the word the file writes for where the user is, `spot`.
 fn doc_word(spot: Spot) -> String {
-    match spot.doc {
-        Doc::Lights => match spot.pick {
+    match spot.doc() {
+        Doc::Lights => match spot.pick() {
             Pick::All => "all".to_owned(),
             Pick::Device(id) => format!("device:{}", id.get()),
         },
@@ -292,17 +289,12 @@ fn doc_word(spot: Spot) -> String {
 /// Returns where the user is as the file's word `text` names it, or `None` when it names
 /// nowhere.
 fn doc_of(text: &str) -> Option<Spot> {
-    let page = |doc| Spot {
-        doc,
-        pick: Pick::All,
-    };
+    let page = |doc| Spot::new(doc, Pick::All);
     match text.split_once(':') {
-        Some(("device", id)) if id.bytes().all(|byte| byte.is_ascii_digit()) => {
-            id.parse::<u32>().ok().map(|id| Spot {
-                doc: Doc::Lights,
-                pick: Pick::Device(DeviceId::new(id)),
-            })
-        }
+        Some(("device", id)) if id.bytes().all(|byte| byte.is_ascii_digit()) => id
+            .parse::<u32>()
+            .ok()
+            .map(|id| Spot::new(Doc::Lights, Pick::Device(DeviceId::new(id)))),
         Some(("effect", effect)) => from_word::<EffectKind>(effect).map(|e| page(Doc::Effect(e))),
         Some(_) => None,
         None => Nav::VARIANTS
@@ -489,13 +481,7 @@ impl Lights {
             left: self.left.dock(),
             right: self.right.dock(),
             right_tab: self.right_tab,
-            page: Spot {
-                doc: self.doc,
-                pick: match self.doc {
-                    Doc::Lights => self.row.pick(),
-                    Doc::Effects | Doc::Effect(_) | Doc::Layout => Pick::All,
-                },
-            },
+            page: Spot::new(self.doc, self.row.pick()),
             window: self.place,
             profile: self
                 .shelf
@@ -538,13 +524,13 @@ impl Lights {
         {
             self.pick_profile(id, window, cx);
         }
-        let kept = match prefs.page.pick {
+        let kept = match prefs.page.pick() {
             Pick::Device(id) => self.model.read(cx).get(id).map(|_| Row::Device(id)),
             Pick::All => Some(Row::All),
         };
         self.select(kept.unwrap_or(Row::All), window, cx);
         if kept.is_some() {
-            self.doc = prefs.page.doc;
+            self.doc = prefs.page.doc();
         }
     }
 
@@ -666,10 +652,7 @@ mod tests {
                 width: px(400.),
             },
             right_tab: RightTab::Details,
-            page: Spot {
-                doc: Doc::Effect(EffectKind::ColourCycle),
-                pick: Pick::All,
-            },
+            page: Spot::new(Doc::Effect(EffectKind::ColourCycle), Pick::All),
             window: Some(WindowPlace {
                 bounds: Bounds::new(point(px(-1200.), px(40.)), size(px(1300.), px(800.))),
                 state: WindowState::Maximised,
@@ -789,15 +772,9 @@ mod tests {
                     active_tab = \"effect:wave\"\nnav = \"layout\"\n";
         let prefs = parse(old).unwrap();
         assert_eq!(prefs.theme, "Light");
-        assert_eq!(
-            prefs.page,
-            Spot {
-                doc: Doc::Lights,
-                pick: Pick::All,
-            }
-        );
+        assert_eq!(prefs.page, Spot::new(Doc::Lights, Pick::All));
         let both = parse(b"page = \"layout\"\nactive_tab = \"effects\"\n").unwrap();
-        assert_eq!(both.page.doc, Doc::Layout);
+        assert_eq!(both.page.doc(), Doc::Layout);
     }
 
     /// Checks files that cannot be used: a missing one gives the defaults quietly; a truncated,
@@ -972,7 +949,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn pages_have_words() {
-        let at = |doc, pick| Spot { doc, pick };
+        let at = Spot::new;
         for spot in [
             at(Doc::Lights, Pick::All),
             at(Doc::Lights, Pick::Device(DeviceId::new(2))),
