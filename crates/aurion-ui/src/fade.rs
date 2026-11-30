@@ -1,25 +1,53 @@
 //! Timed transitions of our own: the hover, focus and selection colour fade of icons, labels
-//! and rows, and the left dock's open and close.
+//! and rows, a popover's fade in as it opens, and the docks' open and close.
 //!
 //! GPUI's `with_animation`, its springs and gpui-base's motion all stand still while the app's
 //! reduce-motion flag is set, and the app sets it so popovers and tooltips do not slide. These
 //! fades read the frame time the root view passes down instead, so they run regardless, and
-//! a fade that has ended asks for no more frames.
+//! a fade that has ended asks for no more frames. While the system asks for reduced motion
+//! ([`Transitions::Skip`]) every one ends at once.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui_kit::base::animation::ease_out_cubic;
-use gpui_kit::{ElementId, Rgba};
+use gpui_kit::{App, ElementId, Global, Rgba};
 
 use crate::colour;
 use crate::selection::Selection;
 
-/// How long a hover, focus or selection colour change takes.
+/// How long a hover, focus or selection colour change takes, and a popover's fade in.
 pub(crate) const COLOUR_FADE: Duration = Duration::from_millis(140);
-/// How long the left dock takes to open from its rail or close to it.
+/// How long a dock takes to open or close.
 pub(crate) const DOCK_FADE: Duration = Duration::from_millis(160);
+
+/// Whether the interface's own transitions run, as the system's reduced-motion setting said
+/// when the app started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Transitions {
+    /// They run for their whole length.
+    Run,
+    /// They end at once: the system asks for reduced motion.
+    Skip,
+}
+
+impl Transitions {
+    /// Returns what the theme kept from the system at start, or [`Self::Run`] before that.
+    pub(crate) fn of(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or(Self::Run)
+    }
+
+    /// Returns how long a transition `full` long takes.
+    pub(crate) const fn length(self, full: Duration) -> Duration {
+        match self {
+            Self::Run => full,
+            Self::Skip => Duration::ZERO,
+        }
+    }
+}
+
+impl Global for Transitions {}
 
 /// The end of the 0 to 1 range a fade heads for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +104,11 @@ impl Fade {
         let Some(since) = self.since else {
             return end;
         };
-        let part = now.saturating_sub(since).as_secs_f32() / length.as_secs_f32().max(f32::EPSILON);
+        let elapsed = now.saturating_sub(since);
+        if elapsed >= length {
+            return end;
+        }
+        let part = elapsed.as_secs_f32() / length.as_secs_f32();
         (end - self.from).mul_add(ease_out_cubic(part), self.from)
     }
 
@@ -98,19 +130,45 @@ impl Fade {
 }
 
 /// The colour fades of the controls on screen, keyed by element id, with whether each is
-/// hovered.
+/// hovered, and the fade in of each open popover.
 ///
 /// Held behind a [`RefCell`] so the views, which borrow the root view shared, can
-/// turn them while they render; an entry is made once per control and never per frame.
-#[derive(Debug, Default)]
+/// turn them while they render; an entry is made once per control, or once each time a
+/// popover opens, and never per frame.
+#[derive(Debug)]
 pub(crate) struct Fades {
+    /// Whether the transitions run, as the system's reduced-motion setting says.
+    transitions: Transitions,
+    /// How long each fade takes: [`COLOUR_FADE`], or nothing under reduced motion.
+    length: Duration,
     /// Each control's hover and fade.
     each: RefCell<HashMap<ElementId, (End, Fade)>>,
+    /// Each open popover's fade in, with the render that last drew it.
+    opened: RefCell<HashMap<ElementId, (Fade, u64)>>,
+    /// How many renders have ended, counting the popovers drawn.
+    render: Cell<u64>,
     /// Whether any fade still moved in the frame being rendered.
     moving: Cell<bool>,
 }
 
 impl Fades {
+    /// Returns no fades yet, each [`COLOUR_FADE`] long while `transitions` run.
+    pub(crate) fn new(transitions: Transitions) -> Self {
+        Self {
+            transitions,
+            length: transitions.length(COLOUR_FADE),
+            each: RefCell::default(),
+            opened: RefCell::default(),
+            render: Cell::new(0),
+            moving: Cell::new(false),
+        }
+    }
+
+    /// Returns whether the interface's transitions run.
+    pub(crate) const fn transitions(&self) -> Transitions {
+        self.transitions
+    }
+
     /// Records whether the pointer is over the control `key`.
     pub(crate) fn hover(&self, key: &ElementId, over: End) {
         if let Ok(mut each) = self.each.try_borrow_mut()
@@ -136,15 +194,40 @@ impl Fades {
             End::High => End::High,
             End::Low => chosen,
         };
-        fade.turn(want, now, COLOUR_FADE);
-        if fade.moving(now, COLOUR_FADE) {
+        fade.turn(want, now, self.length);
+        if fade.moving(now, self.length) {
             self.moving.set(true);
         }
-        fade.level(now, COLOUR_FADE)
+        fade.level(now, self.length)
     }
 
-    /// Returns whether any fade moved since the last call, and starts the next frame's count.
+    /// Returns how far popover `key`, drawn in this render, has faded in at `now`, from 0 to
+    /// 1: from nothing when the last render did not draw it, so it fades in each time it opens.
+    pub(crate) fn opening(&self, key: &ElementId, now: Duration) -> f32 {
+        let Ok(mut opened) = self.opened.try_borrow_mut() else {
+            return End::High.level();
+        };
+        let render = self.render.get();
+        let (fade, drawn) = opened.entry(key.clone()).or_insert_with(|| {
+            let mut fade = Fade::settled(End::Low);
+            fade.turn(End::High, now, self.length);
+            (fade, render)
+        });
+        *drawn = render;
+        if fade.moving(now, self.length) {
+            self.moving.set(true);
+        }
+        fade.level(now, self.length)
+    }
+
+    /// Returns whether any fade moved since the last call, forgets the popovers this render
+    /// did not draw, and starts the next render's count.
     pub(crate) fn take_moving(&self) -> bool {
+        let render = self.render.get();
+        if let Ok(mut opened) = self.opened.try_borrow_mut() {
+            opened.retain(|_, (_, drawn)| *drawn == render);
+        }
+        self.render.set(render.wrapping_add(1));
         self.moving.replace(false)
     }
 }
@@ -214,7 +297,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn hover_brightens_a_control() {
-        let fades = Fades::default();
+        let fades = Fades::new(Transitions::Run);
         let key = ElementId::Name("row".into());
         assert_eq!(fades.level(&key, End::High, ms(0)), 1.);
         assert_eq!(fades.level(&key, End::Low, ms(0)), 1.);
@@ -227,6 +310,47 @@ mod tests {
         fades.hover(&key, End::High);
         assert_eq!(fades.level(&key, End::Low, ms(370)), 0.);
         assert!((fades.level(&key, End::Low, ms(440)) - 0.875).abs() < 1e-6);
+    }
+
+    /// Checks a popover's fade in: from nothing when it opens, settled after the fade, and
+    /// from nothing again when it opens after a render that did not draw it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_popover_fades_in_each_time_it_opens() {
+        let fades = Fades::new(Transitions::Run);
+        let key = ElementId::Name("menu".into());
+        assert_eq!(fades.opening(&key, ms(1000)), 0.);
+        assert!(fades.take_moving());
+        assert!((fades.opening(&key, ms(1070)) - 0.875).abs() < 1e-6);
+        assert!(fades.take_moving());
+        assert_eq!(fades.opening(&key, ms(1200)), 1.);
+        assert!(!fades.take_moving());
+        assert!(!fades.take_moving());
+        assert_eq!(fades.opening(&key, ms(2000)), 0.);
+    }
+
+    /// Checks that under reduced motion every fade ends at once and asks for no frames.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn reduced_motion_skips_every_fade() {
+        assert_eq!(Transitions::Run.length(DOCK_FADE), DOCK_FADE);
+        let fades = Fades::new(Transitions::Skip);
+        let key = ElementId::Name("row".into());
+        assert_eq!(fades.level(&key, End::Low, ms(0)), 0.);
+        fades.hover(&key, End::High);
+        assert_eq!(fades.level(&key, End::Low, ms(10)), 1.);
+        assert_eq!(fades.opening(&ElementId::Name("menu".into()), ms(10)), 1.);
+        assert!(!fades.take_moving());
+        let mut dock = Fade::settled(End::High);
+        dock.turn(End::Low, ms(20), Duration::ZERO);
+        assert_eq!(dock.level(ms(20), Duration::ZERO), 0.);
+        assert!(!dock.moving(ms(20), Duration::ZERO));
     }
 
     /// Checks that colours mix in linear light: black and white meet at sRGB 0.735, not 0.5.

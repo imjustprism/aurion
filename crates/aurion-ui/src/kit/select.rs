@@ -254,7 +254,7 @@ fn menu<T: Copy + PartialEq + 'static>(
     });
     deferred(
         anchored().snap_to_window_with_margin(theme::SPACE_8).child(
-            popover(cx)
+            popover(id, screen, cx)
                 .when(width > px(0.), |menu| menu.min_w(width).w(width))
                 .id("select-menu")
                 .mt(theme::SPACE_4)

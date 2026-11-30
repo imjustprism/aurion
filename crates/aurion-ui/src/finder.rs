@@ -183,7 +183,7 @@ pub(crate) fn finder(
             .children(shown)
             .into_any_element()
     };
-    let panel = popover(cx)
+    let panel = popover("finder", screen, cx)
         .w(px(WIDTH))
         .gap(theme::SPACE_4)
         .capture_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {

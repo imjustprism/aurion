@@ -14,6 +14,7 @@ use gpui_kit::{
     App, Font, FontFeatures, FontStyle, FontWeight, Pixels, Rgba, SharedString, Styled, TextRun, px,
 };
 
+use crate::fade::Transitions;
 use crate::palette::{Active, Base, Palette, pal};
 
 /// The window close button under the pointer, the Windows convention, in every theme.
@@ -293,6 +294,9 @@ fn family(installed: &[String], wanted: &'static str, fallbacks: &[&'static str]
 /// Loads the bundled fonts and installs the component theme in `palette`; the system's fonts
 /// are listed only when the bundled ones did not load, to find the fallbacks.
 ///
+/// It keeps the system's reduced-motion setting as the [`Transitions`] global before turning
+/// the components' own motion off.
+///
 /// # Errors
 ///
 /// The text system's error when the bundled fonts could not be added; the theme is still
@@ -310,6 +314,12 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
             family(&installed, MONO, &MONO_FALLBACK),
         )
     };
+    let transitions = if cx.reduce_motion() {
+        Transitions::Skip
+    } else {
+        Transitions::Run
+    };
+    cx.set_global(transitions);
     set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |theme| {

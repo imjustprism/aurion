@@ -28,7 +28,7 @@ use gpui_kit::{
 use crate::actions::Action;
 use crate::chooser::Chooser;
 use crate::colour;
-use crate::fade::{DOCK_FADE, End, Fade, Fades};
+use crate::fade::{DOCK_FADE, End, Fade, Fades, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
@@ -307,6 +307,8 @@ pub(crate) struct Lights {
     pub(crate) fades: Fades,
     /// The left dock's fade between its rail and its full width.
     pub(crate) left_fade: Fade,
+    /// The right dock's fade between hidden and its full width.
+    pub(crate) right_fade: Fade,
     /// What the window shows.
     pub(crate) page: Page,
     /// Where the Lighting dock's changes go while a device is selected.
@@ -474,8 +476,9 @@ impl Lights {
             motion: defaults.motion,
             epoch: cx.background_executor().now(),
             clock: Duration::ZERO,
-            fades: Fades::default(),
+            fades: Fades::new(Transitions::of(cx)),
             left_fade: Fade::settled(End::High),
+            right_fade: Fade::settled(End::High),
             page: boot.page,
             apply_to: ApplyTo::ThisDevice,
             selects: Selects::new(cx),
@@ -647,30 +650,44 @@ impl Lights {
         cx.notify();
     }
 
-    /// Opens or closes the dock on `side`; the left dock closes to its rail, over
-    /// [`DOCK_FADE`].
-    pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
-        match side {
-            Side::Left => {
-                self.left.shown = self.left.shown.toggled();
-                let end = match self.left.shown {
-                    Shown::Open => End::High,
-                    Shown::Closed => End::Low,
-                };
-                let now = cx.background_executor().now();
-                let clock = now.saturating_duration_since(self.epoch);
-                self.left_fade.turn(end, clock, DOCK_FADE);
-            }
-            Side::Right => self.right.shown = self.right.shown.toggled(),
-        }
+    /// Returns how long a dock takes to open or close: [`DOCK_FADE`], or nothing under
+    /// reduced motion.
+    pub(crate) const fn dock_length(&self) -> Duration {
+        self.fades.transitions().length(DOCK_FADE)
+    }
+
+    /// Shows or hides the dock on `side`, fading it over [`Self::dock_length`]; the left dock
+    /// closes to its rail.
+    fn show_dock(&mut self, side: Side, shown: Shown, cx: &mut Context<'_, Self>) {
+        let end = match shown {
+            Shown::Open => End::High,
+            Shown::Closed => End::Low,
+        };
+        let now = cx.background_executor().now();
+        let clock = now.saturating_duration_since(self.epoch);
+        let length = self.dock_length();
+        let (dock, fade) = match side {
+            Side::Left => (&mut self.left, &mut self.left_fade),
+            Side::Right => (&mut self.right, &mut self.right_fade),
+        };
+        dock.shown = shown;
+        fade.turn(end, clock, length);
         cx.notify();
+    }
+
+    /// Opens or closes the dock on `side`.
+    pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
+        let shown = match side {
+            Side::Left => self.left.shown,
+            Side::Right => self.right.shown,
+        };
+        self.show_dock(side, shown.toggled(), cx);
     }
 
     /// Shows `tab` in the right dock, opening the dock.
     pub(crate) fn show_right_tab(&mut self, tab: RightTab, cx: &mut Context<'_, Self>) {
         self.right_tab = tab;
-        self.right.shown = Shown::Open;
-        cx.notify();
+        self.show_dock(Side::Right, Shown::Open, cx);
     }
 
     /// Starts dragging the divider of the dock on `side`.
@@ -947,7 +964,11 @@ impl Render for Lights {
             .child(status::bar(self, cx))
             .children(lists::device_menu(self, cx))
             .children(finder::finder(self, window, cx));
-        if self.fades.take_moving() || self.left_fade.moving(self.clock, DOCK_FADE) {
+        let docks = [self.left_fade, self.right_fade];
+        let moving = docks
+            .iter()
+            .any(|fade| fade.moving(self.clock, self.dock_length()));
+        if self.fades.take_moving() || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }
         self.keep_prefs(window, cx);

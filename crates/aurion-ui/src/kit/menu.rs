@@ -62,7 +62,7 @@ pub(crate) fn menu(
             .position(below(at))
             .snap_to_window_with_margin(theme::SPACE_8)
             .child(
-                popover(cx)
+                popover("menu", screen, cx)
                     .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         close(this);
                         cx.notify();

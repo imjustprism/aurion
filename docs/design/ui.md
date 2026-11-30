@@ -318,10 +318,16 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
   caps, swatches and segments; 8 for menus, popovers and stage blocks.
 - **Lines.** Every border, divider and focus outline is 1 px. Focus is shown only for keyboard
   focus, as a 1 px strong-border outline.
-- **Motion.** Two timed transitions of our own (`fade.rs`): the hover, focus and selection colour
-  fade, 140 ms ease-out (cubic) in linear light, and the left dock's open and close, 160 ms
-  ease-out. Each asks for frames only while it moves. Component motion (popover and tooltip
-  slides) is off app-wide.
+- **Motion.** Timed transitions of our own (`fade.rs`): the hover, focus and selection colour
+  fade, 140 ms ease-out (cubic) in linear light; every popover (select menus, context menus,
+  the command palette, the profile chooser's popovers) fading in over the same 140 ms each
+  time it opens (`Fades::opening`); and both docks' open and close, 160 ms ease-out: the left
+  dock between its rail and its width, its list and its rail buttons cross-fading through
+  the middle, and the right dock clipped from nothing to its width with its controls whole,
+  the centre following both. Each asks for frames only while it moves. When Windows asks for
+  reduced motion (Accessibility > Visual effects > Animation effects off, read once at start
+  before the components' own motion is turned off) every one of them ends at once
+  (`fade::Transitions`). Component motion (popover and tooltip slides) is off app-wide.
 - **LED animation.** The workspace is a cached view, rebuilt only when its state changes. Every
   LED drawing, live colour dot and effect preview is a slot of the live layer (`live.rs`): the
   workspace lays the slot out, naming the device it reads, and the layer, drawn over it,

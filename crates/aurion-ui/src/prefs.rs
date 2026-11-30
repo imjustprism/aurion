@@ -453,10 +453,14 @@ impl Lights {
         self.motion = prefs.motion;
         self.left = prefs.left;
         self.right = prefs.right;
-        self.left_fade = Fade::settled(match self.left.shown {
-            Shown::Open => End::High,
-            Shown::Closed => End::Low,
-        });
+        let settled = |dock: Dock| {
+            Fade::settled(match dock.shown {
+                Shown::Open => End::High,
+                Shown::Closed => End::Low,
+            })
+        };
+        self.left_fade = settled(self.left);
+        self.right_fade = settled(self.right);
         self.right_tab = prefs.right_tab;
         self.nav = prefs.nav;
         let list = self.model.read(cx);

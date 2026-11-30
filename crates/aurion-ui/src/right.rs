@@ -13,7 +13,7 @@ use gpui_kit::{
     canvas, div, fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
-use crate::app::{ApplyTo, Lights, Press, RightTab, Shown, Side};
+use crate::app::{ApplyTo, Lights, Press, RightTab, Side};
 use crate::colour;
 use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
@@ -433,13 +433,24 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         ))
 }
 
+/// Returns the room the right dock takes this frame, its edge included: none while hidden,
+/// its full width while open, and between them as its fade says, so the centre never jumps.
+pub(crate) fn room(screen: &Lights) -> f32 {
+    let open = screen.right_fade.level(screen.clock, screen.dock_length());
+    (f32::from(screen.right.width) + 1.) * open
+}
+
 /// Returns the right dock, or `None` while it is hidden.
+///
+/// It opens and closes over its fade: a clip that grows or shrinks to [`room`] over the dock
+/// at its full width, so its controls slide in and out whole rather than squeeze.
 pub(crate) fn dock(
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Option<[AnyElement; 2]> {
-    if screen.right.shown == Shown::Closed {
+    let room = room(screen);
+    if room <= 0. {
         return None;
     }
     let body = match screen.right_tab {
@@ -462,9 +473,16 @@ pub(crate) fn dock(
                 .overflow_y_scroll()
                 .child(body),
         );
+    let clip = div()
+        .flex()
+        .flex_shrink_0()
+        .w(px((room - 1.).max(0.).round()))
+        .h_full()
+        .overflow_hidden()
+        .child(panel);
     Some([
         resizer(Side::Right, cx).into_any_element(),
-        panel.into_any_element(),
+        clip.into_any_element(),
     ])
 }
 

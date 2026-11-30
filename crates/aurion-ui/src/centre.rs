@@ -311,10 +311,7 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 /// edges, the titlebar, the tab bar, the breadcrumb row and the status bar.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
-    let right = match screen.right.shown {
-        Shown::Open => f32::from(screen.right.width) + 1.,
-        Shown::Closed => 0.,
-    };
+    let right = crate::right::room(screen);
     let left = f32::from(left::width(screen)) + 1.;
     let chrome = theme::TITLEBAR + theme::TAB_BAR + theme::TOOLBAR + theme::STATUS_BAR;
     (

@@ -245,10 +245,10 @@ fn actions(at: Point<Pixels>, screen: &Lights, cx: &Context<'_, Lights>) -> AnyE
 }
 
 /// Returns a popover under the chooser holding `content`, closed by a press outside it.
-fn under(content: Div, cx: &Context<'_, Lights>) -> impl IntoElement {
+fn under(content: Div, screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
     deferred(
         anchored().snap_to_window_with_margin(theme::SPACE_8).child(
-            popover(cx)
+            popover("chooser-popover", screen, cx)
                 .mt(theme::SPACE_4)
                 .w(px(POPOVER_WIDTH))
                 .p(theme::SPACE_12)
@@ -387,8 +387,8 @@ pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>
         cx.notify();
     }));
     let popup = match (&screen.chooser.naming, screen.chooser.confirm) {
-        (Some(open), _) => Some(under(naming(open, window, cx), cx).into_any_element()),
-        (None, Some(id)) => Some(under(confirm(id, screen, cx), cx).into_any_element()),
+        (Some(open), _) => Some(under(naming(open, window, cx), screen, cx).into_any_element()),
+        (None, Some(id)) => Some(under(confirm(id, screen, cx), screen, cx).into_any_element()),
         (None, None) => None,
     };
     div()

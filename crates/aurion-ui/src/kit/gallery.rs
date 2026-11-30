@@ -259,7 +259,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(
             div()
                 .pt(theme::SPACE_6)
-                .child(popover(cx).children(menu_rows)),
+                .child(popover("kit-popover", screen, cx).children(menu_rows)),
         )
         .child(div().pt(theme::SPACE_6).child(empty_state(
             "No lights found.",

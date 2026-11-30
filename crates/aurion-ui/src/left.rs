@@ -17,7 +17,6 @@ use strum::VariantArray as _;
 
 use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
-use crate::fade::DOCK_FADE;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::section::divider;
@@ -33,7 +32,7 @@ use crate::workspace::Row;
 /// Returns the left dock's width this frame, between its rail and its full width as its fade
 /// says.
 pub(crate) fn width(screen: &Lights) -> Pixels {
-    let open = screen.left_fade.level(screen.clock, DOCK_FADE);
+    let open = screen.left_fade.level(screen.clock, screen.dock_length());
     px((f32::from(screen.left.width) - theme::RAIL)
         .mul_add(open, theme::RAIL)
         .round())
@@ -163,30 +162,37 @@ pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement 
         )
 }
 
-/// Returns what the dock shows under its navigation: opened, the shown tab's list; on the
-/// rail, one button per device.
+/// Returns what the dock shows under its navigation, the dock `open` of the way open.
+///
+/// More than half open it shows the shown tab's list, else one button per device; each fades
+/// out and the other in as the dock opens or closes, so neither swaps in with a jump.
 fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    match screen.left.shown {
-        Shown::Open => match screen.nav {
+    if open > 0.5 {
+        let list = match screen.nav {
             Nav::Devices => lists::tree(screen, cx).into_any_element(),
             Nav::Effects => lists::effects(screen, cx).into_any_element(),
             Nav::Layout => lists::layout(screen, cx).into_any_element(),
             Nav::Settings => lists::settings(screen, cx).into_any_element(),
-        },
-        Shown::Closed => div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_4)
-            .children(
-                screen
-                    .model
-                    .read(cx)
-                    .devices()
-                    .iter()
-                    .map(|device| rail_device(device, open, screen, cx)),
-            )
-            .into_any_element(),
+        };
+        return div()
+            .opacity(open.mul_add(2., -1.))
+            .child(list)
+            .into_any_element();
     }
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_4)
+        .opacity(open.mul_add(-2., 1.))
+        .children(
+            screen
+                .model
+                .read(cx)
+                .devices()
+                .iter()
+                .map(|device| rail_device(device, open, screen, cx)),
+        )
+        .into_any_element()
 }
 
 /// Returns the left dock and its edge.
@@ -195,7 +201,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 /// rail's device buttons, and Settings at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
-    let open = screen.left_fade.level(screen.clock, DOCK_FADE);
+    let open = screen.left_fade.level(screen.clock, screen.dock_length());
     let placed = |place| {
         Nav::VARIANTS
             .iter()
