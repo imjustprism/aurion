@@ -340,6 +340,8 @@ fn alone(
             .flex_col()
             .gap(theme::SPACE_12)
             .map(|element| block(element, cx))
+            .id("count-form")
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation()))
             .child(
                 Face::Title
                     .apply(div(), cx)

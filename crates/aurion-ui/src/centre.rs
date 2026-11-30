@@ -67,9 +67,9 @@ fn tab(screen: &Lights, index: usize, doc: Doc, cx: &Context<'_, Lights>) -> imp
                     .group_hover(group.clone(), |style| style.opacity(1.))
             })
             .hover(|style| style.bg(pal(cx).selected))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
                 cx.stop_propagation();
-                this.close_doc(index, cx);
+                this.close_doc(index, win, cx);
             }))
             .child(icon(IconName::Close, theme::SMALL_ICON))
     });
@@ -137,7 +137,9 @@ fn tab_bar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             screen,
             cx,
         )
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.walk_history(direction, cx)))
+        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+            this.walk_history(direction, win, cx);
+        }))
     };
     let tabs = screen
         .tabs

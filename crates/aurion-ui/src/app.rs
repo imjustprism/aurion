@@ -488,20 +488,41 @@ impl Lights {
         cx.notify();
     }
 
-    /// Closes centre tab `index`.
-    pub(crate) fn close_doc(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+    /// Closes centre tab `index`; the tree follows the tab that becomes active.
+    pub(crate) fn close_doc(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.tabs.close(index);
+        self.follow_tab(window, cx);
         cx.notify();
     }
 
-    /// Goes back (`Direction::Up`) or forward through the tabs shown.
-    pub(crate) fn walk_history(&mut self, direction: Direction, cx: &mut Context<'_, Self>) {
+    /// Goes back (`Direction::Up`) or forward through the tabs shown; the tree follows.
+    pub(crate) fn walk_history(
+        &mut self,
+        direction: Direction,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let moved = match direction {
             Direction::Up => self.tabs.go_back(),
             Direction::Down => self.tabs.go_forward(),
         };
         if moved {
+            self.follow_tab(window, cx);
             cx.notify();
+        }
+    }
+
+    /// Selects the tree row the active tab shows, so the docks never act on lights other than
+    /// the stage's.
+    fn follow_tab(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let row = self.row.following(self.tabs.active());
+        if row != self.row {
+            self.select(row, window, cx);
         }
     }
 
@@ -607,15 +628,18 @@ impl Lights {
         applied
     }
 
-    /// Opens the LED count form for device `id`, holding its current counts.
+    /// Selects device `id` and opens its LED count form, holding its current counts.
     pub(crate) fn open_setup(
         &mut self,
         id: DeviceId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.setup = Some(SetupForm::new(self, id, window, cx));
+        if self.row.pick() != Pick::Device(id) {
+            self.select(Row::Device(id), window, cx);
+        }
         self.tabs.open(Doc::Lights(Pick::Device(id)));
+        self.setup = Some(SetupForm::new(self, id, window, cx));
         cx.notify();
     }
 

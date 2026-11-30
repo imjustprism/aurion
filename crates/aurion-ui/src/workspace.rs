@@ -142,6 +142,22 @@ impl Row {
             Self::Device(id) | Self::Zone(id, _) => Pick::Device(id),
         }
     }
+
+    /// Returns the row the tree selects while `doc` is the active tab: this row when the tab
+    /// shows its lights or no lights at all, else the row of the lights the tab shows.
+    pub(crate) fn following(self, doc: Doc) -> Self {
+        match doc {
+            Doc::Lights(Pick::All) => match self.pick() {
+                Pick::All => self,
+                Pick::Device(_) => Self::All,
+            },
+            Doc::Lights(Pick::Device(id)) => match self.pick() {
+                Pick::Device(shown) if shown == id => self,
+                Pick::All | Pick::Device(_) => Self::Device(id),
+            },
+            Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => self,
+        }
+    }
 }
 
 /// Returns the rows of the devices tree for `list`, top to bottom, with the zones of the
@@ -222,6 +238,32 @@ mod tests {
         assert_eq!(tabs.active(), Doc::Layout);
         tabs.open(Doc::Effect(EffectKind::Wave));
         assert!(!tabs.go_forward());
+    }
+
+    /// Checks that the tree follows the active tab: a device's stage selects that device, a
+    /// zone of it stays selected, All lights selects its row, and a tab with no lights keeps
+    /// the selection.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_tree_follows_the_stage_tab() {
+        let (hub, board) = (DeviceId::new(1), DeviceId::new(2));
+        let on_hub = Doc::Lights(Pick::Device(hub));
+        assert_eq!(Row::All.following(on_hub), Row::Device(hub));
+        assert_eq!(Row::Device(board).following(on_hub), Row::Device(hub));
+        assert_eq!(Row::Zone(board, 1).following(on_hub), Row::Device(hub));
+        assert_eq!(Row::Zone(hub, 2).following(on_hub), Row::Zone(hub, 2));
+        assert_eq!(
+            Row::Device(board).following(Doc::Lights(Pick::All)),
+            Row::All
+        );
+        assert_eq!(
+            Row::Zone(board, 0).following(Doc::Settings),
+            Row::Zone(board, 0)
+        );
+        assert_eq!(Row::All.following(Doc::Layout), Row::All);
     }
 
     /// Checks the tree's rows: zones show only under an expanded device, and the arrows stop
