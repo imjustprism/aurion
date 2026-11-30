@@ -921,7 +921,7 @@ impl Render for Lights {
             .flex()
             .flex_col()
             .size_full()
-            .bg(pal(cx).center)
+            .bg(pal(cx).panel)
             .font_family(cx.theme().font_family.clone())
             .text_color(pal(cx).text)
             .on_key_down(

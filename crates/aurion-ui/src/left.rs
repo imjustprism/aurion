@@ -19,7 +19,6 @@ use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, label_ink, lit};
-use crate::kit::section::divider;
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
 use crate::model::{self, kind_icon};
@@ -131,15 +130,14 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
-/// Returns the divider on the dock's inner edge: a 1 px line with a wider grab area that
-/// resizes the dock on `side`.
+/// Returns the panel's inner edge on `side`: a 1 px gap with a wider grab area that resizes
+/// the panel, unseen until the pointer is over it.
 pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
     div()
         .relative()
         .flex_shrink_0()
         .w(theme::HAIRLINE)
         .h_full()
-        .bg(pal(cx).border)
         .child(
             div()
                 .id(match side {
@@ -151,7 +149,9 @@ pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement 
                 .bottom_0()
                 .left(-(theme::DIVIDER_GRAB / 2.))
                 .w(theme::DIVIDER_GRAB)
+                .rounded(theme::RADIUS_SMALL)
                 .cursor_col_resize()
+                .hover(|style| style.bg(pal(cx).border_strong))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -197,7 +197,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 
 /// Returns the left dock and its edge.
 ///
-/// The navigation sits at the top, then a divider, the shown list or the
+/// The navigation sits at the top, then, after a gap, the shown list or the
 /// rail's device buttons, and Settings at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
@@ -225,7 +225,6 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .py(theme::SPACE_8)
                 .children(placed(Place::Top)),
         )
-        .child(div().px(theme::SPACE_8).child(divider(cx)))
         .child(
             div()
                 .id("left-list")
@@ -242,7 +241,6 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
             .flex_shrink_0()
             .w(theme::HAIRLINE)
             .h_full()
-            .bg(pal(cx).border)
             .into_any_element(),
     };
     [panel.into_any_element(), edge]

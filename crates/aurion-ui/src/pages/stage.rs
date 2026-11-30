@@ -33,28 +33,15 @@ use crate::pages::fit::{
     self, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, LABEL_GAP, LINE, Others, PADDING, PLACEHOLDER,
     ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Room, Shape,
 };
-use crate::palette::{StageFrame, on_stage, pal};
+use crate::palette::{on_stage, pal};
 use crate::theme::{self, Face};
 use crate::workspace::Row;
 use crate::{centre, setup};
 
 /// The widest a stage message runs.
 const MESSAGE_WIDTH: f32 = 380.;
-/// How far the stage sits in from the centre's edges when the theme frames it.
-const STAGE_INSET: f32 = 12.;
 /// The height of a single light's bar.
 const BAR_HEIGHT: f32 = 8.;
-
-/// Returns the stage's size in `window`: the tab body less the frame's inset on each side when
-/// the theme insets the stage.
-fn area(screen: &Lights, window: &Window, frame: StageFrame) -> (f32, f32) {
-    let inset = match frame {
-        StageFrame::Edge => 0.,
-        StageFrame::Inset => 2. * STAGE_INSET,
-    };
-    let (width, height) = centre::body(screen, window);
-    (width - inset, height - inset)
-}
 
 /// Returns a zone's name as a label in the third text colour.
 fn label(zone: &Zone, cx: &App) -> Div {
@@ -459,8 +446,7 @@ pub(crate) fn stage(
     cx: &Context<'_, Lights>,
 ) -> AnyElement {
     let list = screen.model.read(cx);
-    let palette = pal(cx);
-    let area = area(screen, window, palette.frame);
+    let area = centre::body(screen, window);
     let (content, room) = on_stage(cx, || match pick {
         _ if list.devices().is_empty() => (empty(cx).into_any_element(), Room::Fits),
         Pick::Device(id) => match list.get(id) {
@@ -487,31 +473,14 @@ pub(crate) fn stage(
         Room::Fits => Scrollbar::new(&screen.stage_scroll),
         Room::Scrolls => Scrollbar::new(&screen.stage_scroll).mode(ScrollbarMode::Always),
     };
-    let viewport = div()
+    div()
         .relative()
-        .flex_1()
-        .min_w_0()
-        .overflow_hidden()
-        .bg(palette.stage)
-        .child(stage)
-        .child(div().absolute().inset_0().child(bar.viewport_from_layout()));
-    let frame = div()
         .size_full()
         .min_h(px(area.1))
-        .flex()
-        .bg(palette.center);
-    match palette.frame {
-        StageFrame::Edge => frame.child(viewport).into_any_element(),
-        StageFrame::Inset => frame
-            .p(px(STAGE_INSET))
-            .child(
-                viewport
-                    .rounded(px(8.))
-                    .border(theme::HAIRLINE)
-                    .border_color(palette.border_strong),
-            )
-            .into_any_element(),
-    }
+        .overflow_hidden()
+        .child(stage)
+        .child(div().absolute().inset_0().child(bar.viewport_from_layout()))
+        .into_any_element()
 }
 
 #[cfg(test)]

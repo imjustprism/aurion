@@ -19,7 +19,7 @@ use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, text_input};
-use crate::kit::section::{divider, key_value, section};
+use crate::kit::section::{key_value, section};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
 use crate::kit::slider::slider;
@@ -317,24 +317,17 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .filter(|(effect, _)| effect.uses(ParamId::Colour))
         .map(|(effect, params)| {
             let content = colours((screen, effect, &params), window, cx);
-            div()
-                .child(divider(cx))
-                .child(section("Colour", None, content, cx))
+            section("Colour", None, content, cx)
         });
     let options = chosen
         .and_then(|(effect, params)| params::options((screen, effect, &params), window, cx))
-        .map(|content| {
-            div()
-                .child(divider(cx))
-                .child(section("Options", None, content, cx))
-        });
+        .map(|content| section("Options", None, content, cx));
     div()
         .flex()
         .flex_col()
         .child(section("Effect", None, effects(screen, cx), cx))
         .children(colour)
         .children(options)
-        .child(divider(cx))
         .child(
             div()
                 .px(theme::SPACE_12)
@@ -355,9 +348,7 @@ fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
             screen,
             cx,
         );
-        div()
-            .child(divider(cx))
-            .child(section("Apply to", None, select, cx))
+        section("Apply to", None, select, cx)
     })
 }
 
@@ -422,8 +413,6 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .items_center()
         .h(theme::TAB_BAR)
         .px(theme::SPACE_12)
-        .border_b(theme::HAIRLINE)
-        .border_color(pal(cx).border)
         .child(segmented(
             "right-tab",
             &choices(RightTab::name),

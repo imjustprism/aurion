@@ -7,7 +7,7 @@ use gpui_kit::{
 use strum::VariantArray as _;
 
 use crate::app::{Choice, Lights, Motion};
-use crate::kit::section::{divider, key_value, section};
+use crate::kit::section::{key_value, section};
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
 use crate::kit::switch::switch;
@@ -132,14 +132,10 @@ pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let sections = Section::VARIANTS
         .iter()
         .copied()
-        .enumerate()
-        .map(|(index, section)| {
-            let body = match section {
-                Section::Appearance => appearance(screen, cx),
-                Section::General => general(screen, cx),
-                Section::About => about(cx),
-            };
-            div().children((index > 0).then(|| divider(cx))).child(body)
+        .map(|section| match section {
+            Section::Appearance => appearance(screen, cx),
+            Section::General => general(screen, cx),
+            Section::About => about(cx),
         });
     div()
         .flex()

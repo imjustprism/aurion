@@ -97,8 +97,6 @@ pub(crate) fn titlebar(
         .w_full()
         .h(theme::TITLEBAR)
         .bg(pal(cx).panel)
-        .border_b(theme::HAIRLINE)
-        .border_color(pal(cx).border)
         .child(
             div()
                 .id("drag-name")

@@ -206,20 +206,22 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         )
 }
 
-/// Returns the size of the page's body in `window`: the window less the docks and their
-/// edges, the titlebar and the header.
+/// Returns the size of the page's card in `window`: the window less the panels and their
+/// edges, the titlebar, the header and the card's margins.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
     let right = crate::right::room(screen);
     let left = f32::from(left::width(screen)) + 1.;
-    let chrome = theme::TITLEBAR + theme::HEADER;
+    let margin = f32::from(theme::GUTTER);
+    let chrome = theme::TITLEBAR + theme::HEADER + theme::GUTTER;
     (
-        f32::from(viewport.width) - left - right,
+        2_f32.mul_add(-margin, f32::from(viewport.width) - left - right),
         f32::from(viewport.height - chrome),
     )
 }
 
-/// Returns the centre: the page's header and body.
+/// Returns the centre: the page's header, and its body in a rounded card inset by the gutter,
+/// on the stage colour for the lights, on the centre colour for every other page.
 pub(crate) fn centre(
     screen: &Lights,
     window: &Window,
@@ -244,6 +246,13 @@ pub(crate) fn centre(
                 .id("centre-body")
                 .flex_1()
                 .min_h_0()
+                .mx(theme::GUTTER)
+                .mb(theme::GUTTER)
+                .rounded(theme::RADIUS_CARD)
+                .bg(match screen.doc {
+                    Doc::Lights(_) => pal(cx).stage,
+                    Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => pal(cx).center,
+                })
                 .overflow_y_scroll()
                 .child(body),
         )

@@ -270,6 +270,8 @@ pub(crate) const RADIUS: Pixels = px(6.);
 pub(crate) const RADIUS_SMALL: Pixels = px(4.);
 /// The corner radius of menus, popovers and the stage's blocks.
 pub(crate) const RADIUS_POPOVER: Pixels = px(8.);
+/// The corner radius of a page's card.
+pub(crate) const RADIUS_CARD: Pixels = px(12.);
 
 /// Returns the preset colours, each with its name.
 pub(crate) const fn led_presets() -> [(&'static str, Rgb8); 9] {
