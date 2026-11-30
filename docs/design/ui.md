@@ -513,7 +513,9 @@ counts not set, no device ready for an all-devices command, a parameter the targ
 does not take, or the model's own refusal such as a count over a named header's limit; a value
 of the wrong type cannot be written, since `SetParam` carries a `Param`); the UI says a refusal in plain words that name the device and header
 (`model::refusal`), never an id, once in the status bar until a command is taken. No view
-writes the model any other way. A service and an assistant will send the same commands.
+changes a device any other way; the one other write is Look again, which replaces the whole
+list with the devices found (`Lights::look_again`), as a service reporting its devices will.
+A service and an assistant will send the same commands.
 
 ---
 

@@ -191,7 +191,8 @@ pub(crate) fn has_strips(device: &Device) -> bool {
 /// What the selected lights give the accent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Accent {
-    /// They show one colour.
+    /// They share one effect that takes a main colour, and that main colour, such as a
+    /// gradient's first colour.
     Lit(Rgb8),
     /// They make their own colours, or differ.
     Many,
