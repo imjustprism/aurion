@@ -5,15 +5,17 @@
 //! [`MENU_ROWS`] rows. It is our own popover, since gpui-component's carries a shadow and a
 //! slide.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, Keystroke, MouseDownEvent, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, canvas, deferred, div, px,
 };
 
 use crate::app::Lights;
@@ -166,14 +168,17 @@ pub(crate) struct SelectState {
     pub(crate) focus: FocusHandle,
     /// The menu.
     pub(crate) listing: Listing,
+    /// The trigger's width when it was last laid out, which the menu takes; zero before.
+    width: Rc<Cell<Pixels>>,
 }
 
 impl SelectState {
     /// Returns a shut select focused through `focus`.
-    pub(crate) const fn new(focus: FocusHandle) -> Self {
+    pub(crate) fn new(focus: FocusHandle) -> Self {
         Self {
             focus,
             listing: Listing::new(),
+            width: Rc::new(Cell::new(px(0.))),
         }
     }
 }
@@ -227,7 +232,7 @@ fn menu_height() -> Pixels {
 fn menu<T: Copy + PartialEq + 'static>(
     id: &'static str,
     (options, chosen): (&[(SharedString, T)], Option<T>),
-    (wiring, highlight): (Wiring<T>, usize),
+    (wiring, highlight, width): (Wiring<T>, usize, Pixels),
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
@@ -250,6 +255,7 @@ fn menu<T: Copy + PartialEq + 'static>(
     deferred(
         anchored().snap_to_window_with_margin(theme::SPACE_8).child(
             popover(cx)
+                .when(width > px(0.), |menu| menu.min_w(width).w(width))
                 .id("select-menu")
                 .mt(theme::SPACE_4)
                 .max_h(menu_height())
@@ -328,14 +334,21 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
         menu(
             id,
             (&options, chosen),
-            (wiring, state.listing.highlight),
+            (wiring, state.listing.highlight, state.width.get()),
             screen,
             cx,
         )
     });
+    let measured = Rc::clone(&state.width);
+    let measure = canvas(
+        move |bounds, _, _| measured.set(bounds.size.width),
+        |_, (), _, _| {},
+    );
     div()
+        .relative()
         .flex()
         .flex_col()
+        .child(measure.absolute().inset_0())
         .child(trigger)
         .children(open.map(|menu| div().child(menu)))
 }

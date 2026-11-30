@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
+use crate::colour;
 use crate::icons::icon;
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::menu::{Item, menu};
@@ -266,18 +267,42 @@ pub(crate) fn preview_lighting(effect: EffectKind, colour: Rgb8) -> Lighting {
     }
 }
 
-/// Returns the colour the effect strips show: the selected lights' one colour, or
-/// [`STRIP_COLOUR`] when they share none.
-pub(crate) fn strip_colour(screen: &Lights, cx: &App) -> Rgb8 {
-    match screen.shown(cx).colour {
+/// The colours an effect strip in the chrome is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StripInk {
+    /// The colour the effect is shown in.
+    pub(crate) colour: Rgb8,
+    /// The colour of a dot whose LED is off: a neutral track from the theme, so a dark dot
+    /// never reads as a broken one on a light panel.
+    pub(crate) track: Rgb8,
+}
+
+/// Returns the colours the effect strips show: the selected lights' one colour, or
+/// [`STRIP_COLOUR`] when they share none, and the theme's track for dots that are off.
+pub(crate) fn strip_ink(screen: &Lights, cx: &App) -> StripInk {
+    let colour = match screen.shown(cx).colour {
         Shared::Same(colour) => colour,
         Shared::None | Shared::Mixed => STRIP_COLOUR,
+    };
+    StripInk {
+        colour,
+        track: colour::from_rgba(pal(cx).border_strong),
+    }
+}
+
+/// Returns the colour a strip dot of `led` is drawn in on the chrome: `track` while the LED
+/// is too dark to show, as it is otherwise.
+fn on_chrome(led: Rgb8, track: Rgb8) -> Rgb8 {
+    if leds::displayed(led) == theme::LED_OFF {
+        track
+    } else {
+        led
     }
 }
 
 /// Paints [`STRIP`] dots of `lighting` at time `at`, from the left middle of `bounds`.
 fn paint_effect_strip(
-    lighting: &Lighting,
+    (lighting, track): (&Lighting, Rgb8),
     at: Millis,
     bounds: Bounds<Pixels>,
     window: &mut Window,
@@ -290,7 +315,7 @@ fn paint_effect_strip(
         leds::paint_led(
             point(bounds.origin.x + px(x), bounds.center().y),
             dot,
-            Some(*led),
+            Some(on_chrome(*led, track)),
             window,
         );
     }
@@ -305,29 +330,31 @@ fn strip_sized<E: Styled>(strip: E) -> E {
         .h(px(dot))
 }
 
-/// Returns a strip of [`STRIP`] dots showing `effect` in `colour` at a fixed moment.
-pub(crate) fn effect_strip(effect: EffectKind, colour: Rgb8) -> impl IntoElement {
-    let lighting = preview_lighting(effect, colour);
+/// Returns a strip of [`STRIP`] dots showing `effect` in `ink` at a fixed moment.
+pub(crate) fn effect_strip(effect: EffectKind, ink: StripInk) -> impl IntoElement {
+    let lighting = preview_lighting(effect, ink.colour);
     strip_sized(canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            paint_effect_strip(&lighting, render::millis(SNAPSHOT), bounds, window);
+            let at = render::millis(SNAPSHOT);
+            paint_effect_strip((&lighting, ink.track), at, bounds, window);
         },
     ))
 }
 
-/// Returns a strip of [`STRIP`] dots showing `effect` in `colour` as it runs, a slot on
-/// `live`.
+/// Returns a strip of [`STRIP`] dots showing `effect` in `ink` as it runs, a slot on `live`.
 pub(crate) fn live_effect_strip(
     live: &Board,
     effect: EffectKind,
-    colour: Rgb8,
+    ink: StripInk,
 ) -> impl IntoElement {
-    let lighting = preview_lighting(effect, colour);
+    let lighting = preview_lighting(effect, ink.colour);
     strip_sized(live::slot(
         live,
         Change::of(effect),
-        Rc::new(move |_, at, bounds, window| paint_effect_strip(&lighting, at, bounds, window)),
+        Rc::new(move |_, at, bounds, window| {
+            paint_effect_strip((&lighting, ink.track), at, bounds, window);
+        }),
     ))
 }
 
@@ -342,7 +369,7 @@ pub(crate) fn effect_index(effect: EffectKind) -> u64 {
 
 /// Returns the effects list: one row per effect, opening its tab.
 pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let colour = strip_colour(screen, cx);
+    let colour = strip_ink(screen, cx);
     let active = screen.tabs.active();
     div()
         .flex()
@@ -411,6 +438,24 @@ pub(crate) fn settings(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks strip dots on the chrome: an LED that is off takes the track, a lit one keeps
+    /// its colour, and one just bright enough to show is kept.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn dark_strip_dots_take_the_track() {
+        let track = Rgb8::new(212, 212, 212);
+        assert_eq!(on_chrome(Rgb8::BLACK, track), track);
+        assert_eq!(on_chrome(Rgb8::new(25, 3, 0), track), track);
+        assert_eq!(
+            on_chrome(Rgb8::new(200, 30, 90), track),
+            Rgb8::new(200, 30, 90)
+        );
+        assert_eq!(on_chrome(Rgb8::new(26, 0, 0), track), Rgb8::new(26, 0, 0));
+    }
 
     /// Checks that zone keys never collide: the 65th zone of device 1 and the first of device 2
     /// differ, as they did not when a device had room for 64 zones.
