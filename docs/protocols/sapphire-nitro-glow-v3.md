@@ -71,6 +71,32 @@ Registers 0x11, 0x12, 0x13, 0x15, 0x16 (animation speeds and runway repeat count
 
 Mode values (ORGB `.h` ~37-45): 0x00 rainbow, 0x01 runway, 0x02 colour cycle, 0x03 serial, 0x04 Sapphire blue, 0x05 audio visualisation, 0x06 custom (ORGB's "Static"), 0x07 off, 0xFF external control. ORGB never writes 0xFF to the mode register; it selects external control through 0x0F (`RGBController_SapphireNitroGlowV3.cpp` ~237-239) and only reads modes back. Aurion's parser refuses any other mode byte and any external control byte other than 0 or 1.
 
+## Writes
+
+An SMBus write-byte-data of `value` into a register (ORGB `SapphireNitroGlowV3Controller.cpp`, every setter is `i2c_smbus_write_byte_data`).
+
+| Register | Written by Aurion | Values written | Source | Volatile? |
+|---|---|---|---|---|
+| 0x0F external control | yes | 0x00 (off); 0x01 only when restoring a state read with it on | ORGB `RGBController_SapphireNitroGlowV3.cpp` ~208-245: every mode writes 0 first, "External Control" writes 1 (`SetExternalControl((unsigned char)enabled)`, `.cpp` ~80) | unconfirmed |
+| 0x10 mode | yes | 0x00..0x07 from the mode table; never 0xFF | ORGB `RGBController_SapphireNitroGlowV3.cpp` ~208-245 (`SetMode(mode.value)`) | unconfirmed |
+| 0x1A, 0x1B, 0x1C colour | yes | 0..255 each | ORGB `.cpp` ~56-61 `SetColor` writes R, G, B in that order | unconfirmed |
+| 0x3E brightness | no | - | name only; no source gives its range or scale, so it is never written | - |
+| 0x11-0x16, 0x29 | no | - | animation speeds, repeat count, music volume; not needed | - |
+
+Persistence: ORGB marks this device as having no save (`@save :x:` in `RGBController_SapphireNitroGlowV3.cpp` ~18) and sends no save command, and no source names a save or flash register. Whether the controller keeps register writes across a power cycle on its own is **unconfirmed**. Aurion sends no save command because none is documented.
+
+### Static colour (`aurion-drivers` `static_colour`, ORGB "Static" then its colour update)
+
+0x0F <- 0x00, 0x10 <- 0x06 (custom), 0x1A <- R, 0x1B <- G, 0x1C <- B. ORGB's "Static" mode is custom mode with external control off (`RGBController_SapphireNitroGlowV3.cpp` ~35-40, ~208-211); "External Control" (0x0F <- 1) never writes a colour, so it is not the software colour path.
+
+### Hand back to a hardware effect (`release`)
+
+0x0F <- 0x00, then 0x10 <- the effect (rainbow 0x00, runway 0x01, colour cycle 0x02, serial 0x03, Sapphire blue 0x04, off 0x07). ORGB switches every effect this way (~213-245); for "off" it also writes colour 0, 0, 0 first, which Aurion does not. No source names the card's factory default effect, so the caller names one.
+
+### Restore a state read earlier (`restore`)
+
+Colour first (0x1A, 0x1B, 0x1C), then: with external control off, 0x0F <- 0x00 then 0x10 <- the mode read; with it on, 0x10 <- the mode read (unless it read 0xFF, which is never written) then 0x0F <- 0x01. Brightness is not written.
+
 ## Never sent
 
 - No presence probe. ORGB's detector (`SapphireGPUControllerDetect.cpp` ~28-37) tests presence with an SMBus read-byte with no register on every AMD GPU bus that matches; OpenRGB issue 4888 (Linux, kernel 6.15, Sapphire 9070 XT Pure and NITRO+) reports a full system freeze when OpenRGB detects the GPU. Aurion never scans, never probes and never reads without a register: it reads only the registers above, at 0x28 only, after the PCI ids match.
@@ -86,8 +112,10 @@ After exactly one present display adapter matches the id table, it sends six SMB
 
 ## Open questions
 
+
 1. Is ADL's OEM line (1) the line the Nitro Glow controller sits on for RDNA4 on Windows? Only ORGB's general ADL backend says line 1; unconfirmed on this card.
 2. Does `ADL2_Display_WriteAndReadI2C` freeze or fail on this card the way the Linux path in issue 4888 did? The first read by the owner answers it.
 3. What 0x3E holds: its range and scale. The first read gives one value.
 4. Colour order: ORGB writes R to 0x1A, G to 0x1B, B to 0x1C (`.cpp` ~56-61) but reads them back into its colour as (red, blue, green) (`RGBController_SapphireNitroGlowV3.cpp` ~137-141). Which is right is unconfirmed.
 5. What external control means on the card. By name and by how ORGB uses it (it never writes a colour in that mode), most likely "follow the motherboard ARGB sync header"; unconfirmed.
+6. Whether register writes persist across a power cycle (see Writes).

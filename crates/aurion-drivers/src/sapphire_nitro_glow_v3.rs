@@ -2,14 +2,17 @@
 //!
 //! Protocol reference: `docs/protocols/sapphire-nitro-glow-v3.md`. The
 //! controller is one byte-wide register file at one 7-bit address, read with
-//! SMBus read-byte-data transfers. Facts come from OpenRGB (GPL-2.0-or-later,
-//! facts only) and the owner's machine; that file names each line.
+//! SMBus read-byte-data and written with write-byte-data transfers. Facts come
+//! from OpenRGB (GPL-2.0-or-later, facts only) and the owner's machine; that
+//! file names each line. Only the external control, mode and colour registers
+//! are ever written; brightness (`0x3E`) is read only, as no source gives its
+//! range.
 
 use std::time::Duration;
 
 use aurion_core::{
     I2cAddress, I2cRegister, PciDeviceId, PciIds, PciSubsystemDeviceId, PciSubsystemVendorId,
-    PciVendorId, Rgb8, SmbusByteRead,
+    PciVendorId, Rgb8, SmbusByteRead, SmbusByteWrite,
 };
 use thiserror::Error;
 
@@ -222,6 +225,158 @@ pub fn parse_state(raw: &[u8]) -> Result<NitroState, StateError> {
     })
 }
 
+/// A lighting effect the card runs on its own, which [`release`] hands the card back to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HardwareEffect {
+    /// [`Mode::Rainbow`].
+    Rainbow,
+    /// [`Mode::Runway`].
+    Runway,
+    /// [`Mode::ColourCycle`].
+    ColourCycle,
+    /// [`Mode::Serial`].
+    Serial,
+    /// [`Mode::SapphireBlue`].
+    SapphireBlue,
+    /// [`Mode::Off`].
+    Off,
+}
+
+impl HardwareEffect {
+    /// Every effect; a test checks it holds each variant once.
+    pub const ALL: [Self; 6] = [
+        Self::Rainbow,
+        Self::Runway,
+        Self::ColourCycle,
+        Self::Serial,
+        Self::SapphireBlue,
+        Self::Off,
+    ];
+
+    /// Returns the mode register value for this effect.
+    #[must_use]
+    pub const fn mode(self) -> Mode {
+        match self {
+            Self::Rainbow => Mode::Rainbow,
+            Self::Runway => Mode::Runway,
+            Self::ColourCycle => Mode::ColourCycle,
+            Self::Serial => Mode::Serial,
+            Self::SapphireBlue => Mode::SapphireBlue,
+            Self::Off => Mode::Off,
+        }
+    }
+
+    /// Returns the effect's name on the command line.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Rainbow => "rainbow",
+            Self::Runway => "runway",
+            Self::ColourCycle => "colour-cycle",
+            Self::Serial => "serial",
+            Self::SapphireBlue => "sapphire-blue",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// Returns the transfer that writes `value` into `register` of the controller at [`ADDRESS`].
+const fn write_request(register: Register, value: u8) -> SmbusByteWrite {
+    SmbusByteWrite {
+        address: ADDRESS,
+        register: register.offset(),
+        value,
+    }
+}
+
+/// Returns the external control write for `flag`.
+const fn external_write(flag: ExternalControl) -> SmbusByteWrite {
+    write_request(
+        Register::ExternalControl,
+        match flag {
+            ExternalControl::Off => 0x00,
+            ExternalControl::On => 0x01,
+        },
+    )
+}
+
+/// Returns the mode write for `mode`, or `None` for [`Mode::External`], which no source writes.
+const fn mode_write(mode: Mode) -> Option<SmbusByteWrite> {
+    match mode {
+        Mode::External => None,
+        Mode::Rainbow
+        | Mode::Runway
+        | Mode::ColourCycle
+        | Mode::Serial
+        | Mode::SapphireBlue
+        | Mode::AudioVisualisation
+        | Mode::Custom
+        | Mode::Off => Some(write_request(Register::Mode, mode.byte())),
+    }
+}
+
+/// Returns the colour writes for `colour`: red, green, blue.
+const fn colour_writes(colour: Rgb8) -> [SmbusByteWrite; 3] {
+    [
+        write_request(Register::Red, colour.r),
+        write_request(Register::Green, colour.g),
+        write_request(Register::Blue, colour.b),
+    ]
+}
+
+/// Encodes a static colour: external control off, mode custom, then red, green, blue.
+///
+/// The order is OpenRGB's "Static" mode followed by its colour update
+/// (`RGBController_SapphireNitroGlowV3.cpp`, `DeviceUpdateMode` and `DeviceUpdateLEDs`).
+#[must_use]
+pub const fn static_colour(colour: Rgb8) -> [SmbusByteWrite; 5] {
+    let [red, green, blue] = colour_writes(colour);
+    [
+        external_write(ExternalControl::Off),
+        write_request(Register::Mode, Mode::Custom.byte()),
+        red,
+        green,
+        blue,
+    ]
+}
+
+/// Encodes handing the card back to `effect`: external control off, then the effect's mode.
+///
+/// OpenRGB switches every hardware effect this way; for "off" it also zeroes
+/// the colour first, which this does not, as the mode alone selects the effect.
+#[must_use]
+pub const fn release(effect: HardwareEffect) -> [SmbusByteWrite; 2] {
+    [
+        external_write(ExternalControl::Off),
+        write_request(Register::Mode, effect.mode().byte()),
+    ]
+}
+
+/// Encodes putting back a state read earlier: its colour, then its mode and external control flag.
+///
+/// With external control off the flag is written before the mode, as OpenRGB
+/// does for every mode; with it on, the mode (when it is not
+/// [`Mode::External`]) is written first and the flag last, as OpenRGB's
+/// external control mode writes only the flag. [`Mode::External`] is never
+/// written. Brightness is not written.
+#[must_use]
+pub fn restore(previous: &NitroState) -> Vec<SmbusByteWrite> {
+    let mut writes = Vec::with_capacity(5);
+    writes.extend(colour_writes(previous.colour));
+    let mode = mode_write(previous.mode);
+    match previous.external {
+        ExternalControl::Off => {
+            writes.push(external_write(ExternalControl::Off));
+            writes.extend(mode);
+        }
+        ExternalControl::On => {
+            writes.extend(mode);
+            writes.push(external_write(ExternalControl::On));
+        }
+    }
+    writes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +518,120 @@ mod tests {
         assert_eq!(
             parse_state(&[0x06, 0x02, 0x12, 0x34, 0x56, 0x7F]),
             Err(StateError::BadExternalControl { byte: 0x02 })
+        );
+    }
+
+    /// Returns the (register, value) pairs of `writes`, checking each goes to address 0x28.
+    ///
+    /// # Panics
+    ///
+    /// When a write goes to another address.
+    fn pairs(writes: &[SmbusByteWrite]) -> Vec<(u8, u8)> {
+        assert!(writes.iter().all(|w| w.address == I2cAddress(0x28)));
+        writes.iter().map(|w| (w.register.0, w.value)).collect()
+    }
+
+    /// Checks that a static colour writes flag off, mode custom, then each channel to its own register.
+    ///
+    /// # Panics
+    ///
+    /// When the writes differ.
+    #[test]
+    fn static_colour_matches_the_documented_writes() {
+        let writes = static_colour(Rgb8::new(0x12, 0x34, 0x56));
+        assert_eq!(
+            pairs(&writes),
+            [
+                (0x0F, 0x00),
+                (0x10, 0x06),
+                (0x1A, 0x12),
+                (0x1B, 0x34),
+                (0x1C, 0x56)
+            ]
+        );
+    }
+
+    /// Checks that each release writes flag off then that effect's mode, never 0xFF.
+    ///
+    /// # Panics
+    ///
+    /// When the writes differ or an effect is missing or repeated.
+    #[test]
+    fn release_writes_flag_off_then_the_effect() {
+        let written: Vec<Vec<(u8, u8)>> = HardwareEffect::ALL
+            .iter()
+            .map(|&e| pairs(&release(e)))
+            .collect();
+        assert_eq!(
+            written,
+            [
+                [(0x0F, 0x00), (0x10, 0x00)],
+                [(0x0F, 0x00), (0x10, 0x01)],
+                [(0x0F, 0x00), (0x10, 0x02)],
+                [(0x0F, 0x00), (0x10, 0x03)],
+                [(0x0F, 0x00), (0x10, 0x04)],
+                [(0x0F, 0x00), (0x10, 0x07)],
+            ]
+        );
+        let names: Vec<&str> = HardwareEffect::ALL.iter().map(|e| e.name()).collect();
+        assert_eq!(
+            names,
+            [
+                "rainbow",
+                "runway",
+                "colour-cycle",
+                "serial",
+                "sapphire-blue",
+                "off"
+            ]
+        );
+    }
+
+    /// Checks that a restore puts back colour, then flag and mode in OpenRGB's order, and never writes 0xFF.
+    ///
+    /// # Panics
+    ///
+    /// When the writes differ.
+    #[test]
+    fn restore_writes_back_what_was_read() {
+        let rainbow = NitroState {
+            mode: Mode::Rainbow,
+            external: ExternalControl::Off,
+            colour: Rgb8::new(0x21, 0x43, 0x65),
+            brightness: RawBrightness(0x99),
+        };
+        assert_eq!(
+            pairs(&restore(&rainbow)),
+            [
+                (0x1A, 0x21),
+                (0x1B, 0x43),
+                (0x1C, 0x65),
+                (0x0F, 0x00),
+                (0x10, 0x00)
+            ]
+        );
+        let synced = NitroState {
+            mode: Mode::External,
+            external: ExternalControl::On,
+            ..rainbow
+        };
+        assert_eq!(
+            pairs(&restore(&synced)),
+            [(0x1A, 0x21), (0x1B, 0x43), (0x1C, 0x65), (0x0F, 0x01)]
+        );
+        let custom_synced = NitroState {
+            mode: Mode::Custom,
+            ..synced
+        };
+        assert_eq!(
+            pairs(&restore(&custom_synced)),
+            [
+                (0x1A, 0x21),
+                (0x1B, 0x43),
+                (0x1C, 0x65),
+                (0x10, 0x06),
+                (0x0F, 0x01)
+            ]
         );
     }
 }

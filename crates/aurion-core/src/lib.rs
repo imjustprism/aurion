@@ -123,6 +123,17 @@ pub struct SmbusByteRead {
     pub register: I2cRegister,
 }
 
+/// An SMBus write-byte-data transfer: `value` into `register` of the device at `address`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SmbusByteWrite {
+    /// The device's 7-bit address.
+    pub address: I2cAddress,
+    /// The register to write.
+    pub register: I2cRegister,
+    /// The byte written.
+    pub value: u8,
+}
+
 /// A colour as 8-bit red, green and blue intensities, in that order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Rgb8 {
