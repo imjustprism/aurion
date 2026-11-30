@@ -59,8 +59,7 @@ fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             screen
                 .themes
                 .iter()
-                .enumerate()
-                .map(|(index, theme)| (theme.name.clone(), Choice::Theme(index))),
+                .map(|(id, theme)| (theme.name.clone(), Choice::Theme(id))),
         )
         .collect();
     let wiring = Wiring {

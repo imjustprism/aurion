@@ -89,7 +89,7 @@ fn main() {
                     Start::Kit => Page::Kit,
                     Start::Samples | Start::Empty => Page::Workspace,
                 };
-                live::root(devices, (themes, page), window, cx)
+                live::root(devices, (palette::Themes::new(themes), page), window, cx)
             }) {
                 report(&error);
                 cx.quit();

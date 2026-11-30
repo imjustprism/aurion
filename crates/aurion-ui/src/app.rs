@@ -30,7 +30,7 @@ use crate::live::{self, Board};
 use crate::model::{self, Accent, Pick};
 use crate::nav::{FOLD_KEYS, Nav, key_of};
 use crate::pages::layout::{self, units};
-use crate::palette::{self, Palette, Theme, pal};
+use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
 use crate::{centre, left, lists, right, sample, status, theme, titlebar};
@@ -148,8 +148,8 @@ pub(crate) enum Motion {
 pub(crate) enum Choice {
     /// Follow the system's light or dark setting.
     System,
-    /// One theme, by its index into [`Lights::themes`].
-    Theme(usize),
+    /// One theme of [`Lights::themes`].
+    Theme(ThemeId),
 }
 
 /// Whether a press began on a control and the button is still down.
@@ -211,7 +211,7 @@ pub(crate) struct Lights {
     /// The accent of this frame: the selected lights' colour, worked out each render.
     pub(crate) accent: Rgb8,
     /// The themes on offer: the built-ins, then the user's.
-    pub(crate) themes: Vec<Theme>,
+    pub(crate) themes: Themes,
     /// The theme chosen; held in memory only until the service stores settings.
     pub(crate) choice: Choice,
     /// The focus handles of the controls that take keys.
@@ -331,7 +331,7 @@ impl Lights {
     /// open and the tree focused.
     pub(crate) fn new(
         (model, live): (Entity<DeviceList>, Board),
-        themes: Vec<Theme>,
+        themes: Themes,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -372,7 +372,7 @@ impl Lights {
             resizing: None,
             accent: colour::from_rgba(palette::DARK.accent),
             themes,
-            choice: Choice::Theme(0),
+            choice: Choice::Theme(ThemeId::DEFAULT),
             focus,
             brightness,
             levels,
@@ -411,9 +411,9 @@ impl Lights {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark => palette::DARK,
                 WindowAppearance::Light | WindowAppearance::VibrantLight => palette::LIGHT,
             },
-            Choice::Theme(index) => self
+            Choice::Theme(id) => self
                 .themes
-                .get(index)
+                .get(id)
                 .map_or(palette::DARK, |theme| theme.palette),
         }
     }

@@ -27,7 +27,7 @@ use gpui_kit::{
 
 use crate::app::{Lights, Motion, Page};
 use crate::model;
-use crate::palette::Theme;
+use crate::palette::Themes;
 use crate::render;
 use crate::theme::Face;
 
@@ -375,7 +375,7 @@ impl Render for Shell {
 /// `themes` on offer.
 pub(crate) fn root(
     list: DeviceList,
-    (themes, page): (Vec<Theme>, Page),
+    (themes, page): (Themes, Page),
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<Shell> {

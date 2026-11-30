@@ -416,6 +416,39 @@ pub(crate) struct Theme {
     pub(crate) palette: Palette,
 }
 
+/// A theme's place among the themes on offer, which only [`Themes`] hands out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ThemeId(usize);
+
+impl ThemeId {
+    /// The first built-in theme, "Dark", the one used until another is chosen.
+    pub(crate) const DEFAULT: Self = Self(0);
+}
+
+/// The themes on offer: the built-ins, then the user's, each reached by its [`ThemeId`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Themes(Vec<Theme>);
+
+impl Themes {
+    /// Returns the themes of `list`, in order; the first is the one [`ThemeId::DEFAULT`] names.
+    pub(crate) const fn new(list: Vec<Theme>) -> Self {
+        Self(list)
+    }
+
+    /// Returns theme `id`, if it is on offer.
+    pub(crate) fn get(&self, id: ThemeId) -> Option<&Theme> {
+        self.0.get(id.0)
+    }
+
+    /// Returns every theme with its id, in order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (ThemeId, &Theme)> {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(at, theme)| (ThemeId(at), theme))
+    }
+}
+
 /// Returns the built-in themes, "Dark" then "Light".
 pub(crate) fn built_in() -> Vec<Theme> {
     vec![
@@ -539,6 +572,24 @@ mod tests {
                 );
                 assert!(accent >= 3., "{} accent: {accent}", theme.name);
             }
+        }
+    }
+
+    /// Checks theme ids: Dark is the default, every id the list hands out finds its theme in
+    /// order.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn themes_are_found_by_id() {
+        let themes = Themes::new(built_in());
+        let dark = themes.get(ThemeId::DEFAULT).map(|theme| theme.name.clone());
+        assert_eq!(dark.as_deref(), Some("Dark"));
+        let names: Vec<&str> = themes.iter().map(|(_, theme)| &*theme.name).collect();
+        assert_eq!(names, ["Dark", "Light"]);
+        for (id, theme) in themes.iter() {
+            assert_eq!(themes.get(id), Some(theme));
         }
     }
 
