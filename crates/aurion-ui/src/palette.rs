@@ -129,29 +129,33 @@ const fn channel(value: u8) -> f32 {
     whole / 255.
 }
 
-/// The built-in "Dark" palette: near-black and neutral.
+/// The built-in "Dark" palette: a neutral mid-dark grey scale.
+///
+/// The window is the base; cards, popovers and inputs sit a step or two lighter, hover and
+/// selection a step above, and the stage is the darkest surface. Midnight keeps the
+/// near-black look.
 pub(crate) const DARK: Palette = Palette {
     base: Base::Dark,
     frame: StageFrame::Edge,
-    center: hex(0x00_0000),
-    panel: hex(0x0A_0A0A),
-    stage: hex(0x00_0000),
-    elevated: hex(0x11_1111),
-    selected: hex(0x1A_1A1A),
-    field: hex(0x0A_0A0A),
-    border: hex(0x1F_1F1F),
-    border_soft: hex(0x1F_1F1F),
-    border_strong: hex(0x2E_2E2E),
-    control: hex(0x6B_6B6B),
+    center: hex(0x23_2323),
+    panel: hex(0x1C_1C1C),
+    stage: hex(0x12_1212),
+    elevated: hex(0x2B_2B2B),
+    selected: hex(0x33_3333),
+    field: hex(0x26_2626),
+    border: hex(0x2E_2E2E),
+    border_soft: hex(0x29_2929),
+    border_strong: hex(0x3E_3E3E),
+    control: hex(0x7A_7A7A),
     text: hex(0xED_EDED),
-    text_2: hex(0xA1_A1A1),
-    text_3: hex(0x8F_8F8F),
-    text_off: hex(0x52_5252),
+    text_2: hex(0xAD_ADAD),
+    text_3: hex(0x99_9999),
+    text_off: hex(0x5C_5C5C),
     ok: hex(0x3D_D68C),
     warn: hex(0xF5_A623),
     red: hex(0xFF_6166),
     primary: hex(0xED_EDED),
-    on_primary: hex(0x0A_0A0A),
+    on_primary: hex(0x1C_1C1C),
     accent: hex(0xED_EDED),
 };
 
