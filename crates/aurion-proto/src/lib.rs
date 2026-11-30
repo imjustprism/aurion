@@ -415,19 +415,6 @@ impl DeviceMut<'_> {
     pub fn leds_mut(&mut self) -> impl Iterator<Item = (Topology, &mut [Rgb8])> {
         self.0.leds_mut()
     }
-
-    /// Sets the device's strip lengths as [`Device::set_strip_counts`] does, then keeps its
-    /// grown or shrunk box inside the layout space.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Device::set_strip_counts`], which then changes nothing.
-    pub fn set_strip_counts(&mut self, counts: &[LedCount]) -> Result<(), ProtoError> {
-        self.0.set_strip_counts(counts)?;
-        let size = self.0.footprint();
-        self.0.place = self.0.place.map(|at| layout::clamp(at, size));
-        Ok(())
-    }
 }
 
 /// Every device the service knows about, each id once.
@@ -440,6 +427,8 @@ pub struct DeviceList {
     index: HashMap<DeviceId, usize>,
     /// The devices the space had no free place for, in the order they were placed.
     crowded: Vec<DeviceId>,
+    /// The layout space: [`layout::SPACE`], grown to hold the largest device box.
+    space: RoomSize,
 }
 
 impl DeviceList {
@@ -475,6 +464,7 @@ impl DeviceList {
             devices,
             index,
             crowded: Vec::new(),
+            space: layout::SPACE,
         };
         list.place_all();
         Ok(list)
@@ -488,9 +478,11 @@ impl DeviceList {
     /// [`DeviceList::crowded`], never stacked silently on another.
     fn place_all(&mut self) {
         self.crowded.clear();
+        self.space = layout::space_for(self.devices.iter().map(Device::footprint));
+        let space = self.space;
         if self.devices.iter().all(|device| device.place.is_none()) {
             let sizes: Vec<RoomSize> = self.devices.iter().map(Device::footprint).collect();
-            if let Some(spots) = layout::spread(&sizes) {
+            if let Some(spots) = layout::spread(&sizes, space) {
                 for (device, at) in self.devices.iter_mut().zip(spots) {
                     device.place = Some(at);
                 }
@@ -502,25 +494,33 @@ impl DeviceList {
             .iter()
             .filter_map(|device| {
                 let size = device.footprint();
-                device.place.map(|at| (layout::clamp(at, size), size))
+                device
+                    .place
+                    .map(|at| (layout::clamp(at, size, space), size))
             })
             .collect();
         for device in &mut self.devices {
             let size = device.footprint();
             if let Some(at) = device.place {
-                device.place = Some(layout::clamp(at, size));
+                device.place = Some(layout::clamp(at, size, space));
                 continue;
             }
-            let free = layout::free_place(size, &taken).unwrap_or_else(|| {
+            let free = layout::free_place(size, &taken, space).unwrap_or_else(|| {
                 let step = i32::try_from(self.crowded.len())
                     .unwrap_or(0)
                     .saturating_mul(CROWD_STEP);
                 self.crowded.push(device.id);
-                layout::clamp(RoomPoint::new(step, step), size)
+                layout::clamp(RoomPoint::new(step, step), size, space)
             });
             taken.push((free, size));
             device.place = Some(free);
         }
+    }
+
+    /// Returns the layout space: [`layout::SPACE`], grown to hold the largest device box.
+    #[must_use]
+    pub const fn space(&self) -> RoomSize {
+        self.space
     }
 
     /// Returns the devices the layout space had no free place for when they were placed,
@@ -556,13 +556,13 @@ impl DeviceList {
             .get(&id)
             .and_then(|position| self.devices.get_mut(*position))
             .ok_or(ProtoError::UnknownDevice(id))?;
-        device.place = Some(layout::clamp(at, device.footprint()));
+        device.place = Some(layout::clamp(at, device.footprint(), self.space));
         self.crowded.retain(|crowded| *crowded != id);
         Ok(())
     }
 
-    /// Sets the strip lengths of device `id` as [`Device::set_strip_counts`] does, then keeps
-    /// its grown or shrunk box inside the layout space.
+    /// Sets the strip lengths of device `id` as [`Device::set_strip_counts`] does, then sizes
+    /// the space to the boxes again and keeps every box inside it.
     ///
     /// # Errors
     ///
@@ -573,9 +573,18 @@ impl DeviceList {
         id: DeviceId,
         counts: &[LedCount],
     ) -> Result<(), ProtoError> {
-        self.get_mut(id)
+        self.index
+            .get(&id)
+            .and_then(|at| self.devices.get_mut(*at))
             .ok_or(ProtoError::UnknownDevice(id))?
-            .set_strip_counts(counts)
+            .set_strip_counts(counts)?;
+        self.space = layout::space_for(self.devices.iter().map(Device::footprint));
+        let space = self.space;
+        for device in &mut self.devices {
+            let size = device.footprint();
+            device.place = device.place.map(|at| layout::clamp(at, size, space));
+        }
+        Ok(())
     }
 
     /// Returns the devices in order.
@@ -910,6 +919,40 @@ mod tests {
         list.set_place(DeviceId::new(5), RoomPoint::new(9, 9))
             .unwrap();
         assert_eq!(list.crowded(), &[DeviceId::new(6)]);
+    }
+
+    /// Checks a box taller than the least space: a zone of sixteen fans grows the space.
+    ///
+    /// The space grows to 632 units, the box stays inside however far it is moved, and a
+    /// longer strip on another device grows nothing it does not need to.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_space_grows_to_hold_a_tall_zone() {
+        let tall = bare(1).with_zone(Zone::new(
+            "Fans".to_owned(),
+            Topology::Fans {
+                fans: FanCount::new(16).unwrap(),
+                inner: LedCount::clamped(8),
+                outer: LedCount::clamped(12),
+            },
+        ));
+        let mut list = DeviceList::new(vec![tall, unset_board()]).unwrap();
+        assert_eq!(list.space(), RoomSize::new(560, 632).unwrap());
+        list.set_place(DeviceId::new(1), RoomPoint::new(9000, 9000))
+            .unwrap();
+        assert_eq!(
+            list.get(DeviceId::new(1)).and_then(Device::place),
+            Some(RoomPoint::new(528, 0))
+        );
+        list.set_strip_counts(
+            DeviceId::new(4),
+            &[LedCount::clamped(10), LedCount::clamped(20)],
+        )
+        .unwrap();
+        assert_eq!(list.space(), RoomSize::new(560, 632).unwrap());
     }
 
     /// Checks that a device arriving later gets a free place, not the corner another holds.

@@ -310,14 +310,15 @@ mod tests {
     /// When the samples change so that the motherboard is missing or refuses the counts.
     fn counted_samples() -> DeviceList {
         let mut list = crate::sample::devices().unwrap();
-        list.get_mut(DeviceId::new(2))
-            .unwrap()
-            .set_strip_counts(&[
+        list.apply(&aurion_proto::Command::SetStripCounts {
+            device: DeviceId::new(2),
+            counts: vec![
                 LedCount::clamped(20),
                 LedCount::clamped(0),
                 LedCount::clamped(40),
-            ])
-            .unwrap();
+            ],
+        })
+        .unwrap();
         list
     }
 

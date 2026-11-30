@@ -25,8 +25,8 @@ pub(crate) fn span(list: &DeviceList) -> Option<RoomSpan> {
                 [
                     at,
                     RoomPoint::new(
-                        at.x.saturating_add(size.width),
-                        at.y.saturating_add(size.height),
+                        at.x.saturating_add(size.width()),
+                        at.y.saturating_add(size.height()),
                     ),
                 ]
             }),

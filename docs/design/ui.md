@@ -385,7 +385,8 @@ path, Show details and Reduce LED animation. Bodies:
 - **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
   use it, one line on what it looks like, and Apply to all devices.
 - **Layout**: the canvas fills the tab body, less its 12 px padding and the line under it; the
-  layout space (560 x 400 units) is scaled to the largest that fits it with 16 px round it and
+  layout space (560 x 400 units, grown on a side only to hold a device box larger than that,
+  such as a zone of sixteen fans; `DeviceList::space`) is scaled to the largest that fits it with 16 px round it and
   room for a name under it, keeping its shape, centred, never under half size, and its dot grid
   marks the space. Each device, scaled with it, is drawn live at its place from `aurion_core::layout` (fans as columns, strips and single
   lights as rows under them), with its name and, when it does not light, its status badge; a

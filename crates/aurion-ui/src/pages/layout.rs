@@ -6,7 +6,7 @@
 //! inside the space. The canvas fills the tab; the space is scaled to fit it, keeping its
 //! shape, and centred, and the devices scale with it.
 
-use aurion_core::layout::{self, Lane, Lanes, ROW_HEIGHT, ROW_WIDTH};
+use aurion_core::layout::{self, Lane, Lanes, ROW_HEIGHT, ROW_WIDTH, RoomSize};
 use aurion_core::{RoomPoint, RunAcross};
 use aurion_proto::{Command, Device, Status, Topology, Zone};
 use gpui_kit::assets::IconName;
@@ -54,6 +54,8 @@ pub(crate) struct Fit {
     pub(crate) scale: f32,
     /// Where the space's top-left corner sits on the canvas, in pixels.
     pub(crate) origin: (f32, f32),
+    /// The layout space it fits, in layout units.
+    space: RoomSize,
 }
 
 impl Fit {
@@ -68,18 +70,18 @@ impl Fit {
     }
 }
 
-/// Returns how the layout space sits on a tab body `body` pixels in size.
+/// Returns how the layout space `space` sits on a tab body `body` pixels in size.
 ///
 /// The canvas fills the body less its padding and the line under it; the space is scaled,
 /// keeping its shape, to the largest that leaves [`MARGIN`] round it and [`NAME_ROOM`] under
 /// it, never under [`MIN_SCALE`], and centred.
-pub(crate) fn fit(body: (f32, f32)) -> Fit {
+pub(crate) fn fit(body: (f32, f32), space: RoomSize) -> Fit {
     let (pad, under) = AROUND;
     let canvas = (
         pad.mul_add(-2., body.0).max(0.),
         pad.mul_add(-2., body.1 - under).max(0.),
     );
-    let (width, height) = (pixels(layout::SPACE_WIDTH), pixels(layout::SPACE_HEIGHT));
+    let (width, height) = (pixels(space.width()), pixels(space.height()));
     let scale = (MARGIN.mul_add(-2., canvas.0) / width)
         .min((MARGIN.mul_add(-2., canvas.1) - NAME_ROOM) / height)
         .max(MIN_SCALE);
@@ -91,6 +93,7 @@ pub(crate) fn fit(body: (f32, f32)) -> Fit {
         canvas,
         scale,
         origin,
+        space,
     }
 }
 
@@ -204,8 +207,8 @@ fn drawing(screen: &Lights, device: &Device, scale: f32) -> AnyElement {
             paint_zone((bounds.origin, scale), (zone, lane), shown, window);
         }
     })
-    .w(px(pixels(footprint.width) * scale))
-    .h(px(pixels(footprint.height) * scale))
+    .w(px(pixels(footprint.width()) * scale))
+    .h(px(pixels(footprint.height()) * scale))
     .into_any_element()
 }
 
@@ -278,8 +281,8 @@ fn board(screen: &Lights, fit: Fit, cx: &Context<'_, Lights>) -> impl IntoElemen
         .chain(above)
         .map(|device| block(screen, device, fit, cx));
     let space = size(
-        px(fit.px(layout::SPACE_WIDTH)),
-        px(fit.px(layout::SPACE_HEIGHT)),
+        px(fit.px(fit.space.width())),
+        px(fit.px(fit.space.height())),
     );
     let corner = point(px(fit.origin.0), px(fit.origin.1));
     div()
@@ -351,7 +354,7 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
             ))
             .into_any_element();
     }
-    let fit = fit(centre::body(screen, window));
+    let fit = fit(centre::body(screen, window), screen.model.read(cx).space());
     let form = screen.top.and_then(|id| {
         let open = screen.setup.as_ref().filter(|form| form.device() == id)?;
         let block = div()
@@ -476,9 +479,11 @@ impl Lights {
 mod tests {
     use super::*;
 
-    /// Checks how the space fits the tab: the 1180 x 760 window's 642 x 646 tab body fits by
-    /// width, centred down; a wide body fits by height, centred across; a tiny one stops at
-    /// the smallest scale.
+    /// Checks how the space fits the tab.
+    ///
+    /// The 1180 x 760 window's 642 x 646 tab body fits by width, centred down; a wide body
+    /// fits by height, centred across; a tiny one stops at the smallest scale; and a space
+    /// grown to 632 units tall fits by height.
     ///
     /// # Panics
     ///
@@ -486,18 +491,22 @@ mod tests {
     #[test]
     fn the_space_fills_the_tab_keeping_its_shape() {
         let close = |got: f32, want: f32| (got - want).abs() < 1e-3;
-        let window = fit((642., 646.));
+        let window = fit((642., 646.), layout::SPACE);
         assert_eq!(window.canvas, (618., 582.));
         assert!(close(window.scale, 586. / 560.));
         assert!(close(window.origin.0, 16.));
         assert!(close(window.origin.1, 63.714_29));
-        let wide = fit((1400., 646.));
+        let wide = fit((1400., 646.), layout::SPACE);
         assert!(close(wide.scale, 1.285));
         assert!(close(wide.origin.0, 328.2));
         assert!(close(wide.origin.1, 16.));
-        let tiny = fit((100., 100.));
+        let tiny = fit((100., 100.), layout::SPACE);
         assert!(close(tiny.scale, MIN_SCALE));
         assert_eq!(tiny.origin, (MARGIN, MARGIN));
+        let tall = fit((642., 646.), RoomSize::new(560, 632).unwrap());
+        assert!(close(tall.scale, 514. / 632.));
+        assert!(close(tall.origin.0, 81.278_5));
+        assert!(close(tall.origin.1, 16.));
     }
 
     /// Checks the arrow keys: each moves one unit its way, ten with Shift, and other keys none.

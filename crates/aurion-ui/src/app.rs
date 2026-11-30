@@ -695,7 +695,8 @@ impl Lights {
                 cx.notify();
             }
             None => {
-                let scale = layout::fit(centre::body(self, window)).scale;
+                let space = self.model.read(cx).space();
+                let scale = layout::fit(centre::body(self, window), space).scale;
                 self.move_drag(event.position, scale, cx);
             }
         }

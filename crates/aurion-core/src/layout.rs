@@ -8,10 +8,15 @@
 
 use crate::{Place, Ring, RoomPoint, Topology};
 
-/// The layout space's width in layout units; every device box stays inside it.
-pub const SPACE_WIDTH: i32 = 560;
-/// The layout space's height in layout units.
-pub const SPACE_HEIGHT: i32 = 400;
+/// The layout space's least size, in layout units: the space grows past it only to hold a
+/// device box larger than it, so every box stays inside.
+pub const SPACE: RoomSize = RoomSize {
+    width: 560,
+    height: 400,
+};
+/// The longest side a box or the space may have, in layout units: past any box a capped device
+/// list makes, low enough that no arithmetic on a side overflows.
+pub const MAX_SIDE: i32 = 4096;
 /// A fan's size in a device box.
 pub const FAN: i32 = 32;
 /// The gap between fans, and between the fan columns and the rows under them.
@@ -30,13 +35,56 @@ pub const CLEARANCE: i32 = 60;
 /// The step Aurion tries places at when it places a device.
 const PLACE_STEP: i32 = 20;
 
-/// A width and a height in layout units.
+/// A width and a height in layout units, each `0..=MAX_SIDE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct RoomSize {
-    /// Units across.
-    pub width: i32,
-    /// Units down.
-    pub height: i32,
+    /// Units across; `0..=MAX_SIDE`.
+    width: i32,
+    /// Units down; `0..=MAX_SIDE`.
+    height: i32,
+}
+
+impl RoomSize {
+    /// Returns the size `width` by `height`, or `None` when a side is negative or above
+    /// [`MAX_SIDE`].
+    #[must_use]
+    pub const fn new(width: i32, height: i32) -> Option<Self> {
+        if width >= 0 && width <= MAX_SIDE && height >= 0 && height <= MAX_SIDE {
+            Some(Self { width, height })
+        } else {
+            None
+        }
+    }
+
+    /// Returns the size with each side held to `0..=MAX_SIDE`.
+    fn held(width: i32, height: i32) -> Self {
+        Self {
+            width: width.clamp(0, MAX_SIDE),
+            height: height.clamp(0, MAX_SIDE),
+        }
+    }
+
+    /// Returns the units across.
+    #[must_use]
+    pub const fn width(self) -> i32 {
+        self.width
+    }
+
+    /// Returns the units down.
+    #[must_use]
+    pub const fn height(self) -> i32 {
+        self.height
+    }
+}
+
+/// Returns the layout space that holds boxes of `sizes`: [`SPACE`], grown on each side to the
+/// largest box's.
+#[must_use]
+pub fn space_for<I: IntoIterator<Item = RoomSize>>(sizes: I) -> RoomSize {
+    sizes.into_iter().fold(SPACE, |space, size| RoomSize {
+        width: space.width.max(size.width),
+        height: space.height.max(size.height),
+    })
 }
 
 /// Where a zone sits in its device's box.
@@ -82,7 +130,7 @@ impl Lanes {
         Self {
             columns: 0,
             rows: 0,
-            band: tallest.map_or(0, |height| height + FAN_GAP),
+            band: tallest.map_or(0, |height| height.saturating_add(FAN_GAP)),
         }
     }
 
@@ -125,10 +173,12 @@ pub fn footprint<I: IntoIterator<Item = Topology>>(topologies: I) -> RoomSize {
         .max(0);
     let row_width = if rows > 0 { ROW_WIDTH } else { 0 };
     let band = if columns > 0 && rows > 0 { FAN_GAP } else { 0 };
-    RoomSize {
-        width: fan_width.max(row_width),
-        height: tallest + band + ROW_HEIGHT.saturating_mul(rows),
-    }
+    RoomSize::held(
+        fan_width.max(row_width),
+        tallest
+            .saturating_add(band)
+            .saturating_add(ROW_HEIGHT.saturating_mul(rows)),
+    )
 }
 
 /// Returns `radius` times the sine of `turns` = `part / whole` of a turn, rounded to the
@@ -162,28 +212,31 @@ pub fn led_offset(lane: Lane, place: Place) -> RoomPoint {
                 Ring::Outer | Ring::Run => OUTER_RADIUS,
             });
             let fan = i32::from(place.fan.map_or(0, |fan| fan.0));
-            let centre_x = left + FAN / 2;
-            let centre_y = (FAN + FAN_GAP) * fan + FAN / 2;
+            let centre_x = left.saturating_add(FAN / 2);
+            let centre_y = (FAN + FAN_GAP).saturating_mul(fan).saturating_add(FAN / 2);
             let x = sine(index, count, radius);
             let y = -sine(4 * index + count, 4 * count, radius);
             RoomPoint::new(
-                centre_x + i32::try_from(x).unwrap_or(0),
-                centre_y + i32::try_from(y).unwrap_or(0),
+                centre_x.saturating_add(i32::try_from(x).unwrap_or(0)),
+                centre_y.saturating_add(i32::try_from(y).unwrap_or(0)),
             )
         }
         (Lane::Row(top) | Lane::Column(top), Ring::Run | Ring::Inner | Ring::Outer) => {
             let x = (2 * index + 1) * i64::from(ROW_WIDTH) / (2 * count);
-            RoomPoint::new(i32::try_from(x).unwrap_or(0), top + ROW_HEIGHT / 2)
+            RoomPoint::new(
+                i32::try_from(x).unwrap_or(0),
+                top.saturating_add(ROW_HEIGHT / 2),
+            )
         }
     }
 }
 
-/// Returns `at` moved the least to keep a box of `size` inside the layout space.
+/// Returns `at` moved the least to keep a box of `size` inside the layout space `space`.
 #[must_use]
-pub fn clamp(at: RoomPoint, size: RoomSize) -> RoomPoint {
+pub fn clamp(at: RoomPoint, size: RoomSize, space: RoomSize) -> RoomPoint {
     RoomPoint::new(
-        at.x.clamp(0, (SPACE_WIDTH - size.width).max(0)),
-        at.y.clamp(0, (SPACE_HEIGHT - size.height).max(0)),
+        at.x.clamp(0, (space.width - size.width).max(0)),
+        at.y.clamp(0, (space.height - size.height).max(0)),
     )
 }
 
@@ -207,16 +260,20 @@ fn step_range(low: i32, high: i32, count: usize) -> std::ops::Range<usize> {
     held(first)..held(end)
 }
 
-/// Returns the first free place for a box of `size`, reading top to bottom then left to right
-/// in steps of [`PLACE_STEP`], kept [`CLEARANCE`] from every box in `taken`; `None` when the
-/// space has no such place.
+/// Returns the first free place in `space` for a box of `size`, reading top to bottom then
+/// left to right in steps of [`PLACE_STEP`], kept [`CLEARANCE`] from every box in `taken`;
+/// `None` when the space has no such place.
 ///
 /// Each box in `taken` marks once the grid places it crowds, so the work is the grid plus the
 /// marks, never the grid times the boxes.
 #[must_use]
-pub fn free_place(size: RoomSize, taken: &[(RoomPoint, RoomSize)]) -> Option<RoomPoint> {
-    let columns = steps(SPACE_WIDTH.saturating_sub(size.width));
-    let rows = steps(SPACE_HEIGHT.saturating_sub(size.height));
+pub fn free_place(
+    size: RoomSize,
+    taken: &[(RoomPoint, RoomSize)],
+    space: RoomSize,
+) -> Option<RoomPoint> {
+    let columns = steps(space.width.saturating_sub(size.width));
+    let rows = steps(space.height.saturating_sub(size.height));
     let mut crowded = vec![false; columns.saturating_mul(rows)];
     for (other, other_size) in taken {
         let across = step_range(
@@ -255,27 +312,30 @@ pub fn free_place(size: RoomSize, taken: &[(RoomPoint, RoomSize)]) -> Option<Roo
     ))
 }
 
-/// Returns places for boxes of `sizes` spread over the layout space.
+/// Returns places for boxes of `sizes` spread over the layout space `space`.
 ///
 /// They fill a grid of as many columns as the square root of their count rounds up to, each
 /// box centred in its cell, in order across then down; `None` when two boxes would come
 /// within [`CLEARANCE`] of each other.
 #[must_use]
-pub fn spread(sizes: &[RoomSize]) -> Option<Vec<RoomPoint>> {
+pub fn spread(sizes: &[RoomSize], space: RoomSize) -> Option<Vec<RoomPoint>> {
     let count = i32::try_from(sizes.len()).ok()?;
     let columns = (1..=count.max(1))
         .find(|columns| columns.saturating_mul(*columns) >= count)
         .unwrap_or(1);
     let rows = count.saturating_add(columns - 1) / columns;
-    let (cell_width, cell_height) = (SPACE_WIDTH / columns, SPACE_HEIGHT / rows.max(1));
+    let (cell_width, cell_height) = (space.width / columns, space.height / rows.max(1));
     let mut placed: Vec<(RoomPoint, RoomSize)> = Vec::with_capacity(sizes.len());
     for (index, size) in (0..count).zip(sizes) {
         let (column, row) = (index % columns, index / columns);
         let centred = RoomPoint::new(
-            column.saturating_mul(cell_width) + (cell_width - size.width) / 2,
-            row.saturating_mul(cell_height) + (cell_height - size.height) / 2,
+            column
+                .saturating_mul(cell_width)
+                .saturating_add((cell_width - size.width) / 2),
+            row.saturating_mul(cell_height)
+                .saturating_add((cell_height - size.height) / 2),
         );
-        let at = clamp(centred, *size);
+        let at = clamp(centred, *size, space);
         if placed.iter().any(|other| crowds(at, *size, *other)) {
             return None;
         }
@@ -297,6 +357,15 @@ fn crowds(at: RoomPoint, size: RoomSize, (other, other_size): (RoomPoint, RoomSi
 mod tests {
     use super::*;
     use crate::{FanCount, LedCount, StripLength};
+
+    /// Returns the size `width` by `height`.
+    ///
+    /// # Panics
+    ///
+    /// When a side is outside `0..=MAX_SIDE`.
+    fn size(width: i32, height: i32) -> RoomSize {
+        RoomSize::new(width, height).unwrap()
+    }
 
     /// Returns a zone of three fans with 8 inner and 12 outer LEDs, as on the SL-Infinity.
     fn port() -> Topology {
@@ -327,12 +396,12 @@ mod tests {
     /// When the check fails.
     #[test]
     fn boxes_follow_the_zones() {
-        let hub = footprint([port(); 4]);
-        assert_eq!((hub.width, hub.height), (152, 112));
-        let board = footprint([strip(10), strip(20), Topology::Single]);
-        assert_eq!((board.width, board.height), (160, 42));
-        let both = footprint([port(), strip(10)]);
-        assert_eq!((both.width, both.height), (160, 134));
+        assert_eq!(footprint([port(); 4]), size(152, 112));
+        assert_eq!(
+            footprint([strip(10), strip(20), Topology::Single]),
+            size(160, 42)
+        );
+        assert_eq!(footprint([port(), strip(10)]), size(160, 134));
         assert_eq!(footprint([]), RoomSize::default());
     }
 
@@ -384,16 +453,23 @@ mod tests {
     /// When the check fails.
     #[test]
     fn a_box_stays_inside_the_space() {
-        let hub = RoomSize {
-            width: 152,
-            height: 112,
-        };
+        let hub = size(152, 112);
         assert_eq!(
-            clamp(RoomPoint::new(900, 700), hub),
+            clamp(RoomPoint::new(900, 700), hub, SPACE),
             RoomPoint::new(408, 288)
         );
-        assert_eq!(clamp(RoomPoint::new(-30, -5), hub), RoomPoint::new(0, 0));
-        assert_eq!(clamp(RoomPoint::new(100, 80), hub), RoomPoint::new(100, 80));
+        assert_eq!(
+            clamp(RoomPoint::new(-30, -5), hub, SPACE),
+            RoomPoint::new(0, 0)
+        );
+        assert_eq!(
+            clamp(RoomPoint::new(100, 80), hub, SPACE),
+            RoomPoint::new(100, 80)
+        );
+        assert_eq!(
+            clamp(RoomPoint::new(i32::MAX, i32::MIN), hub, SPACE),
+            RoomPoint::new(408, 0)
+        );
     }
 
     /// Checks free places: the first box at the corner, the next clear of it below, a fourth
@@ -404,33 +480,28 @@ mod tests {
     /// When the check fails.
     #[test]
     fn free_places_keep_clear_of_others() {
-        let hub = RoomSize {
-            width: 152,
-            height: 112,
-        };
-        let board = RoomSize {
-            width: 160,
-            height: 42,
-        };
-        assert_eq!(free_place(hub, &[]), Some(RoomPoint::new(0, 0)));
+        let (hub, board) = (size(152, 112), size(160, 42));
+        assert_eq!(free_place(hub, &[], SPACE), Some(RoomPoint::new(0, 0)));
         let first = [(RoomPoint::new(0, 0), hub)];
-        assert_eq!(free_place(board, &first), Some(RoomPoint::new(0, 180)));
+        assert_eq!(
+            free_place(board, &first, SPACE),
+            Some(RoomPoint::new(0, 180))
+        );
         let three = [
             (RoomPoint::new(0, 0), hub),
             (RoomPoint::new(0, 180), board),
             (RoomPoint::new(0, 280), board),
         ];
-        assert_eq!(free_place(board, &three), Some(RoomPoint::new(220, 0)));
-        let huge = RoomSize {
-            width: 590,
-            height: 400,
-        };
-        assert_eq!(free_place(huge, &first), None);
+        assert_eq!(
+            free_place(board, &three, SPACE),
+            Some(RoomPoint::new(220, 0))
+        );
+        assert_eq!(free_place(size(590, 400), &first, SPACE), None);
         let hubs: Vec<(RoomPoint, RoomSize)> = [(0, 0), (220, 0), (0, 180), (220, 180)]
             .map(|(x, y)| (RoomPoint::new(x, y), hub))
             .to_vec();
-        assert_eq!(free_place(hub, &hubs), None);
-        assert_eq!(free_place(board, &hubs), None);
+        assert_eq!(free_place(hub, &hubs, SPACE), None);
+        assert_eq!(free_place(board, &hubs, SPACE), None);
     }
 
     /// Checks spreading: three boxes take three cells of a two by two grid, each centred, and
@@ -441,28 +512,46 @@ mod tests {
     /// When the check fails.
     #[test]
     fn spread_boxes_fill_the_space() {
-        let hub = RoomSize {
-            width: 152,
-            height: 112,
-        };
-        let board = RoomSize {
-            width: 160,
-            height: 42,
-        };
-        let card = RoomSize {
-            width: 160,
-            height: 14,
-        };
+        let (hub, board, card) = (size(152, 112), size(160, 42), size(160, 14));
         assert_eq!(
-            spread(&[hub, board, card]),
+            spread(&[hub, board, card], SPACE),
             Some(vec![
                 RoomPoint::new(64, 44),
                 RoomPoint::new(340, 79),
                 RoomPoint::new(60, 293),
             ])
         );
-        assert_eq!(spread(&[board]), Some(vec![RoomPoint::new(200, 179)]));
-        assert_eq!(spread(&[]), Some(Vec::new()));
-        assert_eq!(spread(&[hub; 5]), None);
+        assert_eq!(
+            spread(&[board], SPACE),
+            Some(vec![RoomPoint::new(200, 179)])
+        );
+        assert_eq!(spread(&[], SPACE), Some(Vec::new()));
+        assert_eq!(spread(&[hub; 5], SPACE), None);
+    }
+
+    /// Checks sizes and the space: a side outside `0..=MAX_SIDE` is refused, and the space
+    /// grows to hold a zone of sixteen fans (632 units tall) and a 32-row board, never shrinks
+    /// below its least size.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_space_holds_its_largest_box() {
+        assert_eq!(RoomSize::new(-1, 10), None);
+        assert_eq!(RoomSize::new(10, MAX_SIDE + 1), None);
+        let sixteen = Topology::Fans {
+            fans: FanCount::clamped(16),
+            inner: LedCount::clamped(8),
+            outer: LedCount::clamped(12),
+        };
+        let tall = footprint([sixteen]);
+        assert_eq!(tall, size(32, 632));
+        let rows = footprint([Topology::Single; 32]);
+        assert_eq!(rows, size(160, 448));
+        assert_eq!(space_for([tall, rows]), size(560, 632));
+        assert_eq!(space_for([]), SPACE);
+        let inside = clamp(RoomPoint::new(900, 900), tall, space_for([tall]));
+        assert_eq!(inside, RoomPoint::new(528, 0));
     }
 }
