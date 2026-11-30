@@ -1,17 +1,20 @@
 //! The stage: the selected lights drawn flat on a dark ground, in the layout the hardware has.
 //!
-//! A fan hub is one column of fans per port, a motherboard its strips as rows of dots, a
-//! graphics card one bar. A device that needs setup shows its LED count form instead, and one
-//! Aurion cannot drive says so.
+//! A device that lights is drawn from its zones: a column of fans for each zone of fans, side
+//! by side, and under them a labelled row for each strip (its dots) and each single light (a
+//! bar). A device that is not drawn is a placeholder saying why; one that needs setup shows its
+//! LED count form when it has the stage to itself, and one Aurion cannot drive says so. Every
+//! block is sized by [`fit`], which arranges them to fit the stage.
 
-use aurion_proto::{Device, DeviceKind, Status, Topology};
+use aurion_core::Rgb8;
+use aurion_proto::{Device, Status, Topology, Zone};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, canvas, div, point, px, size,
+    IntoElement, ParentElement as _, Pixels, Point, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, point, px, size,
 };
 
 use crate::app::Lights;
@@ -21,23 +24,23 @@ use crate::kit::empty::empty_state;
 use crate::kit::ink::tint;
 use crate::leds::{self, Shown};
 use crate::model::{self, Pick};
+use crate::pages::fit::{
+    self, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, LABEL_GAP, LINE, Others, PADDING, PLACEHOLDER,
+    ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Shape,
+};
 use crate::palette::{StageFrame, pal};
-use crate::setup;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
-use crate::{
-    centre,
-    pages::fit::{BOARD, CARD, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, Others, PADDING, fit},
-};
+use crate::{centre, setup};
 
 /// The widest a stage message runs.
 const MESSAGE_WIDTH: f32 = 380.;
-/// The height of a ready graphics card's bar block.
-const BAR_HEIGHT: f32 = 26.;
 /// How far the stage sits in from the centre's edges when the theme frames it.
 const STAGE_INSET: f32 = 12.;
-/// The width a motherboard's strips are drawn in when it has the stage to itself.
-const STRIPS_WIDTH: f32 = 420.;
+/// The height of a single light's bar.
+const BAR_HEIGHT: f32 = 8.;
+/// The fans the empty stage outlines.
+const EMPTY_FANS: usize = 3;
 
 /// Returns the stage's size in `window`: the tab body less the frame's inset on each side when
 /// the theme insets the stage.
@@ -50,45 +53,55 @@ fn area(screen: &Lights, window: &Window, frame: StageFrame) -> (f32, f32) {
     (width - inset, height - inset)
 }
 
-/// Returns one port column: three fans of zone `index` of `device`, its label under it, an
-/// accent outline when the tree has the port selected; clicking selects the port.
+/// Returns a zone's name as a label in the third text colour.
+fn label(zone: &Zone, cx: &App) -> Div {
+    Face::Small
+        .apply(div(), cx)
+        .h(px(LINE))
+        .text_color(pal(cx).text_3)
+        .child(zone.name().to_owned())
+}
+
+/// Paints a column of fans `fan` across from `top_left` down, one per pair of `rings`, shown as
+/// `shown` says.
+fn paint_column<'a>(
+    top_left: Point<Pixels>,
+    fan: f32,
+    (rings, shown): (impl Iterator<Item = (&'a [Rgb8], &'a [Rgb8])>, Shown),
+    window: &mut Window,
+) {
+    for (slot, pair) in rings.enumerate() {
+        let y = (fan + FAN_GAP).mul_add(leds::count_f32(slot), fan / 2.);
+        leds::paint_fan(
+            top_left + point(px(fan / 2.), px(y)),
+            fan,
+            pair,
+            shown,
+            window,
+        );
+    }
+}
+
+/// Returns the port column of zone `index` of `device`: its `fans` fans `fan` across with its
+/// label under them, an accent outline when the tree has the port selected; clicking selects
+/// the port.
 fn port(
     screen: &Lights,
-    device: &Device,
-    index: usize,
-    fan: f32,
+    (device, index, zone): (&Device, usize, &Zone),
+    (fans, fan): (usize, f32),
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
-    let id = device.id();
-    let row = Row::Zone(id, index);
-    let shown = match device.status() {
-        Status::Unsupported => Shown::Outline,
-        Status::Ready | Status::NeedsSetup => Shown::Lit,
-    };
-    let zone = device.zones().get(index);
-    let count = zone.map_or(0, model::fans);
-    let height = FAN_GAP.mul_add(
-        leds::count_f32(count.saturating_sub(1)),
-        fan * leds::count_f32(count),
-    );
+    let row = Row::Zone(device.id(), index);
+    let (width, height) = fit::column(fan, fans);
     let art = leds::painter(&screen.live, device, move |live, bounds, window| {
         let Some(part) = live.zones().get(index) else {
             return;
         };
-        for (slot, rings) in leds::fans(part).enumerate() {
-            let y = (fan + FAN_GAP).mul_add(leds::count_f32(slot), fan / 2.);
-            leds::paint_fan(
-                bounds.origin + point(px(fan / 2.), px(y)),
-                fan,
-                rings,
-                shown,
-                window,
-            );
-        }
+        let rings = part.topology().fan_rings(part.leds());
+        paint_column(bounds.origin, fan, (rings, Shown::Lit), window);
     })
     .w(px(fan))
-    .h(px(height));
-    let name = zone.map_or_else(String::new, |zone| zone.name().to_owned());
+    .flex_1();
     div()
         .id(ElementId::NamedInteger(
             "stage-port".into(),
@@ -97,7 +110,9 @@ fn port(
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(8.))
+        .gap(px(LABEL_GAP))
+        .w(px(width))
+        .h(px(height))
         .p(px(COLUMN_PADDING))
         .rounded(theme::RADIUS_POPOVER)
         .border(theme::HAIRLINE)
@@ -107,12 +122,43 @@ fn port(
         })
         .map(|column| selecting(column, row, cx))
         .child(art)
-        .child(
-            Face::Small
-                .apply(div(), cx)
-                .text_color(pal(cx).text_3)
-                .child(name),
-        )
+        .child(label(zone, cx))
+}
+
+/// Returns the labelled row of zone `index` of `device`, `width` wide: a strip's dots or a
+/// single light's bar.
+fn row(
+    screen: &Lights,
+    (device, index, zone): (&Device, usize, &Zone),
+    width: f32,
+    cx: &App,
+) -> Div {
+    let art = leds::painter(&screen.live, device, move |live, bounds, window| {
+        let Some(part) = live.zones().get(index) else {
+            return;
+        };
+        match part.topology() {
+            Topology::Strip(_) => {
+                let at = point(bounds.origin.x, bounds.center().y);
+                let across = f32::from(bounds.size.width);
+                leds::paint_strip(part.leds(), at, across, Shown::Lit, window);
+            }
+            Topology::Single => {
+                let bar = size(bounds.size.width, px(BAR_HEIGHT));
+                let led = part.leds().first().copied();
+                leds::paint_bar(led, Bounds::centered_at(bounds.center(), bar), window);
+            }
+            Topology::Fans { .. } => {}
+        }
+    })
+    .w(px(width))
+    .h(px(ROW_ART));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(ROW_LABEL_GAP))
+        .child(label(zone, cx))
+        .child(art)
 }
 
 /// Returns `element` clickable to select tree row `row`.
@@ -135,9 +181,9 @@ fn block(element: Div, cx: &App) -> Div {
         .bg(pal(cx).panel)
 }
 
-/// Returns a dashed placeholder of `area` for `device`, which is not drawn: its name and the
-/// badge saying why.
-fn placeholder(area: (f32, f32), device: &Device, cx: &App) -> Div {
+/// Returns the dashed placeholder of `device`, which is not drawn: its name and the badge
+/// saying why.
+fn placeholder(device: &Device, cx: &App) -> Div {
     let why =
         badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
     Face::Small
@@ -147,8 +193,8 @@ fn placeholder(area: (f32, f32), device: &Device, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .gap(theme::SPACE_6)
-        .w(px(area.0))
-        .h(px(area.1))
+        .w(px(PLACEHOLDER.0))
+        .h(px(PLACEHOLDER.1))
         .p(theme::SPACE_8)
         .rounded(theme::RADIUS_POPOVER)
         .border(theme::HAIRLINE)
@@ -159,109 +205,56 @@ fn placeholder(area: (f32, f32), device: &Device, cx: &App) -> Div {
         .children(why)
 }
 
-/// Returns a device's strips as labelled rows of dots, `width` wide.
-fn strips(screen: &Lights, device: &Device, width: f32, cx: &App) -> Div {
-    let rows = device
-        .zones()
-        .iter()
-        .enumerate()
-        .filter(|(_, zone)| matches!(zone.topology(), Topology::Strip(_)))
-        .map(|(index, zone)| {
-            let dots = leds::painter(&screen.live, device, move |live, bounds, window| {
-                if let Some(part) = live.zones().get(index) {
-                    let at = point(bounds.origin.x, bounds.center().y);
-                    leds::paint_strip(
-                        part.leds(),
-                        at,
-                        f32::from(bounds.size.width),
-                        Shown::Lit,
-                        window,
-                    );
+/// Returns `device` as `shape` says, fans `fan` across and rows `row_width` wide, in a block
+/// of [`Shape::size`] that selects the device when clicked.
+fn device_block(
+    screen: &Lights,
+    (device, shape): (&Device, &Shape),
+    (fan, row_width): (f32, f32),
+    cx: &Context<'_, Lights>,
+) -> AnyElement {
+    let (width, height) = shape.size(fan, row_width);
+    let content = match shape {
+        Shape::Placeholder => placeholder(device, cx),
+        Shape::Drawn { columns, .. } => {
+            let mut fans = columns.iter().copied();
+            let mut ports = Vec::new();
+            let mut rows = Vec::new();
+            for (index, zone) in device.zones().iter().enumerate() {
+                let at = (device, index, zone);
+                match zone.topology() {
+                    Topology::Fans { .. } => {
+                        let count = fans.next().unwrap_or(0);
+                        ports.push(port(screen, at, (count, fan), cx));
+                    }
+                    Topology::Strip(_) | Topology::Single => {
+                        rows.push(row(screen, at, row_width, cx));
+                    }
                 }
-            })
-            .w(px(width))
-            .h(px(12.));
+            }
+            let ports =
+                (!ports.is_empty()).then(|| div().flex().gap(px(COLUMN_GAP)).children(ports));
+            let rows =
+                (!rows.is_empty()).then(|| div().flex().flex_col().gap(px(ROW_GAP)).children(rows));
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
-                .child(
-                    Face::Small
-                        .apply(div(), cx)
-                        .text_color(pal(cx).text_3)
-                        .child(zone.name().to_owned()),
-                )
-                .child(dots)
-        });
-    div().flex().flex_col().gap(px(14.)).children(rows)
-}
-
-/// Returns a single-colour device as one flat bar, `area` in size.
-fn bar(screen: &Lights, device: &Device, area: (f32, f32)) -> AnyElement {
-    let shown = device.status();
-    leds::painter(&screen.live, device, move |device, bounds, window| {
-        let led = device
-            .zones()
-            .iter()
-            .find_map(|zone| zone.leds().first().copied());
-        let bar = Bounds::centered_at(bounds.center(), size(bounds.size.width, px(8.)));
-        let lit = match shown {
-            Status::Unsupported => None,
-            Status::Ready | Status::NeedsSetup => led,
-        };
-        leds::paint_bar(lit, bar, window);
-    })
-    .w(px(area.0))
-    .h(px(area.1))
-    .into_any_element()
-}
-
-/// Returns a device group that selects the device when clicked.
-fn group(device: &Device, content: impl IntoElement, cx: &Context<'_, Lights>) -> AnyElement {
-    let row = Row::Device(device.id());
+                .gap(px(ROW_GAP))
+                .children(ports)
+                .children(rows)
+        }
+    };
     div()
         .id(ElementId::NamedInteger(
             "stage-device".into(),
             u64::from(device.id().get()),
         ))
-        .flex()
-        .gap(px(COLUMN_GAP))
-        .map(|group| selecting(group, row, cx))
+        .flex_shrink_0()
+        .w(px(width))
+        .h(px(height))
+        .map(|group| selecting(group, Row::Device(device.id()), cx))
         .child(content)
         .into_any_element()
-}
-
-/// Returns `device` drawn in place beside others: a hub's ports, or a compact board or card.
-fn compact(
-    screen: &Lights,
-    device: &Device,
-    fan: f32,
-    board: (f32, f32),
-    cx: &Context<'_, Lights>,
-) -> AnyElement {
-    let content: AnyElement = match (device.kind, device.status()) {
-        (DeviceKind::FanHub, _) => div()
-            .flex()
-            .gap(px(COLUMN_GAP))
-            .children((0..device.zones().len()).map(|index| port(screen, device, index, fan, cx)))
-            .into_any_element(),
-        (DeviceKind::Motherboard, Status::Ready) => {
-            strips(screen, device, board.0, cx).into_any_element()
-        }
-        (
-            DeviceKind::Motherboard | DeviceKind::Graphics,
-            Status::NeedsSetup | Status::Unsupported,
-        ) => {
-            let area = if device.kind == DeviceKind::Graphics {
-                CARD
-            } else {
-                board
-            };
-            placeholder(area, device, cx).into_any_element()
-        }
-        (DeviceKind::Graphics, Status::Ready) => bar(screen, device, (CARD.0, BAR_HEIGHT)),
-    };
-    group(device, content, cx)
 }
 
 /// Returns a message on the stage: a heading over an empty state, in a plain panel block.
@@ -276,21 +269,19 @@ fn message(title: &'static str, line: String, action: Option<Button>, cx: &App) 
         .child(empty_state(line, action, cx))
 }
 
-/// Returns the stage with no devices: three empty fan outlines and what to check.
-fn empty(fan: f32, cx: &Context<'_, Lights>) -> Div {
+/// Returns the stage of `area` with no devices: three empty fan outlines and what to check.
+fn empty(area: (f32, f32), cx: &Context<'_, Lights>) -> Div {
+    let outline = [Shape::Drawn {
+        columns: vec![EMPTY_FANS],
+        rows: 0,
+    }];
+    let fan = fit::fit(area, &outline).fan;
     let slots = canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            for slot in 0..3_u16 {
-                let y = (fan + FAN_GAP).mul_add(f32::from(slot), fan / 2.);
-                leds::paint_fan(
-                    bounds.origin + point(px(fan / 2.), px(y)),
-                    fan,
-                    (&[], &[]),
-                    Shown::Outline,
-                    window,
-                );
-            }
+            let none: (&[Rgb8], &[Rgb8]) = (&[], &[]);
+            let rings = std::iter::repeat_n(none, EMPTY_FANS);
+            paint_column(bounds.origin, fan, (rings, Shown::Outline), window);
         },
     )
     .w(px(fan))
@@ -312,37 +303,47 @@ fn empty(fan: f32, cx: &Context<'_, Lights>) -> Div {
         .child(message("No lights found", sentence, Some(again), cx))
 }
 
-/// Returns one device with the stage to itself: its ports, its strips, its bar, its LED count
-/// form, or why it cannot be drawn.
-fn alone(
+/// Returns `device`'s LED count form in a block that keeps its clicks from the stage.
+fn count_form(
     screen: &Lights,
     device: &Device,
-    (width, height): (f32, f32),
     window: &Window,
     cx: &Context<'_, Lights>,
-) -> AnyElement {
+) -> Option<AnyElement> {
     let form = screen
         .setup
         .as_ref()
-        .filter(|form| form.device() == device.id());
-    if let Some(form) = form {
-        let (heading, ink) = match device.status() {
-            Status::NeedsSetup => ("Needs LED counts", pal(cx).warn),
-            Status::Ready | Status::Unsupported => ("LED counts", pal(cx).text),
-        };
-        return div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_12)
-            .map(|element| block(element, cx))
-            .id("count-form")
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation()))
-            .child(Face::Title.apply(div(), cx).text_color(ink).child(heading))
-            .child(setup::form(form, window, cx))
-            .into_any_element();
+        .filter(|form| form.device() == device.id())?;
+    let (heading, ink) = match device.status() {
+        Status::NeedsSetup => ("Needs LED counts", pal(cx).warn),
+        Status::Ready | Status::Unsupported => ("LED counts", pal(cx).text),
+    };
+    let block = div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_12)
+        .map(|element| block(element, cx))
+        .id("count-form")
+        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation()))
+        .child(Face::Title.apply(div(), cx).text_color(ink).child(heading))
+        .child(setup::form(form, window, cx));
+    Some(block.into_any_element())
+}
+
+/// Returns one device with the stage of `area` to itself: its LED count form while it is
+/// open, why it cannot be drawn, or its drawing at the largest size that fits.
+fn alone(
+    screen: &Lights,
+    device: &Device,
+    area: (f32, f32),
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> AnyElement {
+    if let Some(form) = count_form(screen, device, window, cx) {
+        return form;
     }
-    match (device.kind, device.status()) {
-        (_, Status::Unsupported) => message(
+    match device.status() {
+        Status::Unsupported => message(
             "Not supported yet",
             format!(
                 "Aurion sees this {} but can't set its lights yet.",
@@ -352,44 +353,48 @@ fn alone(
             cx,
         )
         .into_any_element(),
-        (DeviceKind::FanHub, _) => {
-            let fan = fit((width, height), device.zones().len(), 0).fan;
-            compact(screen, device, fan, BOARD, cx)
+        Status::Ready | Status::NeedsSetup => {
+            let shape = fit::shape(device);
+            let fan = fit::fit(area, std::slice::from_ref(&shape)).fan;
+            device_block(screen, (device, &shape), (fan, ROW_WIDTH.1), cx)
         }
-        (DeviceKind::Motherboard, _) => group(device, strips(screen, device, STRIPS_WIDTH, cx), cx),
-        (DeviceKind::Graphics, _) => group(device, bar(screen, device, (STRIPS_WIDTH, 40.)), cx),
     }
 }
 
-/// Returns every device in place as [`fit`] arranges them: the hubs' ports, and the other
-/// devices at their side, in a row under them, or in a column under them.
-fn all(screen: &Lights, (width, height): (f32, f32), cx: &Context<'_, Lights>) -> AnyElement {
+/// Returns every device in place as [`fit::fit`] arranges them on the stage of `area`: the
+/// devices with fans side by side, and the others at their side, in a row under them, or in a
+/// column under them.
+fn all(screen: &Lights, area: (f32, f32), cx: &Context<'_, Lights>) -> AnyElement {
     let list = screen.model.read(cx);
-    let (hubs, others): (Vec<&Device>, Vec<&Device>) = list
+    let shapes: Vec<Shape> = list.devices().iter().map(fit::shape).collect();
+    let arranged = fit::fit(area, &shapes);
+    let sizes = (arranged.fan, ROW_WIDTH.0);
+    let (with_fans, without): (Vec<_>, Vec<_>) = list
         .devices()
         .iter()
-        .partition(|device| device.kind == DeviceKind::FanHub);
-    let ports = hubs.iter().map(|hub| hub.zones().len()).sum();
-    let arranged = fit((width, height), ports, others.len());
-    let (fan, board) = (arranged.fan, arranged.board());
+        .zip(&shapes)
+        .partition(|(_, shape)| shape.has_fans());
     let side = match arranged.others {
         Others::Row => div().flex().items_center(),
         Others::Absent | Others::Beside | Others::Column => div().flex().flex_col().items_center(),
     };
     let side = side.gap(px(FAN_GAP)).children(
-        others
+        without
             .into_iter()
-            .map(|device| compact(screen, device, fan, board, cx)),
+            .map(|placed| device_block(screen, placed, sizes, cx)),
     );
-    let hubs = hubs
-        .into_iter()
-        .map(|hub| compact(screen, hub, fan, board, cx));
     let base = match arranged.others {
         Others::Absent | Others::Beside => div().flex().items_center(),
         Others::Row | Others::Column => div().flex().flex_col().items_center(),
     };
     base.gap(px(COLUMN_GAP))
-        .children(hubs)
+        .child(
+            div().flex().gap(px(COLUMN_GAP)).children(
+                with_fans
+                    .into_iter()
+                    .map(|placed| device_block(screen, placed, sizes, cx)),
+            ),
+        )
         .child(side)
         .into_any_element()
 }
@@ -403,16 +408,14 @@ pub(crate) fn stage(
 ) -> AnyElement {
     let list = screen.model.read(cx);
     let palette = pal(cx);
-    let (width, height) = area(screen, window, palette.frame);
+    let area = area(screen, window, palette.frame);
     let content: AnyElement = match pick {
-        _ if list.devices().is_empty() => {
-            empty(fit((width, height), 1, 0).fan, cx).into_any_element()
-        }
+        _ if list.devices().is_empty() => empty(area, cx).into_any_element(),
         Pick::Device(id) => match list.get(id) {
-            Some(device) => alone(screen, device, (width, height), window, cx),
+            Some(device) => alone(screen, device, area, window, cx),
             None => div().into_any_element(),
         },
-        Pick::All => all(screen, (width, height), cx),
+        Pick::All => all(screen, area, cx),
     };
     let stage = div()
         .id("stage")
@@ -428,7 +431,7 @@ pub(crate) fn stage(
         .child(content);
     let frame = div()
         .size_full()
-        .min_h(px(height))
+        .min_h(px(area.1))
         .flex()
         .bg(palette.center);
     match palette.frame {

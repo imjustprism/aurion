@@ -3,7 +3,7 @@
 
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross};
 use aurion_proto::{
-    Brightness, Device, DeviceId, DeviceKind, DeviceList, Lighting, Status, Topology, Zone,
+    Brightness, Device, DeviceId, DeviceKind, DeviceList, Lighting, Status, Topology,
 };
 
 /// The row the inspector shows: `All lights` or one device.
@@ -154,12 +154,12 @@ pub(crate) fn known_leds(list: &DeviceList) -> usize {
         .fold(0, usize::saturating_add)
 }
 
-/// Returns the fans of `zone`; zero for a strip or a single light.
-pub(crate) fn fans(zone: &Zone) -> usize {
-    match zone.topology() {
-        Topology::Fans { fans, .. } => fans.get(),
-        Topology::Strip(_) | Topology::Single => 0,
-    }
+/// Returns whether `device` has a strip, whose LED count the user enters.
+pub(crate) fn has_strips(device: &Device) -> bool {
+    device.zones().iter().any(|zone| match zone.topology() {
+        Topology::Strip(_) => true,
+        Topology::Fans { .. } | Topology::Single => false,
+    })
 }
 
 /// What the selected lights give the accent.
@@ -256,8 +256,6 @@ mod tests {
             friendly_name(list.get(DeviceId::new(3)).unwrap()),
             "Sapphire graphics card"
         );
-        assert_eq!(fans(&hub.zones()[0]), 3);
-        assert_eq!(fans(&list.get(DeviceId::new(2)).unwrap().zones()[0]), 0);
         assert_eq!(counted(1, "LED", "LEDs"), "1 LED");
     }
 

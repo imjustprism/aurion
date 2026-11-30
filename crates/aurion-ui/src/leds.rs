@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use aurion_core::Rgb8;
-use aurion_proto::{Device, Topology, Zone};
+use aurion_proto::Device;
 use gpui_kit::{
     BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
 };
@@ -159,21 +159,6 @@ pub(crate) fn paint_fan(
     }
 }
 
-/// Returns the fans of `zone` as (inner ring, outer ring) pairs, in order.
-pub(crate) fn fans(zone: &Zone) -> impl Iterator<Item = (&[Rgb8], &[Rgb8])> {
-    let split = match zone.topology() {
-        Topology::Fans { inner, outer, .. } => {
-            Some((inner.get(), inner.get().saturating_add(outer.get()).max(1)))
-        }
-        Topology::Strip(_) | Topology::Single => None,
-    };
-    let (inner, per_fan) = split.unwrap_or((0, usize::MAX));
-    zone.leds()
-        .chunks(per_fan)
-        .filter(move |_| split.is_some())
-        .map(move |fan| fan.split_at_checked(inner).unwrap_or((fan, &[])))
-}
-
 /// Paints `leds` as a row of solid dots whose left middle is `at`, fitted to `width`.
 pub(crate) fn paint_strip(
     leds: &[Rgb8],
@@ -250,7 +235,6 @@ pub(crate) fn dot(live: &Board, device: &Device, diameter: Pixels) -> Canvas<Ord
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurion_proto::{FanCount, LedCount};
 
     /// Checks the strip fit: 10 px pitch with 6 px dots, so 25 dots take 246 px and more LEDs
     /// than fit are averaged into the dots that do.
@@ -314,29 +298,5 @@ mod tests {
         assert!(close(ring_offset(3, 12, 10.5), (10.5, 0.)));
         assert!(close(ring_offset(6, 12, 10.5), (0., 10.5)));
         assert!(close(ring_offset(2, 8, 5.), (5., 0.)));
-    }
-
-    /// Checks that a port of three fans splits into three fans of 8 inner and 12 outer LEDs,
-    /// and a single light into none.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn fan_zones_split_into_rings() {
-        let port = Zone::new(
-            "P".to_owned(),
-            Topology::Fans {
-                fans: FanCount::clamped(3),
-                inner: LedCount::clamped(8),
-                outer: LedCount::clamped(12),
-            },
-        );
-        let sizes: Vec<(usize, usize)> = fans(&port).map(|(i, o)| (i.len(), o.len())).collect();
-        assert_eq!(sizes, vec![(8, 12), (8, 12), (8, 12)]);
-        assert_eq!(
-            fans(&Zone::new("S".to_owned(), Topology::Single)).count(),
-            0
-        );
     }
 }

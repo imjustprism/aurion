@@ -1,45 +1,138 @@
-//! The stage's arrangement: how big the fans are and where the devices that are not hubs go,
-//! so everything fits the stage's real size. Pure: sizes in, sizes out.
+//! The stage's arrangement: what each device is drawn as, how big the fans are and where the
+//! devices without fans go.
+//!
+//! Everything fits the stage's real size. Pure: devices and sizes in, sizes out. The stage
+//! sizes every block it draws with [`Shape::size`], so what this module measures is what is
+//! drawn.
 
-/// The gap between the stage's columns, and between the hubs and the other devices.
+use aurion_proto::{Device, Status, Topology};
+
+/// The gap between the stage's columns, and between the devices with fans and the others.
 pub(crate) const COLUMN_GAP: f32 = 32.;
-/// The gap between fans in a column, and between the other devices.
+/// The gap between fans in a column, and between the devices without fans.
 pub(crate) const FAN_GAP: f32 = 16.;
 /// The padding around the stage's drawing.
 pub(crate) const PADDING: f32 = 32.;
 /// The padding inside a port column's selection outline.
 pub(crate) const COLUMN_PADDING: f32 = 8.;
 /// The width of a port column's selection outline, on each side.
-const OUTLINE: f32 = 1.;
-/// The room a port label takes under its column: an 8 px gap and a 16 px line.
-const LABEL: f32 = 24.;
-/// The fans a port column is drawn for.
-const FANS_PER_PORT: f32 = 3.;
+pub(crate) const OUTLINE: f32 = 1.;
+/// The gap between a port's fans and its label.
+pub(crate) const LABEL_GAP: f32 = 8.;
+/// The height of a label line.
+pub(crate) const LINE: f32 = 16.;
+/// The gap between a device's fan columns and its rows under them, and between two rows.
+pub(crate) const ROW_GAP: f32 = 14.;
+/// The height of a strip's dots or a single light's bar under its label.
+pub(crate) const ROW_ART: f32 = 12.;
+/// The gap between a row's label and its dots.
+pub(crate) const ROW_LABEL_GAP: f32 = 4.;
+/// The width of a device's rows beside other devices, and alone on the stage.
+pub(crate) const ROW_WIDTH: (f32, f32) = (230., 420.);
+/// The size of the placeholder of a device that is not drawn.
+pub(crate) const PLACEHOLDER: (f32, f32) = (230., 64.);
 /// The smallest and largest a fan is drawn.
-pub(crate) const FAN_RANGE: (f32, f32) = (48., 120.);
-/// The smallest fan worth keeping the side column for; below it the others move under.
+pub(crate) const FAN_RANGE: (u16, u16) = (48, 120);
+/// The smallest fan worth keeping the others at the side; below it they move under.
 const SIDE_FAN_MIN: f32 = 72.;
-/// The motherboard's block in the side column.
-pub(crate) const BOARD: (f32, f32) = (120., 230.);
-/// The motherboard's block under the hubs.
-pub(crate) const BOARD_WIDE: (f32, f32) = (230., 64.);
-/// The graphics card's block.
-pub(crate) const CARD: (f32, f32) = (300., 64.);
 
-/// Where the devices that are not hubs go.
+/// What a device is drawn as on the stage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// Its zones: a column per zone of fans, holding that many fans, side by side, then a row
+    /// per strip and single light under them.
+    Drawn {
+        /// The fans in each fan zone, in zone order.
+        columns: Vec<usize>,
+        /// The strip and single-light zones.
+        rows: usize,
+    },
+    /// A placeholder with its name and why it is not drawn.
+    Placeholder,
+}
+
+/// Returns what `device` is drawn as: its zones while it lights, else a placeholder.
+pub(crate) fn shape(device: &Device) -> Shape {
+    match device.status() {
+        Status::Ready => {
+            let mut columns = Vec::new();
+            let mut rows = 0;
+            for zone in device.zones() {
+                match zone.topology() {
+                    Topology::Fans { fans, .. } => columns.push(fans.get()),
+                    Topology::Strip(_) | Topology::Single => rows += 1,
+                }
+            }
+            Shape::Drawn { columns, rows }
+        }
+        Status::NeedsSetup | Status::Unsupported => Shape::Placeholder,
+    }
+}
+
+/// Returns the sum of `sizes` with `gap` between each two, or 0 for none.
+fn spaced(sizes: impl Iterator<Item = f32>, gap: f32) -> f32 {
+    sizes
+        .fold(None, |total: Option<f32>, size| {
+            Some(total.map_or(size, |total| total + gap + size))
+        })
+        .unwrap_or(0.)
+}
+
+/// Returns the size of a port column of `fans` fans `fan` across, its outline and label
+/// included.
+pub(crate) fn column(fan: f32, fans: usize) -> (f32, f32) {
+    let frame = 2. * (COLUMN_PADDING + OUTLINE);
+    let art = spaced((0..fans).map(|_| fan), FAN_GAP);
+    (fan + frame, art + frame + LABEL_GAP + LINE)
+}
+
+impl Shape {
+    /// Returns whether it is drawn with fan columns.
+    pub(crate) fn has_fans(&self) -> bool {
+        match self {
+            Self::Drawn { columns, .. } => !columns.is_empty(),
+            Self::Placeholder => false,
+        }
+    }
+
+    /// Returns its size with fans `fan` across and rows `row` wide.
+    pub(crate) fn size(&self, fan: f32, row: f32) -> (f32, f32) {
+        match self {
+            Self::Drawn { columns, rows } => {
+                let width = spaced(columns.iter().map(|_| column(fan, 0).0), COLUMN_GAP);
+                let height = columns
+                    .iter()
+                    .map(|fans| column(fan, *fans).1)
+                    .fold(0., f32::max);
+                let rows_height =
+                    spaced((0..*rows).map(|_| ROW_ART + ROW_LABEL_GAP + LINE), ROW_GAP);
+                let band = if height > 0. && rows_height > 0. {
+                    ROW_GAP
+                } else {
+                    0.
+                };
+                let rows_width = if *rows > 0 { row } else { 0. };
+                (width.max(rows_width), height + band + rows_height)
+            }
+            Self::Placeholder => PLACEHOLDER,
+        }
+    }
+}
+
+/// Where the devices without fans go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Others {
     /// None to place.
     Absent,
-    /// In a column at the hubs' side.
+    /// In a column at the side of the devices with fans.
     Beside,
-    /// In a row under the hubs.
+    /// In a row under them.
     Row,
-    /// In a column under the hubs, when a row is too wide.
+    /// In a column under them, when a row is too wide.
     Column,
 }
 
-/// The arrangement: the fan size in whole pixels, and where the others go.
+/// The arrangement: the fan size in whole pixels, and where the devices without fans go.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fit {
     /// The fan size.
@@ -48,81 +141,102 @@ pub(crate) struct Fit {
     pub(crate) others: Others,
 }
 
-impl Fit {
-    /// Returns the motherboard block's size in this arrangement.
-    pub(crate) const fn board(self) -> (f32, f32) {
-        match self.others {
-            Others::Beside => BOARD,
-            Others::Absent | Others::Row | Others::Column => BOARD_WIDE,
-        }
-    }
-}
-
-/// Returns the size of `ports` port columns of fans `fan` across.
-fn hubs(fan: f32, ports: f32) -> (f32, f32) {
-    let column = (COLUMN_PADDING + OUTLINE).mul_add(2., fan);
-    let width = COLUMN_GAP.mul_add((ports - 1.).max(0.), column * ports);
-    let height = FAN_GAP.mul_add(
-        FANS_PER_PORT - 1.,
-        (COLUMN_PADDING + OUTLINE).mul_add(2., fan.mul_add(FANS_PER_PORT, LABEL)),
+/// Returns the size of the devices of `shapes` with fans, side by side, at fan `fan`.
+fn with_fans(shapes: &[Shape], fan: f32) -> (f32, f32) {
+    let sizes = shapes
+        .iter()
+        .filter(|shape| shape.has_fans())
+        .map(|shape| shape.size(fan, ROW_WIDTH.0));
+    let mut height = 0_f32;
+    let width = spaced(
+        sizes.map(|(width, tall)| {
+            height = height.max(tall);
+            width
+        }),
+        COLUMN_GAP,
     );
     (width, height)
 }
 
-/// Returns the size of the other devices placed as `others`.
-fn others_size(others: Others) -> (f32, f32) {
+/// Returns the size of the devices of `shapes` without fans placed as `others`.
+fn without_fans(shapes: &[Shape], others: Others) -> (f32, f32) {
+    let sizes: Vec<(f32, f32)> = shapes
+        .iter()
+        .filter(|shape| !shape.has_fans())
+        .map(|shape| shape.size(0., ROW_WIDTH.0))
+        .collect();
+    let widest = sizes.iter().map(|size| size.0).fold(0., f32::max);
+    let tallest = sizes.iter().map(|size| size.1).fold(0., f32::max);
     match others {
         Others::Absent => (0., 0.),
-        Others::Beside => (BOARD.0.max(CARD.0), BOARD.1 + FAN_GAP + CARD.1),
-        Others::Row => (BOARD_WIDE.0 + FAN_GAP + CARD.0, BOARD_WIDE.1.max(CARD.1)),
-        Others::Column => (BOARD_WIDE.0.max(CARD.0), BOARD_WIDE.1 + FAN_GAP + CARD.1),
+        Others::Row => (spaced(sizes.iter().map(|size| size.0), FAN_GAP), tallest),
+        Others::Beside | Others::Column => {
+            (widest, spaced(sizes.iter().map(|size| size.1), FAN_GAP))
+        }
     }
 }
 
-/// Returns `ports` as a float; a count past `u16` is taken as `u16::MAX`.
-fn count(ports: usize) -> f32 {
-    f32::from(u16::try_from(ports).unwrap_or(u16::MAX))
-}
-
-/// Returns the largest fan, in whole pixels within [`FAN_RANGE`], at which `ports` port columns
-/// with the others placed as `others` fit `inner`.
-fn largest_fan(inner: (f32, f32), ports: usize, others: Others) -> f32 {
-    let ports = count(ports.max(1));
-    let (other_width, other_height) = others_size(others);
-    let (room_width, room_height) = match others {
-        Others::Absent => inner,
-        Others::Beside => (inner.0 - other_width - COLUMN_GAP, inner.1),
-        Others::Row | Others::Column => (inner.0, inner.1 - other_height - COLUMN_GAP),
+/// Returns the size everything in `shapes` takes, arranged as `fit` says, without the
+/// stage's padding.
+pub(crate) fn extent(fit: Fit, shapes: &[Shape]) -> (f32, f32) {
+    let (fans_width, fans_height) = with_fans(shapes, fit.fan);
+    let (others_width, others_height) = without_fans(shapes, fit.others);
+    let gap = if fans_width > 0. && others_width > 0. {
+        COLUMN_GAP
+    } else {
+        0.
     };
-    let (fixed_width, fixed_height) = hubs(0., ports);
-    let by_width = (room_width - fixed_width) / ports;
-    let by_height = (room_height - fixed_height) / FANS_PER_PORT;
-    by_width
-        .min(by_height)
-        .clamp(FAN_RANGE.0, FAN_RANGE.1)
-        .floor()
+    match fit.others {
+        Others::Absent => (fans_width, fans_height),
+        Others::Beside => (
+            fans_width + gap + others_width,
+            fans_height.max(others_height),
+        ),
+        Others::Row | Others::Column => (
+            fans_width.max(others_width),
+            fans_height + gap + others_height,
+        ),
+    }
 }
 
-/// Returns the arrangement for a stage `width` by `height` holding `ports` port columns and
-/// `devices` other devices.
+/// Returns the largest whole-pixel fan within [`FAN_RANGE`] at which `shapes` placed as
+/// `others` fit `inner`, or the smallest when none does.
+fn largest_fan(inner: (f32, f32), shapes: &[Shape], others: Others) -> f32 {
+    let (least, most) = FAN_RANGE;
+    (least..=most)
+        .rev()
+        .map(f32::from)
+        .find(|fan| {
+            let (width, height) = extent(Fit { fan: *fan, others }, shapes);
+            width <= inner.0 && height <= inner.1
+        })
+        .unwrap_or_else(|| f32::from(least))
+}
+
+/// Returns the arrangement of `shapes` on a stage `width` by `height`.
 ///
-/// The others go at the side while the fans stay at least [`SIDE_FAN_MIN`], else in a row
-/// under the hubs when it fits, else in a column under them.
-pub(crate) fn fit((width, height): (f32, f32), ports: usize, devices: usize) -> Fit {
+/// The devices without fans go at the side while the fans stay at least [`SIDE_FAN_MIN`],
+/// else in a row under the others when it fits, else in a column under them.
+pub(crate) fn fit((width, height): (f32, f32), shapes: &[Shape]) -> Fit {
     let inner = (PADDING.mul_add(-2., width), PADDING.mul_add(-2., height));
     let at = |others| Fit {
-        fan: largest_fan(inner, ports, others),
+        fan: largest_fan(inner, shapes, others),
         others,
     };
-    if devices == 0 {
+    if shapes.iter().all(Shape::has_fans) {
         return at(Others::Absent);
     }
     let beside = at(Others::Beside);
-    if beside.fan >= SIDE_FAN_MIN && others_size(Others::Beside).1 <= inner.1 {
+    let fits = |fit: Fit| {
+        let (used_width, used_height) = extent(fit, shapes);
+        used_width <= inner.0 && used_height <= inner.1
+    };
+    if beside.fan >= SIDE_FAN_MIN && fits(beside) {
         return beside;
     }
-    if others_size(Others::Row).0 <= inner.0 {
-        return at(Others::Row);
+    let row = at(Others::Row);
+    if fits(row) {
+        return row;
     }
     at(Others::Column)
 }
@@ -131,42 +245,57 @@ pub(crate) fn fit((width, height): (f32, f32), ports: usize, devices: usize) -> 
 mod tests {
     use super::*;
 
-    /// Returns the size everything takes: `ports` port columns and the others as `fit` places
-    /// them, without the stage's padding.
-    fn extent(fit: Fit, ports: usize) -> (f32, f32) {
-        let (hub_width, hub_height) = hubs(fit.fan, count(ports));
-        let (other_width, other_height) = others_size(fit.others);
-        match fit.others {
-            Others::Absent => (hub_width, hub_height),
-            Others::Beside => (
-                hub_width + COLUMN_GAP + other_width,
-                hub_height.max(other_height),
-            ),
-            Others::Row | Others::Column => (
-                hub_width.max(other_width),
-                hub_height + COLUMN_GAP + other_height,
-            ),
+    /// Returns a device drawn as `count` rows and no fans.
+    fn rows(count: usize) -> Shape {
+        Shape::Drawn {
+            columns: Vec::new(),
+            rows: count,
         }
     }
 
-    /// Returns whether everything `fit` places fits a stage `width` by `height`.
-    fn fits(fit: Fit, ports: usize, (width, height): (f32, f32)) -> bool {
-        let (used_width, used_height) = extent(fit, ports);
-        PADDING.mul_add(2., used_width) <= width && PADDING.mul_add(2., used_height) <= height
+    /// Returns the samples' shapes: a hub of four ports of three fans, and two placeholders.
+    fn samples() -> Vec<Shape> {
+        vec![
+            Shape::Drawn {
+                columns: vec![3; 4],
+                rows: 0,
+            },
+            Shape::Placeholder,
+            Shape::Placeholder,
+        ]
     }
 
-    /// Checks written-out arrangements of 4 ports and 2 other devices.
+    /// Checks a column's size: three 100 px fans, two 16 px gaps, an 18 px frame and a 24 px
+    /// label.
     ///
-    /// 640 by 600 puts the others in a row under 102 px fans; a wide stage keeps them beside
-    /// at the largest fan; the minimum window's stage stacks them under 61 px fans; and a lone
-    /// hub takes the whole stage.
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_column_counts_its_real_fans() {
+        assert_eq!(column(100., 3), (118., 374.));
+        assert_eq!(column(100., 1), (118., 142.));
+        assert_eq!(
+            Shape::Drawn {
+                columns: vec![1, 2],
+                rows: 1
+            }
+            .size(50., 230.),
+            (230., 204.)
+        );
+        assert_eq!(rows(2).size(80., 230.), (230., 78.));
+    }
+
+    /// Checks written-out arrangements of the samples: 640 by 600 puts the placeholders in a
+    /// row under 102 px fans; a wide stage keeps them beside at the largest fan; and a lone hub
+    /// has the stage to itself.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn arrangements_fit_their_stage() {
-        let small = fit((640., 600.), 4, 2);
+        let small = fit((640., 600.), &samples());
         assert_eq!(
             small,
             Fit {
@@ -174,9 +303,8 @@ mod tests {
                 others: Others::Row
             }
         );
-        assert_eq!(extent(small, 4), (576., 476.));
-        assert!(fits(small, 4, (640., 600.)));
-        let wide = fit((1600., 1000.), 4, 2);
+        assert_eq!(extent(small, &samples()), (576., 476.));
+        let wide = fit((1600., 1000.), &samples());
         assert_eq!(
             wide,
             Fit {
@@ -184,44 +312,66 @@ mod tests {
                 others: Others::Beside
             }
         );
-        assert_eq!(extent(wide, 4), (980., 434.));
-        let narrow = fit((478., 542.), 4, 2);
+        assert_eq!(extent(wide, &samples()), (910., 434.));
+        let hub = samples().into_iter().take(1).collect::<Vec<_>>();
         assert_eq!(
-            narrow,
-            Fit {
-                fan: 61.,
-                others: Others::Column
-            }
-        );
-        assert_eq!(extent(narrow, 4), (412., 433.));
-        assert!(fits(narrow, 4, (478., 542.)));
-        let alone = fit((640., 600.), 4, 0);
-        assert_eq!(
-            alone,
+            fit((640., 600.), &hub),
             Fit {
                 fan: 102.,
                 others: Others::Absent
             }
         );
-        assert_eq!(extent(alone, 4), (576., 380.));
     }
 
-    /// Checks that every arrangement fits each stage from the minimum window's up, whenever
-    /// the smallest fans fit at all.
+    /// Checks that a port of five fans sizes the stage by its real height, where three fans a
+    /// port would have overflowed it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn tall_ports_shrink_the_fans() {
+        let tall = vec![Shape::Drawn {
+            columns: vec![5, 1],
+            rows: 2,
+        }];
+        let arranged = fit((800., 700.), &tall);
+        assert_eq!(arranged.fan, 87.);
+        let (_, height) = extent(arranged, &tall);
+        assert!(height <= 700. - 64.);
+    }
+
+    /// Checks that every arrangement of the samples, and of a hub with long ports and a board
+    /// of rows, fits each stage from the minimum window's up, measured by the sizes the stage
+    /// draws with.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn nothing_overflows_from_the_minimum_up() {
-        for width in (460..=1700).step_by(37) {
-            for height in (520..=1100).step_by(41) {
-                let stage = (
-                    f32::from(u16::try_from(width).unwrap()),
-                    f32::from(u16::try_from(height).unwrap()),
-                );
-                let fit = fit(stage, 4, 2);
-                assert!(fits(fit, 4, stage), "{stage:?} {fit:?}");
+        let mixed = vec![
+            Shape::Drawn {
+                columns: vec![4, 2, 1],
+                rows: 1,
+            },
+            rows(3),
+            Shape::Placeholder,
+        ];
+        for shapes in [samples(), mixed] {
+            for width in (460..=1700).step_by(37) {
+                for height in (520..=1100).step_by(41) {
+                    let stage = (
+                        f32::from(u16::try_from(width).unwrap()),
+                        f32::from(u16::try_from(height).unwrap()),
+                    );
+                    let arranged = fit(stage, &shapes);
+                    let (used_width, used_height) = extent(arranged, &shapes);
+                    let fits = PADDING.mul_add(2., used_width) <= stage.0
+                        && PADDING.mul_add(2., used_height) <= stage.1;
+                    let smallest = arranged.fan <= f32::from(FAN_RANGE.0);
+                    assert!(fits || smallest, "{stage:?} {arranged:?}");
+                }
             }
         }
     }

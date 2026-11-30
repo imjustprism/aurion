@@ -344,8 +344,13 @@ Tabs with back and forward. The active tab is the centre fill and bright text; t
 the panel fill and dim; tabs shrink to 96 px when the bar is full. The breadcrumb row holds the
 path, Show details and Reduce LED animation. Bodies:
 
-- **Stage** (All lights or one device): the selected lights drawn flat. A device Aurion cannot
-  draw is a dashed placeholder with its name and the badge saying why. A device that needs LED
+- **Stage** (All lights or one device): the selected lights drawn flat. A device that lights is
+  drawn from its zones, whatever its kind: a column per zone of fans with its real number of
+  fans, side by side, and under them a labelled row per strip (its dots) and per single light
+  (a bar). A device that does not light is a dashed placeholder with its name and the badge
+  saying why. On All lights the devices with fans sit side by side and the others go beside,
+  under in a row, or under in a column; the fan size is the largest whole pixel from 48 to 120
+  at which every block, sized as drawn, fits. A device that needs LED
   counts shows the count form (one number input per header, with its printed label as a count
   badge; Up, Down and the wheel step within the header's range).
 - **Effects** (Ctrl+2 or the Effects tab): every effect as one 48 px row: a live 20-LED strip,

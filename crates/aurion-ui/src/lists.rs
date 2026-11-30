@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray as _};
-use aurion_proto::{Device, Status, Topology};
+use aurion_proto::{Device, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Div, ElementId,
@@ -221,11 +221,7 @@ pub(crate) fn device_menu(screen: &Lights, cx: &Context<'_, Lights>) -> Option<A
         label: "Open",
         run: Box::new(move |this, win, app| this.select(Row::Device(id), win, app)),
     }];
-    let strips = device
-        .zones()
-        .iter()
-        .any(|zone| matches!(zone.topology(), Topology::Strip(_)));
-    if strips {
+    if model::has_strips(device) {
         items.push(Item {
             icon: IconName::Settings2,
             label: "Set LED counts",

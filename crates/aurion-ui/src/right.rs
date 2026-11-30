@@ -364,13 +364,7 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         Pick::Device(id) => list.get(id),
     };
     let recount = device
-        .filter(|device| {
-            device.ready_lighting().is_some()
-                && device
-                    .zones()
-                    .iter()
-                    .any(|zone| matches!(zone.topology(), aurion_proto::Topology::Strip(_)))
-        })
+        .filter(|device| device.ready_lighting().is_some() && model::has_strips(device))
         .map(|device| {
             let id = device.id();
             button(
