@@ -252,22 +252,32 @@ nothing else.
 - **The accent is the selected lights' colour**, darkened toward black (Light) or lightened
   toward white (Dark) in 32 steps until it reaches 3:1 on the centre fill (`palette::readable`).
   Several colours give the text colour; no lit colour gives the palette's accent.
-- **Choosing a theme.** Settings > Appearance > Theme is a select: System, then Dark, Light, then
-  user themes. System follows the Windows setting live. The choice applies at once and is held
-  in memory until the service stores settings.
+- **Built-in themes.** Dark and Light are constants in `palette.rs`; Midnight (blue-black),
+  Ember (warm dark), Contrast (high-contrast dark) and Paper (soft light) are theme files in
+  `crates/aurion-ui/themes/`, bundled with `include_str!` and parsed as a user theme is.
+- **Choosing a theme.** Settings > Appearance > Theme is a select: System, then the built-ins,
+  then user themes, each row with four preview chips (centre, panel, text, second text; System's
+  are those of the theme the system setting gives now). System follows the Windows setting live.
+  The choice applies at once and is kept by name in the preferences (section 10); the choice is
+  a `ThemeId` while the app runs.
 - **User themes.** `.toml` files (the extension in any case) in a `themes` folder next to the
   executable, read at start: `name`, `base` (`dark` or `light`) and any palette field as
   `"#RRGGBB"`; unset fields come from the base. Whether the theme is light or dark (which way
   its accent is kept readable, and whether its stage is inset) follows its centre colour, not
-  its base. The name is trimmed and holds 1 to 32 letters,
-  digits, spaces and punctuation. The first 32 files the folder lists are read, in name order,
+  its base. The name keeps the shared name rules (`names.rs`): trimmed, 1 to 32 characters,
+  plain ASCII letters, digits, spaces and punctuation only, so no lookalike or invisible
+  character passes for another name; "System" and every built-in name are taken. The first 32 files the folder lists are read, in name order,
   each a plain file of at most 16 KiB; more files are reported once. A refused file is skipped
   and reported once on stderr with its cause (not a plain file, too large, not UTF-8, not TOML,
   unknown field, bad colour, duplicate name, bad name), as is a folder that cannot be listed;
   quoted file text and paths are escaped. `crates/aurion-ui/themes/slate.toml` is the
   example.
-- **Contrast.** A test iterates the built-in themes: every text role at least 4.5:1 and the
-  control colour and accent at least 3:1 on the centre, panel and field fills.
+- **Contrast.** A test iterates the built-in themes, the bundled files included: text and
+  text 2 at least 4.5:1 on every fill, text 3, warn and red at least 4.5:1 on the centre, panel
+  and elevated fills, and the control colour and accent at least 3:1 on the centre, panel and
+  field fills.
+- **Swatches near the panel.** A swatch whose colour has less than 1.6:1 against the panel
+  (white on Light or Paper, black on a dark theme) gets a 1 px strong-border edge.
 
 ### 4.2 Type
 
@@ -319,7 +329,8 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
 
 ### 5.1 Window
 
-A 32 px titlebar (the mark in the accent, "Aurion", the window buttons), then three columns: the
+A 32 px titlebar (the mark in the accent, "Aurion", the profile chooser of section 10, the drag
+area, the window buttons), then three columns: the
 left dock, the centre, the right "Lighting" dock; a 24 px status bar under them. Docks resize by
 dragging their inner edge (left 200 to 420, right 260 to 460).
 
@@ -369,7 +380,14 @@ path, Show details and Reduce LED animation. Bodies:
   lights as rows under them), with its name and, when it does not light, its status badge.
   Dragging moves the device in whole units; the model keeps the whole box inside the space on
   every move, and a device with no place (a new one, or every device when the list is replaced)
-  gets the first free one, 40 units clear of the others. The line under the canvas says what
+  gets a place: a list given no places is spread over a grid of the space (as many columns as
+  the square root of the count rounds up to, each box centred in its cell), and a later device
+  gets the first free place 60 units clear of the others. A device the space has no free place
+  for is put at a staggered corner place and named under the canvas until it is moved; it is
+  never stacked silently. Clicking a device picks it (a strong-border outline); the arrows nudge
+  it one unit, ten with Shift. Under the canvas sit Set LED counts (for a picked device with
+  strips; it opens the count form over the canvas's top right) and Reset layout, which places
+  every device afresh. The line under the canvas says what
   to do and whether the current effect runs across the whole layout, so the lights show the
   result while a device is dragged.
 - **Settings**: Appearance (theme select), General (reduce LED animation), About (facts).
@@ -396,7 +414,10 @@ place changes its colour), Brightness (value and slider), and, while a device is
 
 ### 5.5 Keyboard
 
-Ctrl+1 to Ctrl+4 go to Devices, Effects, Layout, Settings; Ctrl+B folds the left dock. In the
+Every shortcut is in the action table of `actions.rs` (section 10): Ctrl+1 to Ctrl+4 go to
+Devices, Effects, Layout, Settings; Ctrl+B folds the left dock and Ctrl+Alt+B the right one;
+Ctrl+Shift+P or Ctrl+K opens the command palette. Tab and Shift+Tab move the focus through the
+titlebar, the left dock, the centre and the right dock in that order. In the
 tree, Up and Down move the selection, Right and Left open and close a device. A select opens with
 Enter, Space, Up or Down; Up and Down move, Enter or Space choose, Escape and Tab close, and a
 letter jumps to the next option starting with it (letters typed within a second build one
@@ -443,7 +464,7 @@ effect (a comet's size is its Tail), and its default. The parameter decides the 
 | Colour | the hue ring, the presets and the hex input |
 | Colour 2 | a second row of presets under its label (To, Gap, Second) |
 | Speed, Size, Density | a slider of steps 1 to 10 with the step at the right |
-| Direction | a segmented control, Forward or Reverse |
+| Direction | a select: Forward and Reverse along each device; across the whole layout also Down, Up, Diagonal down and Diagonal up (a direction across the layout runs along a device as `Direction::along_device` says) |
 
 **Run across.** Each lighting runs along each device (each ring and strip from its own first
 LED) or across the whole layout: then an LED sits at its device's place plus its offset in the
@@ -455,15 +476,25 @@ Switching effects keeps the values both effects take and starts the rest at the 
 defaults. Adding an effect is one `EffectKind` variant with its descriptors and one engine
 function; the dock and the pages need no change.
 
+Every popover (select menus, context menus, the command palette, the profile chooser's
+popovers) occludes the pointer, so a press on it never reaches a control under it; the colour
+ring answers only a press its own hitbox receives. A select's menu takes its trigger's width.
+
 ### 6.2 Commands
 
 Every change a view makes to the device model is one `aurion_proto::Command` sent through
 `Lights::apply`, which runs `DeviceList::apply`: set the effect, a parameter, the brightness or
-what the effect runs across on one device or every ready device (`Target`), set a device's strip
-counts, move it in the layout, or give every ready device one device's lighting. A refused
-command changes nothing and names why (`CommandError`: unknown device, not drivable, counts not
-set, a value of the wrong type, a count out of range, the wrong number of counts); the Lighting
-dock's refusals show once in the status bar as one red line, until a command is taken. No view
+what the effect runs across on one device or every ready device (`Target`), set the whole
+lighting at once (`SetLighting`, which profiles use), set a device's strip counts, move it in
+the layout, place every device afresh (`ResetLayout`), or give every ready device one device's
+lighting. A command either changes everything it asks for or nothing; taken, it returns each
+device it changed with what that device held before (`Change` and `Was`: its lighting, its
+place or its strip lengths), so "modified", undo and tool results can be built on it. A
+refused command changes nothing and names why (`CommandError`: unknown device, not drivable,
+counts not set, no device ready for an all-devices command, a parameter the targeted effect
+does not take, a value of the wrong type, or the model's own refusal such as a count over a
+named header's limit); the UI says a refusal in plain words that name the device and header
+(`model::refusal`), never an id, once in the status bar until a command is taken. No view
 writes the model any other way. A service and an assistant will send the same commands.
 
 ---
@@ -499,6 +530,12 @@ before and after the 1.5 stroke).
 
 ---
 
+Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
+`r2-palette-query.png`, `r2-profile-chooser.png`, `r2-t7.png` (delete confirm),
+`r2-theme-<name>.png` for each new theme on the Devices page, `r2-layout.png` (spread defaults),
+`r2-layout-counts.png`, `r2-light-swatches.png`, `r2-settings-themes.png`, `r2-no-devices.png`,
+`r2-no-devices-layout.png`, `r2-direction.png` and `r2-kit.png`.
+
 ## 9. Not verified
 
 - **The reference's exact values and font.** Colours were sampled from a lossy screenshot; the
@@ -532,7 +569,75 @@ before and after the 1.5 stroke).
 - **Hardware-control apps.** G HUB, NZXT CAM, Wave Link, Stream Deck, Hue and Nanoleaf were not
   examined; Ableton, Bitwig, Things and Raycast are cited from general knowledge only.
 - **Hover fade at other scales.** The fade and icon crispness were checked at 100% scale only;
-  150% was not tried, since changing the Windows display scale is a system setting.
+  150% was not tried: gpui-pre 0.3.14 has no scale override (the window takes its display's
+  DPI), and changing the Windows display scale is a system setting.
 - **Live System theme switching.** The window-appearance observer is wired; flipping the Windows
-  setting while the app runs was not tried.
+  setting while the app runs was not tried, since it is a system setting, and
+  `App::set_window_appearance` is a no-op on Windows, so it cannot stand in.
+- **Round two cost.** Measured on 2026-11-30 as above, release build, 10 s samples: Rainbow on
+  All lights 13.9 to 14.8% of one core (the earlier build 13.9 to 15.6% in the same session),
+  Solid 0.6%. Reduced LED animation showed 22 fps, not 30, at 3.5 to 3.8%: the 33 ms timer
+  waits for the next display tick, so the frame cap the review proposes is still to come.
+- **Click-through.** That a press on a menu row no longer reaches a control under it was checked
+  in the app (picking Wave over the Direction control left it at Forward); there is no
+  automated test, since one needs GPUI's test-support build.
 - **Window-button tooltips and dragging on Linux.** Not tried.
+
+---
+
+## 10. Preferences, profiles and the action table
+
+- **Config folder.** `%APPDATA%\Aurion`, else `$XDG_CONFIG_HOME/aurion`, else
+  `$HOME/.config/aurion` (`prefs::config_dir`, absolute paths only); `--config-dir <path>`
+  replaces it, which every screenshot and test run uses.
+- **Preferences.** `preferences.toml`: the theme by name, LED animation, each dock's width and
+  open or closed state, the right dock's tab, the navigation tab, the open tabs and the active
+  one (`all`, `device:<id>`, `effects`, `effect:<word>`, `layout`, `settings`), the profile
+  shown, and the window's bounds and whether it was maximised. The file is read capped at
+  64 KiB; every value is checked and held to its range (dock widths to the dock's range, the
+  window to 1040 x 680 up to 16384, at most 32 tabs), a value that is not one keeps its
+  default, unknown keys are ignored, and a file that is not UTF-8 TOML gives the defaults and
+  one line on stderr. A tab whose device is gone is dropped, a theme no longer on offer is
+  reported and Dark used, and a window whose titlebar has less than 64 x 16 px on any display
+  opens centred. The file is written whole through a file beside it and a rename, 500 ms after
+  the last change (so dragging a dock edge writes once), from a task, never while painting; a
+  write due when the window closes is made then.
+- **Profiles.** A profile is a name and, per device, its place and its lighting (effect, every
+  parameter, brightness, what it runs across). It lives as `profiles/profile-N.toml`, the name
+  inside the file, so a name never becomes a file name. Files are read capped (64 KiB each, 64
+  files, 64 devices each); each value goes through its type's own check (`Speed::new`,
+  `Brightness::new`, `colour::from_hex`, the words of `EffectKind`, `Direction` and
+  `RunAcross`), and a file with any value that is not one, a duplicate device or a taken name
+  is refused whole and reported once. Applying one sends a `SetLighting` and a
+  `SetLayoutPosition` per device that is here (a device that needs its counts is only moved); a
+  device it names that is gone is kept in the file and reported. The chooser in the titlebar is
+  a select ("No profile" while none is shown) with a dot while the lights differ from the
+  profile shown, and a menu (Save as new profile, Save, Rename, Duplicate, Delete) whose naming
+  and delete popovers sit under it; a failed change is said in the status bar.
+- **The action table.** `actions.rs` holds every action: go to a page, toggle a dock, open the
+  palette, select All lights or a device, set an effect, choose a theme, show a profile. Its
+  shortcuts are matched by `Action::of_keystroke`; the navigation rows, dock toggles and their
+  tooltips read their words and key caps from it; the command palette lists it. The palette
+  (`finder.rs`) opens 72 px under the window's top, 520 px wide: a query, then the actions it
+  matches (letters in order, word starts and runs scoring more; at most 64 query characters and
+  50 rows), each with its icon and key cap. Up, Down, Enter and Escape drive it.
+
+## 11. How to add
+
+- **A device kind.** Add the `DeviceKind` variant in `crates/aurion-proto/src/lib.rs` and its row
+  in `kind_facts` in `crates/aurion-ui/src/model.rs` (name, short word, icon); the tree, rail,
+  tabs, palette and refusals read it from there.
+- **A topology.** Add the `Topology` variant in `crates/aurion-core/src/device.rs` with its LED
+  count and places, its lane in `crates/aurion-core/src/layout.rs`, and its painter in
+  `pages/stage.rs` and `pages/layout.rs`; the compiler lists every match that must take it.
+- **An effect.** Add the `EffectKind` variant with its descriptors in
+  `crates/aurion-core/src/effect.rs` and its function in `crates/aurion-engine/src/effects.rs`;
+  the dock, the effect pages, the palette and profile files need no change.
+- **A page.** Add the `Nav` variant in `crates/aurion-ui/src/nav.rs` (name, icon, place), its
+  shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` and its body
+  function, matched in `centre.rs`; its list in `left.rs` if it has one.
+- **A theme field.** Add the field to the `palette!` list in `crates/aurion-ui/src/palette.rs`
+  and its value in `DARK` and `LIGHT`; theme files can set it at once.
+- **A command.** Add the `Command` variant in `crates/aurion-proto/src/command.rs` and its arm
+  in `DeviceList::apply`, returning the `Change` records; give it an `Action` in `actions.rs`
+  when the user can ask for it directly.
