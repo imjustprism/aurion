@@ -3,8 +3,8 @@
 
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
-    Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
-    NotReady, ProtoError, Status,
+    Brightness, CommandError, Control, Device, DeviceId, DeviceKind, DeviceList, Hardware,
+    Lighting, NotReady, ProtoError, Reach, Status, Unit,
 };
 use gpui_kit::assets::IconName;
 
@@ -152,6 +152,27 @@ pub(crate) const fn short_name(kind: DeviceKind) -> &'static str {
 /// Returns the icon of a kind of device.
 pub(crate) const fn kind_icon(kind: DeviceKind) -> IconName {
     kind_facts(kind).2
+}
+
+/// Returns why `device` takes no lighting, in plain words, or `None` while it is driven.
+pub(crate) fn not_driven(device: &Device) -> Option<String> {
+    let name = friendly_name(device);
+    match device.control {
+        Control::Driven(_) => None,
+        Control::Unsupported => Some(format!("Aurion can't set the {name}'s lights yet")),
+        Control::Faulted(fault) => Some(format!("Aurion can't drive the {name}: {fault}")),
+    }
+}
+
+/// Returns what `device` itself shows of an effect, such as `shows one colour per port`, or
+/// `None` when it shows every LED as the preview does.
+pub(crate) fn reach(device: &Device) -> Option<String> {
+    match device.reach {
+        Reach::EveryLed => None,
+        Reach::OneColourPer(Unit::Port) => Some("shows one colour per port".to_owned()),
+        Reach::OneColourPer(Unit::Header) => Some("shows one colour per header".to_owned()),
+        Reach::OneColourPer(Unit::Card) => Some("shows one colour for the whole card".to_owned()),
+    }
 }
 
 /// Returns the device's name in plain words, such as `Lian Li fan hub`.
@@ -546,5 +567,36 @@ mod tests {
             "The board has 3 headers but 2 counts were sent"
         );
         assert!(!said(CommandError::NothingReady).contains("DeviceId"));
+    }
+
+    /// Checks what the app says of a device it does not drive and of one that shows one
+    /// colour per unit, on a hub, a faulted board and the unsupported sample card.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn faults_and_reach_are_said_plainly() {
+        let mut list = crate::sample::devices().unwrap();
+        list.fault(DeviceId::new(2), aurion_proto::Fault::Lost)
+            .unwrap();
+        let get = |id: u32| list.get(DeviceId::new(id)).unwrap();
+        assert_eq!(not_driven(get(1)), None);
+        assert_eq!(
+            not_driven(get(2)).as_deref(),
+            Some("Aurion can't drive the Gigabyte motherboard: it stopped answering")
+        );
+        assert_eq!(
+            not_driven(get(3)).as_deref(),
+            Some("Aurion can't set the Sapphire graphics card's lights yet")
+        );
+        assert_eq!(reach(get(1)), None);
+        let port = get(1).clone().with_reach(Reach::OneColourPer(Unit::Port));
+        assert_eq!(reach(&port).as_deref(), Some("shows one colour per port"));
+        let card = get(3).clone().with_reach(Reach::OneColourPer(Unit::Card));
+        assert_eq!(
+            reach(&card).as_deref(),
+            Some("shows one colour for the whole card")
+        );
     }
 }

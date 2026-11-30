@@ -27,7 +27,7 @@ use gpui_kit::{
     Window, WindowId, canvas, div,
 };
 
-use crate::app::{Boot, Fps, Lights, Motion};
+use crate::app::{Boot, Fps, Lights, Motion, Start};
 use crate::pace::{self, Pacer, Rate, Run};
 use crate::palette::on_stage;
 use crate::theme::Face;
@@ -509,7 +509,11 @@ pub(crate) fn root(
     let model = cx.new(|_| list);
     let board = board(model.clone());
     let shared = (model, Rc::clone(&board));
+    let start = boot.start;
     let lights = cx.new(|cx| Lights::new(shared, boot, window, cx));
+    if start == Start::Service {
+        lights.update(cx, |lights, cx| lights.link_service(window, cx));
+    }
     cx.new(|cx| Shell {
         lights,
         board,

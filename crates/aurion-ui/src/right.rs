@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 
 use aurion_core::Rgb8;
 use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
-use aurion_proto::{NotReady, Status};
+use aurion_proto::{DeviceList, NotReady, Status};
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Div, Entity, HitboxBehavior, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
@@ -284,18 +284,31 @@ fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> SharedString {
     }
 }
 
+/// Returns the line that says why the device `pick` names takes no lighting.
+fn not_driven(list: &DeviceList, pick: Pick) -> String {
+    let device = match pick {
+        Pick::Device(id) => list.get(id),
+        Pick::All => None,
+    };
+    device.and_then(model::not_driven).map_or_else(
+        || "Aurion can't set its lights yet.".to_owned(),
+        |why| format!("{why}."),
+    )
+}
+
 /// Returns the Lighting tab for the selected row, or one line when it cannot be set here.
 fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
-    let (status, line) = match model::readiness(screen.model.read(cx), screen.pick()) {
+    let list = screen.model.read(cx);
+    let (status, line) = match model::readiness(list, screen.pick()) {
         Readiness::Ready => (None, None),
         Readiness::NotReady(why) => (
             Some(Status::from(why)),
             Some(match why {
-                NotReady::NeedsSetup => "Enter its LED counts on the stage first.",
-                NotReady::Unsupported => "Aurion can't set its lights yet.",
+                NotReady::NeedsSetup => "Enter its LED counts on the stage first.".to_owned(),
+                NotReady::Unsupported => not_driven(list, screen.pick()),
             }),
         ),
-        Readiness::NothingReady => (None, Some("No device is ready to light.")),
+        Readiness::NothingReady => (None, Some("No device is ready to light.".to_owned())),
     };
     if let Some(line) = line {
         let why = status

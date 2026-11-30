@@ -34,6 +34,7 @@ use crate::pages::fit::{
     PORT_LABEL_GAP, ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Room, Shape,
 };
 use crate::palette::{Palette, on_stage, pal, stage_palette};
+use crate::service::Link;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
 use crate::{centre, setup};
@@ -480,18 +481,18 @@ fn empty_room((width, _): (f32, f32)) -> Room {
 
 /// Returns the stage with no devices: the picture of a scan, the true status under it, and
 /// the one action that looks again.
-fn empty(cx: &Context<'_, Lights>) -> Div {
+fn empty(link: &Link, cx: &Context<'_, Lights>) -> Div {
+    let status = match link {
+        Link::Samples | Link::Connected => "No supported device is connected".to_owned(),
+        Link::Connecting => "Connecting to the lighting service\u{2026}".to_owned(),
+        Link::Failed(why) => format!("The lighting service is not available: {why}"),
+    };
     div()
         .flex()
         .flex_col()
         .items_center()
         .child(img(art::empty()).size(px(art::EMPTY_SIDE)))
-        .child(
-            Face::Ui
-                .apply(div(), cx)
-                .mt(-theme::SPACE_24)
-                .child("No supported device is connected"),
-        )
+        .child(Face::Ui.apply(div(), cx).mt(-theme::SPACE_24).child(status))
         .child(div().mt(theme::GUTTER).child(look_again("look-again", cx)))
 }
 
@@ -654,7 +655,10 @@ pub(crate) fn stage(
     let list = screen.model.read(cx);
     let area = centre::body(screen, window);
     let (content, room) = on_stage(cx, || match pick {
-        _ if list.devices().is_empty() => (empty(cx).into_any_element(), empty_room(area)),
+        _ if list.devices().is_empty() => (
+            empty(screen.service.link(), cx).into_any_element(),
+            empty_room(area),
+        ),
         Pick::Device(id) => match list.get(id) {
             Some(device) => alone(screen, device, area, window, cx),
             None => (div().into_any_element(), Room::Fits),

@@ -14,6 +14,12 @@ path = "src/main.rs"
 aurion-core.workspace = true
 aurion-engine.workspace = true
 aurion-proto.workspace = true
+# The pipe to the service, starting the service, and the clock its link waits by; the app
+# calls nothing in it that touches a device.
+aurion-hal.workspace = true
+# Hands the service link's events from its thread to the window's tasks. 2.5.0 is already in
+# the lock file through GPUI, so this adds no new crate.
+async-channel = "2"
 gpui-kit = "=0.11.0"
 # Derives the variant lists and the words the preference and profile files write, as
 # aurion-core already does.
@@ -28,10 +34,6 @@ toml = "0.8"
 # no new crate.
 [build-dependencies]
 embed-resource = "3"
-
-[dev-dependencies]
-# The benches read the clock through aurion-hal's pacing module, the one place that may.
-aurion-hal.workspace = true
 
 [[bench]]
 name = "rings"

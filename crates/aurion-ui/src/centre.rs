@@ -56,7 +56,7 @@ fn effects_line(target: Target, list: &DeviceList) -> String {
                 match device.status() {
                     Status::Ready => set_on(name),
                     Status::NeedsSetup => format!("{name} needs its LED counts before an effect"),
-                    Status::Unsupported => format!("Aurion can't set the {name}'s lights yet"),
+                    Status::Unsupported => model::not_driven(device).unwrap_or_default(),
                 }
             },
         ),
@@ -88,20 +88,18 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList) -> String {
                 Row::Zone(of, index) if of == id => device.zones().get(index),
                 Row::All | Row::Device(_) | Row::Zone(..) => None,
             };
-            match zone {
-                Some(zone) => format!(
+            if let Some(zone) = zone {
+                return format!(
                     "{} \u{203a} {} \u{b7} {}",
                     device.name,
                     zone.name(),
                     leds(zone.topology().led_count())
-                ),
-                None => format!(
-                    "{} \u{b7} {} \u{b7} {}",
-                    device.name,
-                    model::counted(device.zones().len(), "zone", "zones"),
-                    leds(device.led_count())
-                ),
+                );
             }
+            let zones = model::counted(device.zones().len(), "zone", "zones");
+            let said = model::not_driven(device).or_else(|| model::reach(device));
+            let detail = said.unwrap_or_else(|| leds(device.led_count()));
+            format!("{} \u{b7} {zones} \u{b7} {detail}", device.name)
         }),
         (Doc::Effects, _) => effects_line(target, list),
         (Doc::Effect(effect), _) => {

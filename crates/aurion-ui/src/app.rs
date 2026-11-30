@@ -45,6 +45,7 @@ use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::panel::Panel;
 use crate::prefs::{Prefs, Saver, WindowPlace};
 use crate::profiles::Shelf;
+use crate::service::{self, Service};
 use crate::settings::SettingsState;
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, kept_on, page_of, rows, step};
@@ -54,7 +55,9 @@ use strum::{IntoStaticStr, VariantArray};
 /// What the app starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
-    /// The sample devices.
+    /// The lighting service's devices: the default.
+    Service,
+    /// The sample devices, with no service, which `--samples` asks for.
     Samples,
     /// No devices, until the user looks again; for reviewing the empty state.
     Empty,
@@ -85,6 +88,8 @@ pub(crate) enum Page {
 pub(crate) struct Boot {
     /// The themes on offer.
     pub(crate) themes: Themes,
+    /// Where the devices come from.
+    pub(crate) start: Start,
     /// What the window shows.
     pub(crate) page: Page,
     /// The preferences read at start.
@@ -318,6 +323,8 @@ pub(crate) struct Lights {
     pub(crate) setup: Option<SetupForm>,
     /// The device being dragged on the layout canvas.
     drag: Option<Drag>,
+    /// Where the devices come from: the service, or the samples.
+    pub(crate) service: Service,
     /// The device last picked on the layout canvas: drawn above the others, outlined, and
     /// moved by the arrows.
     pub(crate) top: Option<DeviceId>,
@@ -383,17 +390,8 @@ pub(crate) struct Lights {
 pub(crate) fn devices(start: Start) -> Result<DeviceList, ProtoError> {
     match start {
         Start::Samples | Start::Kit => sample::devices(),
-        Start::Empty => Ok(DeviceList::default()),
+        Start::Service | Start::Empty => Ok(DeviceList::default()),
     }
-}
-
-/// Returns the devices of `list` that start expanded in the tree: those with several zones.
-fn expanded_at_start(list: &DeviceList) -> HashSet<DeviceId> {
-    list.devices()
-        .iter()
-        .filter(|device| device.zones().len() > 1)
-        .map(Device::id)
-        .collect()
 }
 
 /// Returns the value a slider event carries, for a change or a release; `None` for a range.
@@ -497,7 +495,7 @@ impl Lights {
         flush_on_close(window, cx);
         let defaults = Prefs::default();
         let mut screen = Self {
-            expanded: expanded_at_start(model.read(cx)),
+            expanded: service::several_zones(model.read(cx)),
             model,
             live,
             doc: Doc::Lights,
@@ -517,6 +515,7 @@ impl Lights {
             hex_entry: Entry::Fine,
             setup: None,
             drag: None,
+            service: Service::samples(),
             top: None,
             motion: defaults.motion,
             material: defaults.material,
@@ -588,16 +587,6 @@ impl Lights {
     /// Returns what the lighting controls act on: the selected tree row's device, or all.
     pub(crate) const fn pick(&self) -> Pick {
         self.row.pick()
-    }
-
-    /// Replaces the devices with the sample devices, as a search that found them would.
-    pub(crate) fn look_again(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Ok(list) = sample::devices() else {
-            return;
-        };
-        self.expanded = expanded_at_start(&list);
-        self.model.update(cx, |model, _| *model = list);
-        self.select(Row::All, window, cx);
     }
 
     /// Returns what the strips' buttons show as on.
@@ -754,8 +743,8 @@ impl Lights {
         }
     }
 
-    /// Applies `command` to the model, the one way any view changes it, and repaints; returns
-    /// what it changed.
+    /// Applies `command` to the model, the one way any view changes it, sends it to the service
+    /// when linked, and repaints; returns what it changed.
     ///
     /// # Errors
     ///
@@ -766,6 +755,9 @@ impl Lights {
         cx: &mut Context<'_, Self>,
     ) -> Result<Vec<Change>, CommandError> {
         let applied = self.model.update(cx, |list, _| list.apply(command));
+        if applied.is_ok() {
+            self.service.send(command);
+        }
         cx.notify();
         applied
     }

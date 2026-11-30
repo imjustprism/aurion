@@ -1,8 +1,9 @@
 //! Aurion's desktop app: a GPUI view over the lighting service's device model.
 //!
-//! The service does not exist yet, so the app shows the sample devices in [`sample`] and
-//! animates them through [`aurion_engine::render`]. It never touches a device. Started with
-//! `--no-devices`, it shows the empty state until the user looks again.
+//! It shows the service's devices and sends every change to it as a command, starting the
+//! service from beside itself when none runs ([`service`]); it never touches a device. It
+//! animates its previews through [`aurion_engine::render`]. Started with `--samples`, it shows
+//! the sample devices in [`sample`] with no service; with `--no-devices`, the empty state.
 
 mod about;
 mod actions;
@@ -37,6 +38,7 @@ mod right;
 mod rings;
 mod sample;
 mod selection;
+mod service;
 mod settings;
 mod setup;
 mod theme;
@@ -54,6 +56,8 @@ use crate::prefs::Prefs;
 
 /// The argument that starts the app with no devices.
 const NO_DEVICES: &str = "--no-devices";
+/// The argument that starts the app on the sample devices, with no service.
+const SAMPLES: &str = "--samples";
 /// The argument that starts the app on the component kit's review page.
 const KIT: &str = "--kit";
 /// The argument that shows the frame rate in the page header.
@@ -88,7 +92,7 @@ enum ArgError {
 /// [`ArgError::MissingValue`] when [`CONFIG_DIR`] has nothing after it.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, ArgError> {
     let mut parsed = Args {
-        start: Start::Samples,
+        start: Start::Service,
         config: None,
         fps: Fps::Hidden,
     };
@@ -96,6 +100,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, ArgError
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some(NO_DEVICES) => parsed.start = Start::Empty,
+            Some(SAMPLES) => parsed.start = Start::Samples,
             Some(KIT) => parsed.start = Start::Kit,
             Some(FPS) => parsed.fps = Fps::Shown,
             Some(CONFIG_DIR) => {
@@ -194,9 +199,10 @@ fn main() {
             };
             let boot = Boot {
                 themes: palette::Themes::new(themes),
+                start: args.start,
                 page: match args.start {
                     Start::Kit => Page::Kit,
-                    Start::Samples | Start::Empty => Page::Workspace,
+                    Start::Service | Start::Samples | Start::Empty => Page::Workspace,
                 },
                 prefs,
                 config,
@@ -255,6 +261,11 @@ mod tests {
         assert_eq!(both.config, Some(PathBuf::from("shots")));
         assert_eq!(both.fps, Fps::Hidden);
         assert_eq!(parse_args(line(&["--fps"])).unwrap().fps, Fps::Shown);
+        assert_eq!(parse_args(line(&[])).unwrap().start, Start::Service);
+        assert_eq!(
+            parse_args(line(&["--samples"])).unwrap().start,
+            Start::Samples
+        );
         assert_eq!(parse_args(line(&["--kit"])).unwrap().config, None);
         assert_eq!(
             parse_args(line(&["--kit", "--config-dir"])),
