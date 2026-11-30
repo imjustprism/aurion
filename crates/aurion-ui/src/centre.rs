@@ -5,16 +5,18 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 
-use crate::app::{Lights, Motion, Nav, RightTab, Shown};
+use crate::app::{Lights, Motion, RightTab, Shown};
 use crate::icons::icon;
 use crate::kit::icon_button::icon_button;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::kind_icon;
 use crate::model::{self, Pick};
+use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
@@ -39,40 +41,50 @@ fn label(doc: Doc, cx: &App, screen: &Lights) -> (String, IconName) {
     }
 }
 
+/// Returns the close button of tab `index`, in tab group `group`: always shown on the active
+/// tab, on the others only while the pointer is over the tab.
+fn close_button(
+    screen: &Lights,
+    (index, active, group): (usize, bool, SharedString),
+    cx: &Context<'_, Lights>,
+) -> impl IntoElement {
+    let key = ElementId::NamedInteger("tab-close".into(), u64::try_from(index).unwrap_or(0));
+    let (close, level) = lit(
+        div().id(key.clone()),
+        &key,
+        Selection::Unselected,
+        screen,
+        cx,
+    );
+    close
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(theme::ICON)
+        .rounded(theme::RADIUS)
+        .text_color(icon_ink(level, cx))
+        .when(!active, |close| {
+            close
+                .opacity(0.)
+                .group_hover(group, |style| style.opacity(1.))
+        })
+        .hover(|style| style.bg(pal(cx).selected))
+        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+            cx.stop_propagation();
+            this.close_doc(index, win, cx);
+        }))
+        .child(icon(IconName::Close, theme::SMALL_ICON))
+}
+
 /// Returns tab `index` showing `doc`: active on the centre's fill in bright text, others on
 /// the panel fill in dim text; a close button shows on hover for every tab but `All lights`.
 fn tab(screen: &Lights, index: usize, doc: Doc, cx: &Context<'_, Lights>) -> impl IntoElement {
     let active = screen.tabs.active() == doc;
     let (title, glyph) = label(doc, cx, screen);
-    let group: gpui_kit::SharedString = format!("tab-{index}").into();
-    let close = doc.closable().then(|| {
-        let key = ElementId::NamedInteger("tab-close".into(), u64::try_from(index).unwrap_or(0));
-        let (close, level) = lit(
-            div().id(key.clone()),
-            &key,
-            Selection::Unselected,
-            screen,
-            cx,
-        );
-        close
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(theme::ICON)
-            .rounded(theme::RADIUS)
-            .text_color(icon_ink(level, cx))
-            .when(!active, |close| {
-                close
-                    .opacity(0.)
-                    .group_hover(group.clone(), |style| style.opacity(1.))
-            })
-            .hover(|style| style.bg(pal(cx).selected))
-            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-                cx.stop_propagation();
-                this.close_doc(index, win, cx);
-            }))
-            .child(icon(IconName::Close, theme::SMALL_ICON))
-    });
+    let group: SharedString = format!("tab-{index}").into();
+    let close = doc
+        .closable()
+        .then(|| close_button(screen, (index, active, group.clone()), cx));
     let key = ElementId::NamedInteger("tab".into(), u64::try_from(index).unwrap_or(0));
     let (tab, level) = lit(
         div().id(key.clone()),

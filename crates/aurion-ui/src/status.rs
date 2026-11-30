@@ -8,12 +8,13 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use crate::app::{FOLD_KEYS, Lights, Shown, Side};
+use crate::app::{Lights, Shown, Side};
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
 use crate::live;
 use crate::model;
+use crate::nav::FOLD_KEYS;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};

@@ -14,7 +14,7 @@ use gpui_kit::{
     Styled as _, div, px,
 };
 
-use crate::app::{FOLD_KEYS, Lights, Nav, Place, Shown, Side};
+use crate::app::{Lights, Shown, Side};
 use crate::fade::DOCK_FADE;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, label_ink, lit};
@@ -22,6 +22,7 @@ use crate::kit::section::divider;
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot, kind_icon};
 use crate::model;
+use crate::nav::{FOLD_KEYS, Nav, Place};
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};

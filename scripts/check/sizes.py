@@ -30,10 +30,10 @@ from check.strip_comments import (  # noqa: E402
 )
 from harness.root import ROOT  # noqa: E402
 
-FN_MAX = 100
-"""Code lines a function may have (clippy's `too_many_lines` default)."""
+FN_MAX = 80
+"""Code lines a function may have (the rules' limit)."""
 
-FILE_MAX = 1500
+FILE_MAX = 800
 """Code lines a file may have."""
 
 BASELINE = Path(__file__).with_name("sizes.tsv")

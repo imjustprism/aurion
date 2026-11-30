@@ -7,7 +7,7 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
-use crate::app::{FOLD_KEYS, Lights, Motion, Nav, RightTab};
+use crate::app::{Lights, Motion, RightTab};
 use crate::colour;
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
@@ -24,6 +24,7 @@ use crate::kit::slider::slider;
 use crate::kit::swatch::{colour_dot, swatch};
 use crate::kit::switch::switch;
 use crate::kit::tooltip::Tip;
+use crate::nav::{FOLD_KEYS, Nav};
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
