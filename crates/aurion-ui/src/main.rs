@@ -41,12 +41,12 @@ const KIT: &str = "--kit";
 
 /// Opens the main window and runs the app until it closes.
 fn main() {
-    let start = std::env::args()
+    let start = std::env::args_os()
         .skip(1)
-        .find_map(|arg| match arg.as_str() {
-            NO_DEVICES => Some(Start::Empty),
-            KIT => Some(Start::Kit),
-            _ => None,
+        .find_map(|arg| match arg.to_str() {
+            Some(NO_DEVICES) => Some(Start::Empty),
+            Some(KIT) => Some(Start::Kit),
+            Some(_) | None => None,
         })
         .unwrap_or(Start::Samples);
     let devices = match app::devices(start) {
@@ -58,7 +58,8 @@ fn main() {
     };
     let (mut found, refused) = palette::load_user_themes(&themes_dir());
     for (path, error) in refused {
-        report(&format!("theme {} skipped: {error}", path.display()));
+        let shown = path.display().to_string();
+        report(&format!("theme {}: {error}", shown.escape_debug()));
     }
     let mut themes = palette::built_in();
     themes.append(&mut found);

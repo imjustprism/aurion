@@ -5,6 +5,8 @@
 //! [`pal`]. A user theme is a TOML file with a `name`, a `base` (`"dark"` or `"light"`) and
 //! any subset of the colour fields as `#RRGGBB`; fields it leaves out come from the base.
 
+use std::path::{Path, PathBuf};
+
 use aurion_core::Rgb8;
 use gpui_kit::{App, Global, Rgba, SharedString};
 
@@ -211,41 +213,75 @@ pub(crate) fn rgb8(colour: Rgba) -> Rgb8 {
 
 /// The most bytes a theme file may have.
 pub(crate) const MAX_THEME_BYTES: usize = 16 * 1024;
-/// Why a theme file could not be used: it could not be read, or it was refused.
+/// Why the themes folder, or one file in it, was not used.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LoadError {
+    /// The folder could not be listed, or an entry in it could not be read.
+    #[error("the folder could not be listed: {0}")]
+    Listing(std::io::Error),
+    /// The folder holds more theme files than are read.
+    #[error("more than {MAX_THEME_FILES} theme files; the rest were skipped")]
+    TooMany,
+    /// The entry is a folder, a device or another thing that is not a plain file.
+    #[error("skipped, not a plain file")]
+    NotAFile,
     /// The file could not be read.
-    #[error("could not be read: {0}")]
+    #[error("skipped, could not be read: {0}")]
     Io(#[from] std::io::Error),
     /// The file was read and refused.
-    #[error("{0}")]
+    #[error("skipped, {0}")]
     Refused(#[from] ThemeError),
 }
 
-/// Returns the user themes in `dir`, at most [`MAX_THEME_FILES`] `.toml` files in name order,
-/// and each file skipped with why; a missing folder gives none.
-pub(crate) fn load_user_themes(
-    dir: &std::path::Path,
-) -> (Vec<Theme>, Vec<(std::path::PathBuf, LoadError)>) {
-    let mut themes = Vec::new();
+/// Returns the paths of the theme files in `dir`: the first [`MAX_THEME_FILES`] it lists whose
+/// extension is `toml` in any case, in name order, and why any entry was passed over.
+fn theme_files(dir: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, LoadError)>) {
     let mut refused = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return (themes, refused);
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return (Vec::new(), refused);
+        }
+        Err(error) => {
+            return (
+                Vec::new(),
+                vec![(dir.to_path_buf(), LoadError::Listing(error))],
+            );
+        }
     };
-    let mut paths: Vec<std::path::PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "toml")
-        })
-        .collect();
+    let mut paths = Vec::with_capacity(MAX_THEME_FILES);
+    for entry in entries {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => {
+                refused.push((dir.to_path_buf(), LoadError::Listing(error)));
+                continue;
+            }
+        };
+        let theme = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));
+        if !theme {
+            continue;
+        }
+        if paths.len() == MAX_THEME_FILES {
+            refused.push((dir.to_path_buf(), LoadError::TooMany));
+            break;
+        }
+        paths.push(path);
+    }
     paths.sort();
-    paths.truncate(MAX_THEME_FILES);
+    (paths, refused)
+}
+
+/// Returns the user themes in `dir` from [`theme_files`], and each file or folder problem
+/// skipped with why; a missing folder gives none.
+pub(crate) fn load_user_themes(dir: &Path) -> (Vec<Theme>, Vec<(PathBuf, LoadError)>) {
+    let (paths, mut refused) = theme_files(dir);
+    let mut themes = Vec::with_capacity(paths.len());
     let mut taken = built_in();
     for path in paths {
         match read_capped(&path)
-            .map_err(LoadError::from)
             .and_then(|bytes| parse_theme(&bytes, &taken).map_err(LoadError::from))
         {
             Ok(theme) => {
@@ -258,14 +294,18 @@ pub(crate) fn load_user_themes(
     (themes, refused)
 }
 
-/// Returns the bytes of the file at `path`, reading at most one byte past [`MAX_THEME_BYTES`]
-/// so a huge file is never read whole.
+/// Returns the bytes of the plain file at `path`, reading at most one byte past
+/// [`MAX_THEME_BYTES`] so a huge file is never read whole.
 ///
 /// # Errors
 ///
-/// The error opening or reading the file.
-fn read_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+/// [`LoadError::NotAFile`] when `path` is not a plain file, so a pipe or a device is never
+/// opened, and [`LoadError::Io`] when it cannot be read.
+fn read_capped(path: &Path) -> Result<Vec<u8>, LoadError> {
     use std::io::Read as _;
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(LoadError::NotAFile);
+    }
     let mut bytes = Vec::new();
     let limit = u64::try_from(MAX_THEME_BYTES)
         .unwrap_or(u64::MAX)
@@ -278,6 +318,8 @@ fn read_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 
 /// The most theme files read from the folder.
 pub(crate) const MAX_THEME_FILES: usize = 32;
+/// The most characters a theme's name may have, so it fits the theme select.
+pub(crate) const MAX_NAME_CHARS: usize = 32;
 
 /// Why a theme file was refused.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -289,17 +331,47 @@ pub(crate) enum ThemeError {
     #[error("not UTF-8 text")]
     NotUtf8,
     /// The file is not TOML, or lacks a string `name` or a `base` of `dark` or `light`.
-    #[error("not a theme: {0}")]
+    #[error("not a theme: {}", .0.escape_debug())]
     Parse(String),
     /// The file names a field no theme has.
-    #[error("unknown field `{0}`")]
+    #[error("unknown field `{}`", .0.escape_debug())]
     UnknownField(String),
     /// A colour field is not `#RRGGBB`.
-    #[error("field `{0}` is not a colour as #RRGGBB")]
+    #[error("field `{}` is not a colour as #RRGGBB", .0.escape_debug())]
     BadColour(String),
     /// Another theme already has this name.
-    #[error("a theme named `{0}` already exists")]
+    #[error("a theme named `{}` already exists", .0.escape_debug())]
     DuplicateName(String),
+    /// The name is empty once spaces around it are trimmed.
+    #[error("the name is empty")]
+    EmptyName,
+    /// The name has more than [`MAX_NAME_CHARS`] characters.
+    #[error("the name is longer than {MAX_NAME_CHARS} characters")]
+    LongName,
+    /// The name holds a character that is not a letter, a digit, a space or punctuation, such
+    /// as a control or an invisible formatting character.
+    #[error("the name holds the character {}", .0.escape_unicode())]
+    NameCharacter(char),
+}
+
+/// Returns `name` trimmed when it is fit to list: not empty, at most [`MAX_NAME_CHARS`]
+/// characters, and only letters, digits, spaces and ASCII punctuation.
+///
+/// # Errors
+///
+/// [`ThemeError::EmptyName`], [`ThemeError::LongName`] or [`ThemeError::NameCharacter`].
+fn checked_name(name: &str) -> Result<&str, ThemeError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ThemeError::EmptyName);
+    }
+    if name.chars().nth(MAX_NAME_CHARS).is_some() {
+        return Err(ThemeError::LongName);
+    }
+    let fit = |c: char| c.is_alphanumeric() || c == ' ' || c.is_ascii_punctuation();
+    name.chars()
+        .find(|c| !fit(*c))
+        .map_or(Ok(name), |c| Err(ThemeError::NameCharacter(c)))
 }
 
 /// Returns the colour field of `palette` named `name`, for setting it, or `None` when no
@@ -370,6 +442,7 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
         .get("name")
         .and_then(toml::Value::as_str)
         .ok_or_else(|| ThemeError::Parse("no string `name`".to_owned()))?;
+    let name = checked_name(name)?;
     let mut palette = match table.get("base").and_then(toml::Value::as_str) {
         Some("dark") => DARK,
         Some("light") => LIGHT,
@@ -474,6 +547,109 @@ mod tests {
         assert_eq!(
             readable(Rgb8::new(0, 0, 120), black, Base::Dark),
             Rgb8::new(87, 87, 166)
+        );
+    }
+
+    /// Returns a new empty folder under the system's temporary folder for test `test`.
+    ///
+    /// # Panics
+    ///
+    /// When the folder cannot be made.
+    fn scratch(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("aurion-themes-{test}-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Checks the folder: the first 32 theme files load and the 33rd is reported once.
+    ///
+    /// The themes load in name order, an upper-case extension counts, a folder named like a
+    /// theme is refused as not a file, and other files are passed over.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_folder_is_read_up_to_its_cap() {
+        let dir = scratch("cap");
+        for index in 0..33 {
+            let text = format!("name = \"T{index:02}\"\nbase = \"dark\"\n");
+            std::fs::write(dir.join(format!("t{index:02}.toml")), text).unwrap();
+        }
+        std::fs::write(dir.join("notes.txt"), "not a theme").unwrap();
+        let (themes, refused) = load_user_themes(&dir);
+        assert_eq!(themes.len(), 32);
+        assert_eq!(themes[0].name, "T00");
+        assert_eq!(refused.len(), 1);
+        assert!(matches!(refused[0], (_, LoadError::TooMany)));
+        let small = scratch("kinds");
+        std::fs::write(
+            small.join("Upper.TOML"),
+            "name = \"Upper\"\nbase = \"light\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir(small.join("folder.toml")).unwrap();
+        let (kinds, passed) = load_user_themes(&small);
+        assert_eq!(kinds.len(), 1);
+        assert_eq!(kinds[0].name, "Upper");
+        assert_eq!(passed.len(), 1);
+        assert!(matches!(passed[0], (_, LoadError::NotAFile)));
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(small).unwrap();
+    }
+
+    /// Checks the folder's own failures: a missing folder gives nothing and says nothing, and
+    /// a path that is a file, not a folder, is reported as one listing error.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn folder_failures_are_reported_once() {
+        let dir = scratch("listing");
+        let (none, quiet) = load_user_themes(&dir.join("missing"));
+        assert!(none.is_empty() && quiet.is_empty());
+        let file = dir.join("themes");
+        std::fs::write(&file, "a file").unwrap();
+        let (themes, refused) = load_user_themes(&file);
+        assert_eq!(themes, Vec::new());
+        assert_eq!(refused.len(), 1);
+        assert!(matches!(refused[0], (_, LoadError::Listing(_))));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Checks theme names: trimmed, and refused when empty, too long or holding an odd character.
+    ///
+    /// The odd characters tried are a newline and an invisible zero-width space; a refusal
+    /// that quotes the file escapes what it quotes.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn theme_names_are_trimmed_and_checked() {
+        let taken = built_in();
+        let named = |name: &str| {
+            parse_theme(
+                format!("name = \"{name}\"\nbase = \"dark\"\n").as_bytes(),
+                &taken,
+            )
+        };
+        assert_eq!(named("  Dusk ").unwrap().name, "Dusk");
+        assert_eq!(named("   "), Err(ThemeError::EmptyName));
+        assert_eq!(named(&"a".repeat(33)), Err(ThemeError::LongName));
+        assert_eq!(named(&"a".repeat(32)).unwrap().name.len(), 32);
+        assert_eq!(named("Two\\nlines"), Err(ThemeError::NameCharacter('\n')));
+        assert_eq!(
+            named("Zero\u{200B}width"),
+            Err(ThemeError::NameCharacter('\u{200B}'))
+        );
+        assert_eq!(
+            ThemeError::UnknownField("a\u{1b}[2J".to_owned()).to_string(),
+            "unknown field `a\\u{1b}[2J`"
         );
     }
 

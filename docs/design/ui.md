@@ -255,11 +255,15 @@ nothing else.
 - **Choosing a theme.** Settings > Appearance > Theme is a select: System, then Dark, Light, then
   user themes. System follows the Windows setting live. The choice applies at once and is held
   in memory until the service stores settings.
-- **User themes.** `.toml` files in a `themes` folder next to the executable, read at start:
-  `name`, `base` (`dark` or `light`) and any palette field as `"#RRGGBB"`; unset fields come from
-  the base. At most 32 files, 16 KiB each; a refused file is skipped and reported once on stderr
-  with its cause (too large, not UTF-8, not TOML, unknown field, bad colour, duplicate name).
-  `crates/aurion-ui/themes/slate.toml` is the example.
+- **User themes.** `.toml` files (the extension in any case) in a `themes` folder next to the
+  executable, read at start: `name`, `base` (`dark` or `light`) and any palette field as
+  `"#RRGGBB"`; unset fields come from the base. The name is trimmed and holds 1 to 32 letters,
+  digits, spaces and punctuation. The first 32 files the folder lists are read, in name order,
+  each a plain file of at most 16 KiB; more files are reported once. A refused file is skipped
+  and reported once on stderr with its cause (not a plain file, too large, not UTF-8, not TOML,
+  unknown field, bad colour, duplicate name, bad name), as is a folder that cannot be listed;
+  quoted file text and paths are escaped. `crates/aurion-ui/themes/slate.toml` is the
+  example.
 - **Contrast.** A test iterates the built-in themes: every text role at least 4.5:1 and the
   control colour and accent at least 3:1 on the centre, panel and field fills.
 

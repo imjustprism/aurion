@@ -106,7 +106,7 @@ pub(crate) fn menu_row(
                 .text_color(icon_ink(level, cx))
                 .child(icon(glyph, theme::SMALL_ICON))
         }))
-        .child(div().flex_1().whitespace_nowrap().child(label))
+        .child(div().flex_1().min_w_0().truncate().child(label))
         .when(chosen.is_selected(), |row| {
             row.child(icon(IconName::Check, theme::SMALL_ICON))
         })
