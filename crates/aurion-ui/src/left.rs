@@ -99,7 +99,7 @@ fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Di
     let tip = Tip::new(nav.name()).keys(Action::Go(nav).shortcut());
     let row = rail_row(
         (&key, nav.icon(), tip),
-        (Selection::of(&nav, &screen.nav), open),
+        (Selection::of(&nav, &screen.nav()), open),
         screen,
         cx,
     );
@@ -189,7 +189,7 @@ fn body_at(open: f32) -> Body {
 fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     match body_at(open) {
         Body::List(faded) => {
-            let list = match screen.nav {
+            let list = match screen.nav() {
                 Nav::Devices => lists::tree(screen, cx).into_any_element(),
                 Nav::Effects => lists::effects(screen, cx).into_any_element(),
                 Nav::Layout => lists::layout(screen, cx).into_any_element(),

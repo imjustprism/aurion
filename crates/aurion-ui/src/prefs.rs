@@ -21,12 +21,11 @@ use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
 use crate::files::{self, FileError, from_word, word};
 use crate::model::Pick;
 use crate::names;
-use crate::nav::Nav;
 use crate::pages::layout::units;
 use crate::palette::SYSTEM;
 use crate::panel::Panel;
 use crate::theme;
-use crate::workspace::{Doc, Row};
+use crate::workspace::{Doc, Row, Spot};
 
 /// The preference file's name in the config folder.
 pub(crate) const FILE: &str = "preferences.toml";
@@ -83,10 +82,9 @@ pub(crate) struct Prefs {
     pub(crate) right: Dock,
     /// The right dock's tab.
     pub(crate) right_tab: RightTab,
-    /// The left dock's navigation tab.
-    pub(crate) nav: Nav,
-    /// The page shown; checked against the devices when applied.
-    pub(crate) page: Doc,
+    /// Where the user was; checked against the devices when applied. The navigation's
+    /// highlight follows from its page, so it is not kept.
+    pub(crate) page: Spot,
     /// Where the window was; checked against the displays when the window opens.
     pub(crate) window: Option<WindowPlace>,
     /// The name of the profile shown; applied again at start when it is still on offer.
@@ -109,8 +107,10 @@ impl Default for Prefs {
             left: open_dock(theme::LEFT_DOCK),
             right: open_dock(theme::RIGHT_DOCK),
             right_tab: RightTab::Lighting,
-            nav: Nav::Devices,
-            page: Doc::Lights(Pick::All),
+            page: Spot {
+                doc: Doc::Lights,
+                pick: Pick::All,
+            },
             window: None,
             profile: None,
         }
@@ -189,8 +189,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
         left: dock(table.get("left"), theme::LEFT_DOCK, defaults.left),
         right: dock(table.get("right"), theme::RIGHT_DOCK, defaults.right),
         right_tab: word_of(&table, "right_tab").unwrap_or(defaults.right_tab),
-        nav: word_of(&table, "nav").unwrap_or(defaults.nav),
         page: text_of(&table, "page")
+            .or_else(|| text_of(&table, "active_tab"))
             .and_then(doc_of)
             .unwrap_or(defaults.page),
         window: table.get("window").and_then(window_place),
@@ -276,11 +276,13 @@ pub(crate) fn on_screen(place: WindowPlace, displays: &[Bounds<Pixels>]) -> Opti
         .then_some(place)
 }
 
-/// Returns the word the file writes for page `doc`.
-fn doc_word(doc: Doc) -> String {
-    match doc {
-        Doc::Lights(Pick::All) => "all".to_owned(),
-        Doc::Lights(Pick::Device(id)) => format!("device:{}", id.get()),
+/// Returns the word the file writes for where the user is, `spot`.
+fn doc_word(spot: Spot) -> String {
+    match spot.doc {
+        Doc::Lights => match spot.pick {
+            Pick::All => "all".to_owned(),
+            Pick::Device(id) => format!("device:{}", id.get()),
+        },
         Doc::Effects => "effects".to_owned(),
         Doc::Effect(effect) => format!("effect:{}", word(effect)),
         Doc::Layout => "layout".to_owned(),
@@ -288,23 +290,26 @@ fn doc_word(doc: Doc) -> String {
     }
 }
 
-/// Returns the page the file's word `text` names, or `None` when it names none.
-fn doc_of(text: &str) -> Option<Doc> {
+/// Returns where the user is as the file's word `text` names it, or `None` when it names
+/// nowhere; a page written before the tab bar went (`active_tab`) uses the same words.
+fn doc_of(text: &str) -> Option<Spot> {
+    let page = |doc| Spot {
+        doc,
+        pick: Pick::All,
+    };
     match text.split_once(':') {
-        Some(("device", id)) if id.bytes().all(|byte| byte.is_ascii_digit()) => id
-            .parse::<u32>()
-            .ok()
-            .map(|id| Doc::Lights(Pick::Device(DeviceId::new(id)))),
-        Some(("effect", effect)) => from_word::<EffectKind>(effect).map(Doc::Effect),
+        Some(("device", id)) if id.bytes().all(|byte| byte.is_ascii_digit()) => {
+            id.parse::<u32>().ok().map(|id| Spot {
+                doc: Doc::Lights,
+                pick: Pick::Device(DeviceId::new(id)),
+            })
+        }
+        Some(("effect", effect)) => from_word::<EffectKind>(effect).map(|e| page(Doc::Effect(e))),
         Some(_) => None,
-        None => [
-            Doc::Lights(Pick::All),
-            Doc::Effects,
-            Doc::Layout,
-            Doc::Settings,
-        ]
-        .into_iter()
-        .find(|doc| doc_word(*doc) == text),
+        None => [Doc::Lights, Doc::Effects, Doc::Layout, Doc::Settings]
+            .into_iter()
+            .map(page)
+            .find(|spot| doc_word(*spot) == text),
     }
 }
 
@@ -323,7 +328,6 @@ pub(crate) fn to_toml(prefs: &Prefs) -> Result<String, toml::ser::Error> {
     let mut table = Table::new();
     table.insert("theme".to_owned(), prefs.theme.clone().into());
     table.insert("motion".to_owned(), word(prefs.motion).into());
-    table.insert("nav".to_owned(), word(prefs.nav).into());
     table.insert("right_tab".to_owned(), word(prefs.right_tab).into());
     table.insert("page".to_owned(), doc_word(prefs.page).into());
     table.insert("left".to_owned(), dock(prefs.left));
@@ -457,8 +461,13 @@ impl Lights {
             left: self.left.dock(),
             right: self.right.dock(),
             right_tab: self.right_tab,
-            nav: self.nav,
-            page: self.doc,
+            page: Spot {
+                doc: self.doc,
+                pick: match self.doc {
+                    Doc::Lights => self.row.pick(),
+                    Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => Pick::All,
+                },
+            },
             window: Some(WindowPlace { bounds, state }),
             profile: self
                 .shelf
@@ -492,20 +501,7 @@ impl Lights {
         self.left = Panel::settled(prefs.left);
         self.right = Panel::settled(prefs.right);
         self.right_tab = prefs.right_tab;
-        self.nav = prefs.nav;
-        let here = match prefs.page {
-            Doc::Lights(Pick::Device(id)) => self.model.read(cx).get(id).is_some(),
-            Doc::Lights(Pick::All)
-            | Doc::Effects
-            | Doc::Effect(_)
-            | Doc::Layout
-            | Doc::Settings => true,
-        };
-        self.doc = if here {
-            prefs.page
-        } else {
-            Doc::Lights(Pick::All)
-        };
+
         if let Some(id) = prefs
             .profile
             .as_deref()
@@ -513,16 +509,13 @@ impl Lights {
         {
             self.pick_profile(id, window, cx);
         }
-        match self.doc {
-            Doc::Lights(Pick::Device(id)) => self.select(Row::Device(id), window, cx),
-            Doc::Lights(Pick::All)
-            | Doc::Effects
-            | Doc::Effect(_)
-            | Doc::Layout
-            | Doc::Settings => {
-                self.row = Row::All;
-                self.sync_controls(window, cx);
-            }
+        let kept = match prefs.page.pick {
+            Pick::Device(id) => self.model.read(cx).get(id).map(|_| Row::Device(id)),
+            Pick::All => Some(Row::All),
+        };
+        self.select(kept.unwrap_or(Row::All), window, cx);
+        if kept.is_some() {
+            self.doc = prefs.page.doc;
         }
     }
 
@@ -606,8 +599,10 @@ mod tests {
                 width: px(400.),
             },
             right_tab: RightTab::Details,
-            nav: Nav::Layout,
-            page: Doc::Effect(EffectKind::ColourCycle),
+            page: Spot {
+                doc: Doc::Effect(EffectKind::ColourCycle),
+                pick: Pick::All,
+            },
             window: Some(WindowPlace {
                 bounds: Bounds::new(point(px(-1200.), px(40.)), size(px(1300.), px(800.))),
                 state: WindowState::Maximised,
@@ -655,7 +650,7 @@ mod tests {
         assert_eq!(prefs.left.shown, Shown::Closed);
         assert_eq!(prefs.right.width, px(460.));
         assert_eq!(prefs.right.shown, Shown::Open);
-        assert_eq!((prefs.motion, prefs.nav), (Motion::Full, Nav::Devices));
+        assert_eq!(prefs.motion, Motion::Full);
         assert_eq!(prefs.theme, "Dark");
         assert_eq!(prefs.page, defaults.page);
         let float = parse(b"[left]\nwidth = 250.5\n").unwrap();
@@ -700,8 +695,10 @@ mod tests {
         );
     }
 
-    /// Checks a file written before the tab bar went: its tab list and active tab are passed
-    /// over without an error, the page left at its default, and the rest still read.
+    /// Checks a file written before the tab bar went, which still loads.
+    ///
+    /// Its tab list and navigation entry are passed over without an error, its active tab gives
+    /// the page (the navigation's highlight follows from it), and the rest is still read.
     ///
     /// # Panics
     ///
@@ -712,8 +709,15 @@ mod tests {
                     active_tab = \"effect:wave\"\nnav = \"layout\"\n";
         let prefs = parse(old).unwrap();
         assert_eq!(prefs.theme, "Light");
-        assert_eq!(prefs.nav, Nav::Layout);
-        assert_eq!(prefs.page, Doc::Lights(Pick::All));
+        assert_eq!(
+            prefs.page,
+            Spot {
+                doc: Doc::Effect(EffectKind::Wave),
+                pick: Pick::All,
+            }
+        );
+        let both = parse(b"page = \"layout\"\nactive_tab = \"settings\"\n").unwrap();
+        assert_eq!(both.page.doc, Doc::Layout);
     }
 
     /// Checks files that cannot be used: a missing one gives the defaults quietly; a truncated,
@@ -816,15 +820,16 @@ mod tests {
     /// When the check fails.
     #[test]
     fn pages_have_words() {
-        for doc in [
-            Doc::Lights(Pick::All),
-            Doc::Lights(Pick::Device(DeviceId::new(2))),
-            Doc::Effect(EffectKind::ColourCycle),
-            Doc::Layout,
-            Doc::Effects,
-            Doc::Settings,
+        let at = |doc, pick| Spot { doc, pick };
+        for spot in [
+            at(Doc::Lights, Pick::All),
+            at(Doc::Lights, Pick::Device(DeviceId::new(2))),
+            at(Doc::Effect(EffectKind::ColourCycle), Pick::All),
+            at(Doc::Layout, Pick::All),
+            at(Doc::Effects, Pick::All),
+            at(Doc::Settings, Pick::All),
         ] {
-            assert_eq!(doc_of(&doc_word(doc)), Some(doc));
+            assert_eq!(doc_of(&doc_word(spot)), Some(spot));
         }
         for word in [
             "",

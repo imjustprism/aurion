@@ -272,8 +272,6 @@ pub(crate) struct Lights {
     pub(crate) model: Entity<DeviceList>,
     /// The slots the live layer paints, laid out afresh each time this view is drawn.
     pub(crate) live: Board,
-    /// The left dock's navigation tab.
-    pub(crate) nav: Nav,
     /// The page the centre shows.
     pub(crate) doc: Doc,
     /// Whether the page header shows the frame rate.
@@ -472,8 +470,7 @@ impl Lights {
             expanded: expanded_at_start(model.read(cx)),
             model,
             live,
-            nav: defaults.nav,
-            doc: Doc::Lights(Pick::All),
+            doc: Doc::Lights,
             fps: boot.fps,
             row: Row::All,
             left: Panel::settled(defaults.left),
@@ -566,31 +563,26 @@ impl Lights {
         self.select(Row::All, window, cx);
     }
 
-    /// Shows navigation tab `nav` in the left dock.
-    pub(crate) fn show_nav(&mut self, nav: Nav, cx: &mut Context<'_, Self>) {
-        self.nav = nav;
-        cx.notify();
+    /// Returns the navigation entry the page shown belongs to, which its row highlights and
+    /// whose list the left dock shows.
+    pub(crate) const fn nav(&self) -> Nav {
+        self.doc.nav()
     }
 
-    /// Goes to navigation tab `nav`: shows its list, opening the left dock from its rail for
-    /// the devices and effects lists, and shows its page: the selected lights, the effects,
-    /// the layout or the settings.
+    /// Goes to navigation entry `nav`: shows its page (the selected lights, the effects, the
+    /// layout or the settings), opening the left dock from its rail for the devices and
+    /// effects lists.
     pub(crate) fn go_to(&mut self, nav: Nav, cx: &mut Context<'_, Self>) {
-        self.show_nav(nav, cx);
-        match nav {
-            Nav::Devices | Nav::Effects => {
-                if self.left.shown() == Shown::Closed {
-                    self.toggle_dock(Side::Left, cx);
-                }
-                let page = match nav {
-                    Nav::Effects => Doc::Effects,
-                    Nav::Devices | Nav::Layout | Nav::Settings => Doc::Lights(self.row.pick()),
-                };
-                self.open_doc(page, cx);
-            }
-            Nav::Layout => self.open_doc(Doc::Layout, cx),
-            Nav::Settings => self.open_doc(Doc::Settings, cx),
+        let (page, list) = match nav {
+            Nav::Devices => (Doc::Lights, Shown::Open),
+            Nav::Effects => (Doc::Effects, Shown::Open),
+            Nav::Layout => (Doc::Layout, self.left.shown()),
+            Nav::Settings => (Doc::Settings, self.left.shown()),
+        };
+        if self.left.shown() != list {
+            self.toggle_dock(Side::Left, cx);
         }
+        self.open_doc(page, cx);
     }
 
     /// Shows page `doc` in the centre.
@@ -605,7 +597,7 @@ impl Lights {
         self.row = row;
         self.apply_to = ApplyTo::ThisDevice;
         let pick = row.pick();
-        self.doc = Doc::Lights(pick);
+        self.doc = Doc::Lights;
         let pending = match pick {
             Pick::All => None,
             Pick::Device(id) => {
@@ -729,7 +721,7 @@ impl Lights {
         if self.row.pick() != Pick::Device(id) {
             self.select(Row::Device(id), window, cx);
         }
-        self.doc = Doc::Lights(Pick::Device(id));
+        self.doc = Doc::Lights;
         self.setup = Some(SetupForm::new(self, id, window, cx));
         cx.notify();
     }

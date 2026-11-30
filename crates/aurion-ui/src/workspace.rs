@@ -7,12 +7,14 @@ use aurion_core::EffectKind;
 use aurion_proto::{DeviceId, DeviceList};
 
 use crate::model::Pick;
+use crate::nav::Nav;
 
-/// The page the centre shows.
+/// The page the centre shows; with the tree's selected row, the one record of where the user
+/// is, which the navigation's highlight is read from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Doc {
-    /// The stage with `All lights` or one device.
-    Lights(Pick),
+    /// The stage of the lights the tree's selected row picks: All lights or one device.
+    Lights,
     /// Every effect, each with a live preview.
     Effects,
     /// One effect's live preview.
@@ -41,11 +43,31 @@ pub(crate) enum Inspector {
     Hidden,
 }
 
+/// Where the user is as the preferences keep it: the page, and on the lights' page whose
+/// lights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Spot {
+    /// The page.
+    pub(crate) doc: Doc,
+    /// The lights shown on the lights' page; All lights on any other.
+    pub(crate) pick: Pick,
+}
+
 impl Doc {
+    /// Returns the navigation entry the page belongs to, the one its row highlights.
+    pub(crate) const fn nav(self) -> Nav {
+        match self {
+            Self::Lights => Nav::Devices,
+            Self::Effects | Self::Effect(_) => Nav::Effects,
+            Self::Layout => Nav::Layout,
+            Self::Settings => Nav::Settings,
+        }
+    }
+
     /// Returns whether the page has the inspector beside it: every page but Settings.
     pub(crate) const fn inspector(self) -> Inspector {
         match self {
-            Self::Lights(_) | Self::Effects | Self::Effect(_) | Self::Layout => Inspector::Offered,
+            Self::Lights | Self::Effects | Self::Effect(_) | Self::Layout => Inspector::Offered,
             Self::Settings => Inspector::Hidden,
         }
     }
@@ -55,7 +77,7 @@ impl Doc {
     /// for pages that animate LEDs.
     pub(crate) const fn actions(self) -> &'static [PageAction] {
         match self {
-            Self::Lights(_) => &[PageAction::Details, PageAction::Pause],
+            Self::Lights => &[PageAction::Details, PageAction::Pause],
             Self::Effects | Self::Effect(_) | Self::Layout => &[PageAction::Pause],
             Self::Settings => &[],
         }
@@ -120,6 +142,21 @@ pub(crate) enum Direction {
 mod tests {
     use super::*;
 
+    /// Checks that each page's navigation entry follows from the page alone: the lights under
+    /// Devices, an effect's page under Effects.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_page_names_its_navigation_entry() {
+        assert_eq!(Doc::Lights.nav(), Nav::Devices);
+        assert_eq!(Doc::Effects.nav(), Nav::Effects);
+        assert_eq!(Doc::Effect(EffectKind::Wave).nav(), Nav::Effects);
+        assert_eq!(Doc::Layout.nav(), Nav::Layout);
+        assert_eq!(Doc::Settings.nav(), Nav::Settings);
+    }
+
     /// Checks each page's header actions: details and pause on the lights, pause where LEDs
     /// animate, and nothing on Settings, where neither does anything.
     ///
@@ -129,8 +166,7 @@ mod tests {
     #[test]
     fn pages_offer_only_what_they_use() {
         let both = [PageAction::Details, PageAction::Pause];
-        assert_eq!(Doc::Lights(Pick::All).actions(), both);
-        assert_eq!(Doc::Lights(Pick::Device(DeviceId::new(1))).actions(), both);
+        assert_eq!(Doc::Lights.actions(), both);
         assert_eq!(Doc::Effects.actions(), [PageAction::Pause]);
         assert_eq!(Doc::Effect(EffectKind::Wave).actions(), [PageAction::Pause]);
         assert_eq!(Doc::Layout.actions(), [PageAction::Pause]);
@@ -145,7 +181,7 @@ mod tests {
     #[test]
     fn settings_alone_hides_the_inspector() {
         assert_eq!(Doc::Settings.inspector(), Inspector::Hidden);
-        assert_eq!(Doc::Lights(Pick::All).inspector(), Inspector::Offered);
+        assert_eq!(Doc::Lights.inspector(), Inspector::Offered);
         assert_eq!(Doc::Effects.inspector(), Inspector::Offered);
         assert_eq!(
             Doc::Effect(EffectKind::Wave).inspector(),

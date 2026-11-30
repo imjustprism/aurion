@@ -21,13 +21,15 @@ use crate::theme::{self, Face};
 use crate::workspace::{Doc, PageAction, Row};
 use crate::{left, live, pages};
 
-/// Returns a page's title.
-fn title(doc: Doc, list: &DeviceList) -> String {
+/// Returns a page's title, the lights' page named for the lights `pick` picks.
+fn title((doc, pick): (Doc, Pick), list: &DeviceList) -> String {
     match doc {
-        Doc::Lights(Pick::All) => "All lights".to_owned(),
-        Doc::Lights(Pick::Device(id)) => list
-            .get(id)
-            .map_or_else(|| "Device".to_owned(), model::friendly_name),
+        Doc::Lights => match pick {
+            Pick::All => "All lights".to_owned(),
+            Pick::Device(id) => list
+                .get(id)
+                .map_or_else(|| "Device".to_owned(), model::friendly_name),
+        },
         Doc::Effects => Nav::Effects.name().to_owned(),
         Doc::Effect(effect) => effect.name().to_owned(),
         Doc::Layout => Nav::Layout.name().to_owned(),
@@ -73,8 +75,8 @@ fn effects_line(target: Target, list: &DeviceList) -> String {
 /// model, whom a click on the Effects page sets, or where the preferences are `saved`.
 fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Saving<'_>) -> String {
     let devices = || model::counted(list.devices().len(), "device", "devices");
-    match doc {
-        Doc::Lights(Pick::All) => {
+    match (doc, row.pick()) {
+        (Doc::Lights, Pick::All) => {
             let lights = leds(Some(model::lit_leds(list)));
             match model::needing_counts(list) {
                 0 => format!("{} \u{b7} {lights}", devices()),
@@ -86,7 +88,7 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
                 ),
             }
         }
-        Doc::Lights(Pick::Device(id)) => list.get(id).map_or_else(String::new, |device| {
+        (Doc::Lights, Pick::Device(id)) => list.get(id).map_or_else(String::new, |device| {
             let zone = match row {
                 Row::Zone(of, index) if of == id => device.zones().get(index),
                 Row::All | Row::Device(_) | Row::Zone(..) => None,
@@ -106,8 +108,8 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
                 ),
             }
         }),
-        Doc::Effects => effects_line(target, list),
-        Doc::Effect(effect) => {
+        (Doc::Effects, _) => effects_line(target, list),
+        (Doc::Effect(effect), _) => {
             let mut line = "Effects \u{203a} ".to_owned();
             for (index, spec) in effect.params().iter().enumerate() {
                 line.push_str(if index == 0 { "sets " } else { ", " });
@@ -118,8 +120,8 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
             }
             line
         }
-        Doc::Layout => format!("{} on the layout", devices()),
-        Doc::Settings => match saved {
+        (Doc::Layout, _) => format!("{} on the layout", devices()),
+        (Doc::Settings, _) => match saved {
             Saving::Off => "Not saved: no config folder".to_owned(),
             Saving::To(_) => "Preferences saved".to_owned(),
             Saving::Failed(cause) => format!("Not saved: {cause}"),
@@ -199,12 +201,10 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .pt((theme::HEADER - text) / 2.)
-                .child(
-                    Face::Page
-                        .apply(div(), cx)
-                        .truncate()
-                        .child(title(screen.doc, screen.model.read(cx))),
-                )
+                .child(Face::Page.apply(div(), cx).truncate().child(title(
+                    (screen.doc, screen.row.pick()),
+                    screen.model.read(cx),
+                )))
                 .children(facts)
                 .children(refused),
         )
@@ -291,7 +291,7 @@ pub(crate) fn centre(
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
     let body: AnyElement = match screen.doc {
-        Doc::Lights(pick) => pages::stage::stage(screen, pick, window, cx),
+        Doc::Lights => pages::stage::stage(screen, screen.row.pick(), window, cx),
         Doc::Effects => pages::effects::list(screen, cx),
         Doc::Effect(effect) => pages::effects::doc(screen, effect, cx),
         Doc::Layout => pages::layout::doc(screen, window, cx),
@@ -313,7 +313,7 @@ pub(crate) fn centre(
                 .mb(theme::GUTTER)
                 .rounded(theme::RADIUS_CARD)
                 .bg(match screen.doc {
-                    Doc::Lights(_) | Doc::Layout => pal(cx).stage,
+                    Doc::Lights | Doc::Layout => pal(cx).stage,
                     Doc::Effects | Doc::Effect(_) | Doc::Settings => pal(cx).center,
                 })
                 .overflow_y_scroll()
@@ -438,15 +438,15 @@ mod tests {
             crumb(doc, (row, target), &list, saved)
         };
         assert_eq!(
-            at(Doc::Lights(Pick::All), Row::All),
+            at(Doc::Lights, Row::All),
             "3 devices \u{b7} 240 LEDs \u{b7} 1 device needs LED counts"
         );
         assert_eq!(
-            at(Doc::Lights(Pick::Device(hub)), Row::Device(hub)),
+            at(Doc::Lights, Row::Device(hub)),
             "UNI HUB SL-Infinity \u{b7} 4 zones \u{b7} 240 LEDs"
         );
         assert_eq!(
-            at(Doc::Lights(Pick::Device(hub)), Row::Zone(hub, 1)),
+            at(Doc::Lights, Row::Zone(hub, 1)),
             "UNI HUB SL-Infinity \u{203a} Port 2 \u{b7} 60 LEDs"
         );
         assert_eq!(
@@ -457,29 +457,26 @@ mod tests {
             at(Doc::Effect(EffectKind::Rainbow), Row::All),
             "Effects \u{203a} sets Speed, Direction, Spread"
         );
-        let mut docs = vec![
-            Doc::Lights(Pick::All),
-            Doc::Effects,
-            Doc::Layout,
-            Doc::Settings,
+        let mut places = vec![
+            (Doc::Lights, Row::All),
+            (Doc::Effects, Row::All),
+            (Doc::Layout, Row::All),
+            (Doc::Settings, Row::All),
         ];
-        docs.extend(
+        places.extend(
             list.devices()
                 .iter()
-                .map(|device| Doc::Lights(Pick::Device(device.id()))),
+                .map(|device| (Doc::Lights, Row::Device(device.id()))),
         );
-        docs.extend(
+        places.extend(
             EffectKind::VARIANTS
                 .iter()
-                .map(|effect| Doc::Effect(*effect)),
+                .map(|effect| (Doc::Effect(*effect), Row::All)),
         );
-        for doc in docs {
-            let title = title(doc, &list);
-            assert!(!at(doc, Row::All).starts_with(&title), "{title}");
+        for (doc, row) in places {
+            let title = title((doc, row.pick()), &list);
+            assert!(!at(doc, row).starts_with(&title), "{title}");
         }
-        assert_eq!(
-            at(Doc::Lights(Pick::Device(DeviceId::new(99))), Row::All),
-            ""
-        );
+        assert_eq!(at(Doc::Lights, Row::Device(DeviceId::new(99))), "");
     }
 }
