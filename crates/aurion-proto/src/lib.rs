@@ -212,9 +212,12 @@ impl Device {
         &self.zones
     }
 
-    /// Returns the device's zones in order, for writing their LED colours.
-    pub fn zones_mut(&mut self) -> impl Iterator<Item = &mut Zone> {
-        self.zones.iter_mut()
+    /// Returns each zone's topology with its LED colours for writing, in zone order; the
+    /// topologies and the LED counts stay as they are.
+    pub fn leds_mut(&mut self) -> impl Iterator<Item = (Topology, &mut [Rgb8])> {
+        self.zones
+            .iter_mut()
+            .map(|zone| (zone.topology, zone.leds.as_mut_slice()))
     }
 
     /// Returns the lighting the device is asked to show, or `None` when Aurion cannot drive it.
@@ -335,6 +338,56 @@ pub enum ProtoError {
     },
 }
 
+/// One device of a [`DeviceList`], open only for changes that keep the list's promises.
+///
+/// Those are its lighting, its LED colours and its strip counts. It reads as a [`Device`] but
+/// cannot be replaced, so its id stays unique and its place stays inside the layout space; a
+/// device handed out whole could be swapped for one with another's id:
+///
+/// ```compile_fail
+/// use aurion_proto::{Control, Device, DeviceId, DeviceKind, DeviceList};
+/// let one = |id| Device::new(DeviceId::new(id), String::new(), String::new(),
+///     DeviceKind::Graphics, Control::Unsupported);
+/// let mut list = DeviceList::new(vec![one(1), one(2)]).unwrap();
+/// *list.get_mut(DeviceId::new(1)).unwrap() = one(2);
+/// ```
+#[derive(Debug)]
+pub struct DeviceMut<'a>(&'a mut Device);
+
+impl std::ops::Deref for DeviceMut<'_> {
+    type Target = Device;
+
+    fn deref(&self) -> &Device {
+        self.0
+    }
+}
+
+impl DeviceMut<'_> {
+    /// Returns the device's lighting for writing, or `None` when Aurion cannot drive it.
+    pub const fn lighting_mut(&mut self) -> Option<&mut Lighting> {
+        self.0.lighting_mut()
+    }
+
+    /// Returns each zone's topology with its LED colours for writing, as
+    /// [`Device::leds_mut`] does.
+    pub fn leds_mut(&mut self) -> impl Iterator<Item = (Topology, &mut [Rgb8])> {
+        self.0.leds_mut()
+    }
+
+    /// Sets the device's strip lengths as [`Device::set_strip_counts`] does, then keeps its
+    /// grown or shrunk box inside the layout space.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Device::set_strip_counts`], which then changes nothing.
+    pub fn set_strip_counts(&mut self, counts: &[LedCount]) -> Result<(), ProtoError> {
+        self.0.set_strip_counts(counts)?;
+        let size = self.0.footprint();
+        self.0.place = self.0.place.map(|at| layout::clamp(at, size));
+        Ok(())
+    }
+}
+
 /// Every device the service knows about, each id once.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct DeviceList {
@@ -394,7 +447,11 @@ impl DeviceList {
     ///
     /// [`ProtoError::UnknownDevice`] when the list has no device `id`.
     pub fn set_place(&mut self, id: DeviceId, at: RoomPoint) -> Result<(), ProtoError> {
-        let device = self.get_mut(id).ok_or(ProtoError::UnknownDevice(id))?;
+        let device = self
+            .devices
+            .iter_mut()
+            .find(|device| device.id == id)
+            .ok_or(ProtoError::UnknownDevice(id))?;
         device.place = Some(layout::clamp(at, device.footprint()));
         Ok(())
     }
@@ -411,11 +468,9 @@ impl DeviceList {
         id: DeviceId,
         counts: &[LedCount],
     ) -> Result<(), ProtoError> {
-        let device = self.get_mut(id).ok_or(ProtoError::UnknownDevice(id))?;
-        device.set_strip_counts(counts)?;
-        let size = device.footprint();
-        device.place = device.place.map(|at| layout::clamp(at, size));
-        Ok(())
+        self.get_mut(id)
+            .ok_or(ProtoError::UnknownDevice(id))?
+            .set_strip_counts(counts)
     }
 
     /// Returns the devices in order.
@@ -425,8 +480,8 @@ impl DeviceList {
     }
 
     /// Returns the devices in order, for updating their lighting or LED colours.
-    pub fn devices_mut(&mut self) -> impl Iterator<Item = &mut Device> {
-        self.devices.iter_mut()
+    pub fn devices_mut(&mut self) -> impl Iterator<Item = DeviceMut<'_>> {
+        self.devices.iter_mut().map(DeviceMut)
     }
 
     /// Returns the device with id `id`, if the list has it.
@@ -436,8 +491,11 @@ impl DeviceList {
     }
 
     /// Returns the device with id `id` for writing, if the list has it.
-    pub fn get_mut(&mut self, id: DeviceId) -> Option<&mut Device> {
-        self.devices.iter_mut().find(|device| device.id == id)
+    pub fn get_mut(&mut self, id: DeviceId) -> Option<DeviceMut<'_>> {
+        self.devices
+            .iter_mut()
+            .find(|device| device.id == id)
+            .map(DeviceMut)
     }
 }
 

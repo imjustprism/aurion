@@ -148,7 +148,7 @@ impl DeviceList {
         if let Target::Device(id) = target {
             ready(self.get(id).ok_or(CommandError::UnknownDevice(id))?)?;
         }
-        for device in self.devices_mut() {
+        for mut device in self.devices_mut() {
             let chosen = match target {
                 Target::AllDevices => device.ready_lighting().is_some(),
                 Target::Device(id) => device.id() == id,

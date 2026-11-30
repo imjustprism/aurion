@@ -6,7 +6,7 @@ use std::time::Duration;
 use aurion_core::layout::{Lanes, led_offset};
 use aurion_core::{Along, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8, RoomPoint};
 use aurion_engine::{RoomSpan, colour, spot};
-use aurion_proto::{Device, DeviceList, Zone};
+use aurion_proto::{DeviceList, DeviceMut, Zone};
 
 /// Returns `elapsed` as the engine's whole milliseconds, held at the clock's last one.
 pub(crate) fn millis(elapsed: Duration) -> Millis {
@@ -39,17 +39,16 @@ pub(crate) fn span(list: &DeviceList) -> Option<RoomSpan> {
 /// Each LED sits along its own ring or strip, is numbered along the whole device, and sits in
 /// the layout at its device's place plus its offset in the device's box; `span` is the box the
 /// whole-layout effects run across.
-pub(crate) fn render(device: &mut Device, at: Millis, span: Option<RoomSpan>) {
+pub(crate) fn render(device: &mut DeviceMut<'_>, at: Millis, span: Option<RoomSpan>) {
     let Some(lighting) = device.lighting() else {
         return;
     };
     let origin = device.place();
     let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
     let mut first = 0_u16;
-    for zone in device.zones_mut() {
-        let topology = zone.topology();
+    for (topology, leds) in device.leds_mut() {
         let lane = lanes.next_lane(topology);
-        for (place, led) in topology.places().zip(zone.leds_mut()) {
+        for (place, led) in topology.places().zip(leds.iter_mut()) {
             let room = origin.map(|origin| {
                 let offset = led_offset(lane, place);
                 RoomPoint::new(
@@ -73,8 +72,8 @@ pub(crate) fn render(device: &mut Device, at: Millis, span: Option<RoomSpan>) {
 /// thread will.
 pub(crate) fn render_all(list: &mut DeviceList, at: Millis) {
     let span = span(list);
-    for device in list.devices_mut() {
-        render(device, at, span);
+    for mut device in list.devices_mut() {
+        render(&mut device, at, span);
     }
 }
 
@@ -99,7 +98,7 @@ pub(crate) fn preview(leds: &mut [Rgb8], lighting: &Lighting, at: Millis, first:
 mod tests {
     use super::*;
     use aurion_core::{Brightness, EffectKind, EffectParams, FanCount, Topology};
-    use aurion_proto::{Control, DeviceId, DeviceKind, Zone};
+    use aurion_proto::{Control, Device, DeviceId, DeviceKind, Zone};
 
     /// Returns a one-fan device with a 2-LED inner ring and a 4-LED outer ring, lit by
     /// `lighting`.
@@ -119,6 +118,20 @@ mod tests {
                 outer: LedCount::clamped(4),
             },
         ))
+    }
+
+    /// Returns `device` with its lighting rendered at time 0 across `span`, as a list renders
+    /// it.
+    ///
+    /// # Panics
+    ///
+    /// Never: a list of one device has no duplicate id.
+    fn rendered(device: Device, span: Option<RoomSpan>) -> Device {
+        let mut list = DeviceList::new(vec![device]).unwrap();
+        for mut each in list.devices_mut() {
+            render(&mut each, Millis(0), span);
+        }
+        list.devices()[0].clone()
     }
 
     /// Returns `effect` in a colour whose channels all differ, at `percent` brightness.
@@ -144,8 +157,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn solid_applies_brightness_per_channel() {
-        let mut device = fan(lighting(EffectKind::Solid, 50));
-        render(&mut device, Millis(0), None);
+        let device = rendered(fan(lighting(EffectKind::Solid, 50)), None);
         assert_eq!(device.zones()[0].leds(), &[Rgb8::new(100, 50, 20); 6]);
     }
 
@@ -156,8 +168,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn rainbow_restarts_hue_on_each_ring() {
-        let mut device = fan(lighting(EffectKind::Rainbow, 100));
-        render(&mut device, Millis(0), None);
+        let device = rendered(fan(lighting(EffectKind::Rainbow, 100)), None);
         let leds = device.zones()[0].leds();
         assert_eq!(leds[0], Rgb8::new(255, 0, 0));
         assert_eq!(leds[1], Rgb8::new(0, 255, 255));
@@ -234,8 +245,8 @@ mod tests {
         ])
         .unwrap();
         let span = span(&list);
-        for device in list.devices_mut() {
-            render(device, Millis(0), span);
+        for mut device in list.devices_mut() {
+            render(&mut device, Millis(0), span);
         }
         let left = list.get(DeviceId::new(1)).unwrap().zones()[0]
             .leds()
@@ -245,8 +256,7 @@ mod tests {
             .to_vec();
         assert_eq!(left[0], Rgb8::new(248, 0, 60));
         assert_eq!(right[3], Rgb8::new(60, 0, 248));
-        let mut alone = strip_at(3, 200, RunAcross::EachDevice);
-        render(&mut alone, Millis(0), span);
+        let alone = rendered(strip_at(3, 200, RunAcross::EachDevice), span);
         assert_eq!(alone.zones()[0].leds()[0], Rgb8::new(255, 0, 0));
     }
 }
