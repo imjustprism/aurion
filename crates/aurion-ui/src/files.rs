@@ -3,8 +3,9 @@
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 /// The most entries of a folder looked at, TOML or not, so a folder of millions of files is
 /// never walked whole.
@@ -112,18 +113,58 @@ pub(crate) fn read_capped(path: &Path, most: usize) -> Result<Vec<u8>, FileError
 /// Numbers the files written beside their targets, so two writes never share one.
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
+/// The writes of one file: the number of the newest, and how many are running.
+#[derive(Debug, Default)]
+struct Ledger {
+    /// The number of the newest write issued.
+    latest: AtomicU64,
+    /// How many writes are between their start and their end; the lock is held only to
+    /// change or read it, never across a write.
+    running: Mutex<u32>,
+    /// Woken when a write ends.
+    ended: Condvar,
+}
+
 /// Hands out [`Ticket`]s for the writes of one file, each newer than the last, so a write
 /// that finishes after a newer one never lands over it.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Tickets(Arc<AtomicU64>);
+pub(crate) struct Tickets(Arc<Ledger>);
+
+/// Whether the writes running when [`Tickets::settle`] was called ended in time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Settled {
+    /// None is running.
+    Quiet,
+    /// One still ran when the time given was up.
+    TimedOut,
+}
 
 impl Tickets {
     /// Returns the ticket of a new write, which makes every earlier one stale.
     pub(crate) fn issue(&self) -> Ticket {
-        let mine = self.0.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let mine = self.0.latest.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
         Ticket {
             mine,
-            latest: Arc::clone(&self.0),
+            ledger: Arc::clone(&self.0),
+        }
+    }
+
+    /// Waits at most `most` for the writes running now to end.
+    ///
+    /// Call it after issuing the ticket of the write to make: a write that starts later sees
+    /// that ticket and never lands, and one already past its check is waited for, so the
+    /// write made after this is the last to land.
+    pub(crate) fn settle(&self, most: Duration) -> Settled {
+        let Ok(running) = self.0.running.lock() else {
+            return Settled::TimedOut;
+        };
+        match self
+            .0
+            .ended
+            .wait_timeout_while(running, most, |running| *running > 0)
+        {
+            Ok((_, waited)) if !waited.timed_out() => Settled::Quiet,
+            Ok(_) | Err(_) => Settled::TimedOut,
         }
     }
 }
@@ -133,14 +174,34 @@ impl Tickets {
 pub(crate) struct Ticket {
     /// Its number.
     mine: u64,
-    /// The number of the newest write.
-    latest: Arc<AtomicU64>,
+    /// The writes of its file.
+    ledger: Arc<Ledger>,
 }
 
 impl Ticket {
     /// Returns whether no newer write has been issued.
     fn newest(&self) -> bool {
-        self.latest.load(Ordering::SeqCst) == self.mine
+        self.ledger.latest.load(Ordering::SeqCst) == self.mine
+    }
+
+    /// Counts this write as running until the returned guard drops.
+    fn start(&self) -> Running<'_> {
+        if let Ok(mut running) = self.ledger.running.lock() {
+            *running = running.saturating_add(1);
+        }
+        Running(&self.ledger)
+    }
+}
+
+/// A write counted as running; dropping it ends the write and wakes [`Tickets::settle`].
+struct Running<'a>(&'a Ledger);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut running) = self.0.running.lock() {
+            *running = running.saturating_sub(1);
+        }
+        self.0.ended.notify_all();
     }
 }
 
@@ -167,10 +228,14 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Replaces the file at `path` with `bytes` as [`write_atomic`] does, unless a write newer
 /// than `ticket` was issued before the rename: then the bytes are dropped.
 ///
+/// The file beside the target is made new, never opened over one already there, and is
+/// removed whenever the write does not land, so a failed write leaves nothing behind.
+///
 /// # Errors
 ///
 /// The I/O error of the step that failed; the old file is then left as it was.
 pub(crate) fn write_newest(path: &Path, bytes: &[u8], ticket: &Ticket) -> std::io::Result<Written> {
+    let _running = ticket.start();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -181,15 +246,41 @@ pub(crate) fn write_newest(path: &Path, bytes: &[u8], ticket: &Ticket) -> std::i
         NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
     ));
     let temporary = PathBuf::from(temporary);
-    let mut file = std::fs::File::create(&temporary)?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    match land(file, (&temporary, path), bytes, ticket) {
+        Ok(Written::Done) => Ok(Written::Done),
+        Ok(Written::Superseded) => std::fs::remove_file(&temporary).map(|()| Written::Superseded),
+        Err(error) => {
+            if let Err(left) = std::fs::remove_file(&temporary) {
+                crate::report(&format!("{} was left behind: {left}", temporary.display()));
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Writes `bytes` to `file`, made new at `temporary`, flushes it and renames it over `path`
+/// while `ticket` is the newest write; the caller removes `temporary` when it does not land.
+///
+/// # Errors
+///
+/// The I/O error of the write, the flush or the rename.
+fn land(
+    mut file: std::fs::File,
+    (temporary, path): (&Path, &Path),
+    bytes: &[u8],
+    ticket: &Ticket,
+) -> std::io::Result<Written> {
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
     if !ticket.newest() {
-        std::fs::remove_file(&temporary)?;
         return Ok(Written::Superseded);
     }
-    std::fs::rename(&temporary, path)?;
+    std::fs::rename(temporary, path)?;
     Ok(Written::Done)
 }
 
@@ -254,6 +345,42 @@ pub(crate) mod tests {
             .collect();
         left.sort();
         assert_eq!(left, ["prefs.toml", "prefs.toml.tmp"]);
+    }
+
+    /// Checks a write that fails after its file beside the target was made, here a rename over
+    /// a folder: it errors and leaves the folder alone and nothing else.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_failed_write_leaves_nothing_behind() {
+        let dir = scratch("write-fails");
+        let path = dir.join("prefs.toml");
+        std::fs::create_dir(&path).unwrap();
+        assert!(write_atomic(&path, b"lost = 1\n").is_err());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(left.len(), 1);
+        assert!(path.is_dir());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Checks waiting for the writes of a file: one running keeps it from settling within no
+    /// time; once it ends, it settles at once.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_running_write_is_waited_for() {
+        let tickets = Tickets::default();
+        let older = tickets.issue();
+        let running = older.start();
+        let _closing = tickets.issue();
+        assert_eq!(tickets.settle(Duration::ZERO), Settled::TimedOut);
+        drop(running);
+        assert_eq!(tickets.settle(Duration::ZERO), Settled::Quiet);
+        assert!(!older.newest());
     }
 
     /// Checks the cap on files: whatever order they are listed in, the first by name are kept,

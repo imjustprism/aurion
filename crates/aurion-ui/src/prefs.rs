@@ -18,7 +18,7 @@ use strum::{IntoStaticStr, VariantArray};
 use toml::{Table, Value};
 
 use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
-use crate::files::{self, FileError, Ticket, Tickets, Written, from_word, word};
+use crate::files::{self, FileError, Settled, Ticket, Tickets, Written, from_word, word};
 use crate::material::{Material, Transparency};
 use crate::model::Pick;
 use crate::names;
@@ -312,6 +312,10 @@ fn doc_of(text: &str) -> Option<Spot> {
             .find(|spot| doc_word(*spot) == text),
     }
 }
+
+/// The longest the close waits for a write of the preferences still running, so the write
+/// it makes is the last to land; a write of a few hundred bytes takes far less.
+const SETTLE: Duration = Duration::from_secs(2);
 
 /// Returns `prefs` as the file's text.
 ///
@@ -620,7 +624,11 @@ impl Saver {
         else {
             return;
         };
-        let written = files::write_newest(&path, text.as_bytes(), &self.tickets.issue());
+        let ticket = self.tickets.issue();
+        if self.tickets.settle(SETTLE) == Settled::TimedOut {
+            crate::report(&"an earlier write of the preferences was still running at close");
+        }
+        let written = files::write_newest(&path, text.as_bytes(), &ticket);
         self.wrote(written, text);
     }
 
