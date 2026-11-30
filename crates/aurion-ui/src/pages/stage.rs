@@ -19,16 +19,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Point, Rgba, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, size,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, img, point, px, size,
 };
 
 use crate::app::Lights;
+use crate::art;
 use crate::hardware;
 use crate::icons::icon;
-use crate::kit::{
-    button::{Height, Variant, button},
-    empty::empty_state,
-};
+use crate::kit::button::{Height, Variant, button};
 use crate::leds::{self, Shown};
 use crate::model::{self, Pick};
 use crate::pages::fit::{
@@ -60,8 +58,6 @@ const CARD_BAR: f32 = 176.;
 const CARD_FAN: f32 = 76.;
 /// The size of a hub drawn on the card's fans.
 const CARD_HUB: f32 = 16.;
-/// The widest a stage message runs.
-const MESSAGE_WIDTH: f32 = 380.;
 /// The height of a single light's bar.
 const BAR_HEIGHT: f32 = 8.;
 
@@ -422,35 +418,33 @@ fn device_block(
         .into_any_element()
 }
 
-/// Returns a message on the stage: a heading over an empty state, in a plain panel block.
-fn message(title: &'static str, line: String, action: Option<Button>, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_6)
-        .max_w(px(MESSAGE_WIDTH))
-        .map(|element| block(element, cx))
-        .child(Face::Strong.apply(div(), cx).child(title))
-        .child(empty_state(line, action, cx))
-}
-
 /// Returns the quiet button `id` that searches for devices again, under a page's empty state.
 pub(crate) fn look_again(id: &'static str, cx: &Context<'_, Lights>) -> Button {
     button(
         id,
         "Look again",
-        (Variant::Ghost, Height::Compact),
-        Some(IconName::RefreshCw),
+        (Variant::Secondary, Height::Compact),
+        None,
         cx,
     )
     .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.look_again(win, cx)))
 }
 
-/// Returns the stage with no devices: what to check, alone in the middle.
+/// Returns the stage with no devices: the picture of a scan, the true status under it, and
+/// the one action that looks again.
 fn empty(cx: &Context<'_, Lights>) -> Div {
-    let again = look_again("look-again", cx);
-    let sentence = "Check that the hub's USB cable reaches the motherboard.".to_owned();
-    message("No lights found", sentence, Some(again), cx)
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(img(art::empty()).size(px(art::EMPTY_SIDE)))
+        .child(
+            Face::Ui
+                .apply(div(), cx)
+                .mt(-theme::SPACE_24)
+                .child("No supported device is connected"),
+        )
+        .child(div().mt(theme::GUTTER).child(look_again("look-again", cx)))
 }
 
 /// Returns `device`'s LED count form in a block that keeps its clicks from the stage.

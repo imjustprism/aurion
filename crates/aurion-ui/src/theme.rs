@@ -108,6 +108,9 @@ enum Ink {
 /// The text styles; there are no others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Face {
+    /// Sans Medium 20/26 in the text colour: the app's name on the settings window's About,
+    /// the one size past 13 px, and only in that window.
+    Display,
     /// Sans Medium 13/18 in the text colour: the brand, a page's title, a stage message's
     /// heading, a button's label, a selected or emphasised name.
     Strong,
@@ -128,6 +131,7 @@ impl Face {
     /// Returns the style's family, weight, size and line height in pixels, and colour.
     const fn metrics(self) -> (Family, FontWeight, f32, f32, Ink) {
         match self {
+            Self::Display => (Family::Sans, FontWeight::MEDIUM, 20., 26., Ink::Text),
             Self::Strong => (Family::Sans, FontWeight::MEDIUM, 13., 18., Ink::Text),
             Self::Ui => (Family::Sans, FontWeight::NORMAL, 13., 18., Ink::Text),
             Self::Small => (Family::Sans, FontWeight::NORMAL, 12., 16., Ink::Text2),

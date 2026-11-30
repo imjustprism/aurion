@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 use strum::VariantArray as _;
 
+use crate::about;
 use crate::actions::MAX_QUERY;
 use crate::app::{Choice, Lights, Motion};
 use crate::fade::Surface;
@@ -95,7 +96,7 @@ pub(crate) enum Setting {
 
 impl Setting {
     /// Returns the setting's category, title and the line on what it does.
-    const fn facts(self) -> (Category, &'static str, &'static str) {
+    pub(crate) const fn facts(self) -> (Category, &'static str, &'static str) {
         match self {
             Self::Theme => (
                 Category::Appearance,
@@ -499,11 +500,27 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
                 }))
                 .into_any_element()
         }
-        Setting::Version => value(env!("CARGO_PKG_VERSION").into()),
-        Setting::Interface => value("GPUI through gpui-kit 0.11.0".into()),
-        Setting::Fonts => value("IBM Plex, SIL OFL 1.1".into()),
-        Setting::Icons => value("Drawn for Aurion; the toolkit's own: Lucide, ISC".into()),
-        Setting::Devices => value("Samples".into()),
+        Setting::Version
+        | Setting::Interface
+        | Setting::Fonts
+        | Setting::Icons
+        | Setting::Devices => value(fact(setting).unwrap_or_default().into()),
+    }
+}
+
+/// Returns the value of an About fact, or `None` for a setting with a control.
+pub(crate) const fn fact(setting: Setting) -> Option<&'static str> {
+    match setting {
+        Setting::Version => Some(env!("CARGO_PKG_VERSION")),
+        Setting::Interface => Some("GPUI through gpui-kit 0.11.0"),
+        Setting::Fonts => Some("IBM Plex Sans and Mono, OFL 1.1"),
+        Setting::Icons => Some("Drawn for Aurion; the toolkit's own: Lucide, ISC"),
+        Setting::Devices => Some("Samples"),
+        Setting::Theme
+        | Setting::Material
+        | Setting::Transparency
+        | Setting::ReduceMotion
+        | Setting::Preferences => None,
     }
 }
 
@@ -607,9 +624,36 @@ fn row(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(div().flex_shrink_0().child(control(setting, screen, cx)))
 }
 
+/// What the settings window shows at its right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shows {
+    /// The About page: the banner, the mark and name, and the facts.
+    About,
+    /// The rows of the settings shown.
+    Rows,
+}
+
+/// Returns what the window shows with `category` chosen and `query` in the search: the
+/// About page while About is chosen and nothing is searched for, else rows.
+fn page_of(category: Category, query: &str) -> Shows {
+    match (category, query.trim().is_empty()) {
+        (Category::About, true) => Shows::About,
+        (Category::About, false) | (Category::Appearance | Category::General, _) => Shows::Rows,
+    }
+}
+
 /// Returns the column of the settings shown: each group's name, then its rows; or a line
 /// saying nothing matches.
 fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let column = div()
+        .id("settings-rows")
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .overflow_y_scroll();
+    if page_of(screen.settings.category, query) == Shows::About {
+        return column.child(about::page(cx));
+    }
     let groups = shown(screen.settings.category, query);
     let none = groups.is_empty().then(|| {
         Face::Small
@@ -617,12 +661,7 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
             .text_color(pal(cx).text_3)
             .child("No setting matches the search.")
     });
-    div()
-        .id("settings-rows")
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .overflow_y_scroll()
+    column
         .px(theme::SPACE_24)
         .py(theme::SPACE_12)
         .children(none)
@@ -794,6 +833,20 @@ mod tests {
                 vec!["Version", "Interface", "Fonts", "Icons", "Devices"]
             )]
         );
+    }
+
+    /// Checks what the right side shows: the About page only for About with a blank search.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn about_has_its_own_page() {
+        assert_eq!(page_of(Category::About, " "), Shows::About);
+        assert_eq!(page_of(Category::About, "font"), Shows::Rows);
+        assert_eq!(page_of(Category::General, ""), Shows::Rows);
+        assert_eq!(fact(Setting::Devices), Some("Samples"));
+        assert_eq!(fact(Setting::Theme), None);
     }
 
     /// Checks what a hover redraws: only the settings window when it is in it, else the app.
