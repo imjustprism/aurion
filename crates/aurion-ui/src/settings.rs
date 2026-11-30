@@ -563,6 +563,7 @@ fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEl
                 .child(settings_column(screen, &query, cx)),
         )
         .into_any_element();
+    screen.keep_prefs(cx);
     if screen.fades.take_moving(Surface::Settings) {
         live::ask_frame(&screen.live, crate::pace::FULL, window);
     }

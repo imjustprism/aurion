@@ -41,7 +41,7 @@ use crate::nav::Nav;
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::panel::Panel;
-use crate::prefs::{Prefs, Saver};
+use crate::prefs::{Prefs, Saver, WindowPlace};
 use crate::profiles::Shelf;
 use crate::settings::SettingsState;
 use crate::setup::SetupForm;
@@ -340,6 +340,8 @@ pub(crate) struct Lights {
     pub(crate) app_menu: Option<Anchor>,
     /// The settings window's state.
     pub(crate) settings: SettingsState,
+    /// Where the main window was when last drawn, which the preferences keep.
+    pub(crate) place: Option<WindowPlace>,
     /// Where the last strip button was pressed, for a menu its action opens there.
     pub(crate) pressed: Option<Anchor>,
     /// The command palette while it is open.
@@ -431,9 +433,10 @@ fn subscriptions(
 /// Writes the preferences due when the window closes, and closes the settings window with it.
 fn flush_on_close(window: &Window, cx: &Context<'_, Lights>) {
     let lights = cx.weak_entity();
-    window.on_window_should_close(cx, move |_, cx| {
+    window.on_window_should_close(cx, move |window, cx| {
         lights
             .update(cx, |lights, cx| {
+                lights.place_window(window);
                 lights.flush_prefs();
                 lights.close_settings(cx);
             })
@@ -518,6 +521,7 @@ impl Lights {
             app_menu: None,
             settings: SettingsState::default(),
             pressed: None,
+            place: None,
             finder: None,
             _subscriptions: subscriptions,
         };
@@ -974,7 +978,8 @@ impl Render for Lights {
         if self.fades.take_moving(Surface::Main) || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }
-        self.keep_prefs(window, cx);
+        self.place_window(window);
+        self.keep_prefs(cx);
         root
     }
 }

@@ -359,8 +359,10 @@ pub(crate) struct Saver {
     path: Option<PathBuf>,
     /// The text last written, or due to be.
     written: Option<String>,
-    /// The text due to be written and the timer that writes it.
-    pending: Option<(String, Task<()>)>,
+    /// The text due to be written.
+    pending: Option<String>,
+    /// The timer that writes the text due, dropped (and so cancelled) when a newer one starts.
+    timer: Option<Task<()>>,
     /// Whether a write has failed, so the failure is reported once.
     failed: bool,
     /// The file as the user is shown it, the account's folders written as `%APPDATA%` or
@@ -454,10 +456,14 @@ impl Saver {
         self.path.as_ref().map(|_| self.shown.as_str())
     }
 
-    /// Returns whether the preferences are kept: off, not written yet, saved, or failing.
+    /// Returns whether the preferences are kept: off, not written yet (also while a change
+    /// waits to be written), saved, or failing.
     pub(crate) fn saving(&self) -> Saving<'_> {
         match (&self.path, &self.outcome) {
             (None, _) => Saving::Off,
+            (Some(_), Outcome::Saved | Outcome::NotWritten) if self.pending.is_some() => {
+                Saving::NotWritten
+            }
             (Some(_), Outcome::NotWritten) => Saving::NotWritten,
             (Some(_), Outcome::Saved) => Saving::Saved,
             (Some(_), Outcome::Failed(cause)) => Saving::Failed(cause),
@@ -466,20 +472,14 @@ impl Saver {
 }
 
 impl Lights {
-    /// Returns the preferences the app shows now in `window`.
-    pub(crate) fn prefs(&self, window: &Window) -> Prefs {
+    /// Returns the preferences the app shows now, the main window where it was last drawn.
+    pub(crate) fn prefs(&self) -> Prefs {
         let theme = match self.choice {
             Choice::System => SYSTEM.to_owned(),
             Choice::Theme(id) => self
                 .themes
                 .get(id)
                 .map_or_else(|| Prefs::default().theme, |theme| theme.name.to_string()),
-        };
-        let (bounds, state) = match window.window_bounds() {
-            WindowBounds::Windowed(bounds) => (bounds, WindowState::Windowed),
-            WindowBounds::Maximized(bounds) | WindowBounds::Fullscreen(bounds) => {
-                (bounds, WindowState::Maximised)
-            }
         };
         Prefs {
             theme,
@@ -494,7 +494,7 @@ impl Lights {
                     Doc::Effects | Doc::Effect(_) | Doc::Layout => Pick::All,
                 },
             },
-            window: Some(WindowPlace { bounds, state }),
+            window: self.place,
             profile: self
                 .shelf
                 .active
@@ -546,61 +546,81 @@ impl Lights {
         }
     }
 
+    /// Notes where the main `window` is now, which the preferences keep.
+    pub(crate) fn place_window(&mut self, window: &Window) {
+        let (bounds, state) = match window.window_bounds() {
+            WindowBounds::Windowed(bounds) => (bounds, WindowState::Windowed),
+            WindowBounds::Maximized(bounds) | WindowBounds::Fullscreen(bounds) => {
+                (bounds, WindowState::Maximised)
+            }
+        };
+        self.place = Some(WindowPlace { bounds, state });
+    }
+
     /// Schedules the preferences to be written [`WRITE_DELAY`] from now when they differ from
-    /// what was last written; a later change before then takes the earlier one's place.
-    pub(crate) fn keep_prefs(&mut self, window: &Window, cx: &Context<'_, Self>) {
-        if self.saver.path.is_none() {
-            return;
-        }
-        let prefs = self.prefs(window);
-        if self.saver.last.as_ref() == Some(&prefs) {
-            return;
-        }
-        let Ok(text) = to_toml(&prefs) else {
+    /// what was last written; a later change before then takes the earlier one's place. Either
+    /// window's render calls it, so a change made in the settings window is kept too.
+    pub(crate) fn keep_prefs(&mut self, cx: &Context<'_, Self>) {
+        let Some((path, text)) = self.saver.queue(self.prefs()) else {
             return;
         };
-        self.saver.last = Some(prefs);
-        let Some(path) = self.saver.path.clone() else {
-            return;
-        };
-        if self.saver.written.as_ref() == Some(&text) {
-            return;
-        }
-        self.saver.written = Some(text.clone());
-        let due = text.clone();
         let task = cx.spawn(async move |this, app| {
             app.background_executor().timer(WRITE_DELAY).await;
+            let due = text.clone();
             let written = app
                 .background_executor()
                 .spawn(async move { files::write_atomic(&path, due.as_bytes()) })
                 .await;
             this.update(app, |this, view| {
-                if let Some((sent, _)) = this.saver.pending.take() {
-                    this.saver.wrote(written, sent);
+                if this.saver.pending.as_ref() == Some(&text) {
+                    this.saver.pending = None;
+                    this.saver.wrote(written, text);
                 }
                 view.notify();
             })
             .unwrap_or_default();
         });
-        self.saver.pending = Some((text, task));
+        self.saver.timer = Some(task);
     }
 
-    /// Writes the preferences due to be written, or those whose write failed, at once, as the
-    /// window closes.
+    /// Writes the preferences as they are now, or those whose write failed, at once, as the
+    /// app closes: a change no render has queued yet is written too.
     pub(crate) fn flush_prefs(&mut self) {
-        let due = self.saver.pending.take().map(|(text, _)| text);
-        let (Some(path), Some(text)) = (
-            self.saver.path.clone(),
-            due.or_else(|| self.saver.unsaved.take()),
-        ) else {
-            return;
-        };
-        let written = files::write_atomic(&path, text.as_bytes());
-        self.saver.wrote(written, text);
+        self.saver.queue(self.prefs());
+        self.saver.flush();
     }
 }
 
 impl Saver {
+    /// Queues `prefs` to be written when they differ from those last written, and returns
+    /// the file and the text to write; `None` when nothing is kept or nothing changed.
+    fn queue(&mut self, prefs: Prefs) -> Option<(PathBuf, String)> {
+        let path = self.path.clone()?;
+        if self.last.as_ref() == Some(&prefs) {
+            return None;
+        }
+        let text = to_toml(&prefs).ok()?;
+        self.last = Some(prefs);
+        if self.written.as_ref() == Some(&text) {
+            return None;
+        }
+        self.written = Some(text.clone());
+        self.pending = Some(text.clone());
+        Some((path, text))
+    }
+
+    /// Writes the text due, or the text whose write failed, at once, cancelling the timer.
+    fn flush(&mut self) {
+        self.timer = None;
+        let due = self.pending.take();
+        let (Some(path), Some(text)) = (self.path.clone(), due.or_else(|| self.unsaved.take()))
+        else {
+            return;
+        };
+        let written = files::write_atomic(&path, text.as_bytes());
+        self.wrote(written, text);
+    }
+
     /// Records how the write of `text` went, so the Settings page says it: saved, or failed
     /// with `text` kept to write again on the next change or on close; and reports the first
     /// write that failed, once.
@@ -840,6 +860,29 @@ mod tests {
         assert_eq!(saver.saving(), Saving::Saved);
         assert_eq!(saver.unsaved, None);
         assert_eq!(Saver::new(None).saving(), Saving::Off);
+    }
+
+    /// Checks that closing writes what the app shows now, though no render queued it, and
+    /// that the save state says not written while a change waits, never saved.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn closing_writes_what_no_render_queued() {
+        let dir = scratch("prefs-close");
+        let mut saver = Saver::new(Some(&dir));
+        saver.wrote(Ok(()), "older".to_owned());
+        assert_eq!(saver.saving(), Saving::Saved);
+        assert!(saver.queue(changed()).is_some());
+        assert_eq!(saver.saving(), Saving::NotWritten);
+        assert!(saver.queue(changed()).is_none());
+        saver.flush();
+        assert_eq!(saver.saving(), Saving::Saved);
+        let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(text.contains("theme = \"Light\""), "{text}");
+        assert!(text.contains("motion = \"reduced\""), "{text}");
+        assert!(Saver::new(None).queue(changed()).is_none());
     }
 
     /// Checks the folders a shown path will not name: an empty, a relative and a root
