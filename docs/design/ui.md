@@ -8,43 +8,54 @@ to an icon rail, with timed hover fades of our own; no marker bars or nav fills,
 crisper icons; and a component kit with a denser layout. Sections 1 to 3 are kept as written and
 describe the first direction; sections 4 to 8 describe the build as it is now and govern.
 
-**Shell, 2026-11-30 (round five, governs over round four where they differ).** The owner
-asked for a calmer shell after the grok.com sidebar (a sheet with a rounded corner under the
-top bar, more icons top and bottom) and then for Zed's density: slim icon rows, an app menu
-and a settings window of its own. Aurion takes the structure, not their assets or words:
+**Shell, 2026-11-30 (round five and its follow-up, governs over round four where they
+differ).** The owner asked for a calmer shell with more icons top and bottom, then for Zed's
+density (slim icon rows, an app menu, a settings window of its own), and then for every
+control to sit where its scope is. Aurion takes the structure, not their assets or words:
 
-- **One sheet.** The titlebar and sidebar share the window tone (`panel`) with no line. The
-  page and the inspector sit on one sheet in the `center` colour (`centre::sheet`), its
-  top-left corner rounded (`RADIUS_CARD`, 12) where it meets the titlebar and sidebar, a 1 px
-  `border` hairline on its top and left, its right and bottom running to the window's edges.
-  The page card is gone: the lights and the Layout canvas fill the page body edge to edge on
-  the stage colour, every other page sits on the sheet itself (`centre::body_in` gives the
-  body's size). Only the top-left corner is rounded: the others meet the window's own edges.
-- **Titlebar icon groups.** Left: the app menu's button, the mark and "Aurion", the profile
-  chooser, the sample label. Right, before the window buttons: the command palette, the
-  sidebar's toggle and the inspector's (`titlebar::shortcuts`), 24 px ghost buttons with
-  16 px icons, each toggle bright while its panel is open, every tooltip with its shortcut.
-- **Sidebar footer strip.** At the sidebar's bottom, icons only: Settings (bright while its
-  window is open) and the theme switch, Light from a dark theme and Dark from a light one
-  (`Action::theme_switch`, `left::footer_actions`). On the rail the strip wraps into the
-  icon column. A full-width bottom bar was rejected: it would cut the sheet's bottom and
-  bring back the status bar the owner removed. No status text sits in it.
-- **App menu** (`titlebar::app_menu_actions`): Open settings (Ctrl+,); the theme switch and
-  the command palette; the two panel toggles; Quit Aurion, which writes what is due first.
-  Rows show their shortcut muted at the right; groups are split by a hairline. Every row,
-  button and tooltip reads its icon, words and keys from the action table (`actions.rs`).
+- **One surface, a rounded window.** The titlebar, sidebar, page and inspector are one
+  continuous surface on the window's tone (`panel`); areas are told apart by space, not by
+  an inner sheet, edge or tone of their own (an inner rounded sheet was tried and removed:
+  the owner meant the whole app to be one rounded shape). The rounding is the window's own:
+  Windows 11 rounds all four corners of the window natively, with gpui's custom titlebar
+  (the window keeps its caption and sizing frame styles), checked on the real desktop
+  (`m8-corner.png`); no code or OS call was needed. The lights and the Layout canvas fill the
+  page body edge to edge on the stage colour (`centre::body_in` gives its size).
+- **Where a control lives: its scope.** Window-level things sit in the titlebar: the app
+  menu's button at the left; at the right, before the window buttons, the page shortcuts
+  (Devices, Effects, Layout), the panel toggles, the command palette (`titlebar::TOP`).
+  App-level preferences sit in the sidebar's footer: Settings and About, the theme switch
+  and reduced LED animation, the profile menu (`left::footer_actions`). What acts on the
+  page shown sits in its header (today only the frame rate with `--fps`); what acts on the
+  selection sits in the inspector (its Lighting and Details tabs). No action is in two
+  strips; the app menu and the command palette may list anything.
+- **Inside a strip** (`kit::icon_button::strip`): navigation, then toggles, then tools;
+  24 px buttons with 16 px icons, 2 px apart in a group and 12 px between groups; the same
+  6 px from the window's edge at both ends of the titlebar and 12 px in from the sidebar's
+  edges in the footer, which wraps into the icon column on the rail. A button shows in the
+  selected tone while its page is shown, its panel, popover or window is open, or its
+  setting is on (`Action::state`); no marker bar. Every button, row and tooltip reads its
+  icon, words and shortcut from the action table (`actions.rs`).
+- **Menus and option rows.** One 28 px row height; icon and label at the left, the shortcut
+  as small muted text at the right (`kit::kbd::shortcut`, in menus and the command palette;
+  tooltips keep the key cap); related items grouped and split by one hairline; destructive
+  or exit items last (Delete in the profile menu, Quit in the app menu). The app menu: About
+  and Open settings (Ctrl+,); the theme switch and reduced animation; the command palette
+  and the profile menu; the panel toggles; Quit Aurion, which writes what is due first.
 - **Settings window** (`settings.rs`), replacing the Settings page and its navigation entry:
   its own window (760 x 560, at least 600 x 420) with the same titlebar treatment, a search
-  field and the categories (Appearance, General, About) at the left, and on a sheet each
+  field and the categories (Appearance, General, About) at the left and, at the right, each
   setting as a row: title, a muted line on what it does, its control or value at the right,
   a soft hairline under it. The rows are one table (`settings::Setting`); a blank search shows
   the chosen category, a query shows every row whose title or line holds it, ignoring case,
   its first 64 characters looked at (`settings::shown`). The controls run the same commands as
   before, so the preferences keep one writer; the preferences row shows the file and whether
-  the last write took. Ctrl+, , the footer button and the app menu open it or bring it to
-  the front; there is never a second one, and closing the main window closes it.
+  the last write took. Ctrl+, , the footer, About and the app menu open it or bring it to the
+  front; there is never a second one, and closing the main window closes it.
 - **Pages.** Devices, Effects and Layout (Ctrl+1 to Ctrl+3); every page has the inspector.
   A preferences file naming the old `settings` page opens All lights.
+- **The mark** beside "Aurion" is one file, `crates/aurion-ui/assets/mark.svg`, drawn in the
+  accent (`icons::MARK`); replacing it is one file change. The executable has no icon yet.
 
 **Restyle, 2026-11-30 (round four, governs).** The owner found the docked build too like the
 Zed editor and asked for something "more modern and minimal but clean", then "more greyish,
@@ -324,7 +335,7 @@ theme (`palette::BLACK`, listed after Dark, its name taken like every built-in's
 first Dark's near-black values exactly, so that look stays one choice away; Midnight is the
 blue-tinted theme.
 
-- **The stage is dark in every theme**, the page card on the stage colour. Everything drawn on the stage or the Layout canvas (placeholders,
+- **The stage is dark in every theme**, the page body on the stage colour. Everything drawn on the stage or the Layout canvas (placeholders,
   messages, the count form, device blocks, badges) is built with the stage palette
   (`palette::on_stage`, `palette::stage_palette`): a dark theme's own, and on a light theme
   "Dark" on the theme's stage colour, so no light card glares on the dark ground. The stage's own colours (`LED_OFF #1A1A1A`, `STAGE_LINE #3A3A3A`) and the
@@ -385,15 +396,16 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
 - **Heights.** Titlebar 32, page header 64, the inspector's header 64 (its control on the title's line); rows (list, menu,
   option) 28; key-value rows and section headers 24; compact buttons and icon buttons 24; form
   buttons 28; inputs, select triggers and segmented controls 28; badges and key caps 18.
-- **Icons.** The icons seen most (navigation, the titlebar and footer strips, the page header:
-  search, both panel toggles, devices, effects, layout, settings, theme, info, pause) are drawn
-  for Aurion on a 16 unit grid with a 1.2 unit stroke, round caps and joins, straight lines on
-  pixel centres and few inner details (`crates/aurion-ui/assets/icons`, served by `icons.rs`
-  under the name of the Lucide icon each stands for, so `IconName` stays the one table). Every
-  other icon is Lucide (ISC) with its stroke served at 1.5. Sizes: 16 px in the navigation,
-  rows, headers and the titlebar, 14 px inside buttons, selects and menus.
+- **Icons.** One style, "B1", chosen by the owner: a thin rounded line, 1.2 unit stroke, round
+  caps and joins, on a 16 unit grid, `currentColor`, straight lines on pixel centres and few
+  inner details. Every icon the app shows is an original drawing for Aurion in
+  `crates/aurion-ui/assets/icons`: the sixteen B1 glyphs by the designer agent (settings is
+  drawn as sliders, devices as a chip, profile as stacked layers) and the rest drawn after
+  them. `icons.rs` serves each under the name of the icon it stands for, so `IconName` stays
+  the one table; the component bundle (Lucide, ISC, its stroke served at 1.5) is only reached
+  by icons the toolkit draws by itself. One size: 16 px everywhere.
 - **Space.** 2, 4, 6, 8, 12, 16, 24. At least 6 px between two controls; 12 px section
-  padding; the 16 px gutter round the page card and in its header; 8 px panel insets.
+  padding; the 16 px gutter in the page header; 8 px panel insets.
 - **Radii.** One scale: 6 for badges, key caps, swatches and segments; 8 for buttons, icon
   buttons, inputs, selects, segmented trays, rows and tooltips; 12 for cards, menus, popovers
   and stage blocks.
@@ -474,8 +486,9 @@ each device's readiness (`centre::effects_line`); an effect's options; on Settin
 the last write succeeded ("Preferences saved", "Preferences not written yet", or the cause; a
 failed write is tried again on the next change and when the window closes)
 or the last failed write's cause, the file itself a row of About, the account's folders shown
-as `%APPDATA%` or `%USERPROFILE%` (`prefs::shown_path`). Show details and Reduce LED animation
-sit at the right. Bodies, each in the page card:
+as `%APPDATA%` or `%USERPROFILE%` (`prefs::shown_path`). Since round five the header holds
+no buttons (see the top of this file), and the Settings line moved to the settings window.
+Bodies, on the window's one surface since round five:
 
 - **Stage** (All lights or one device): the selected lights drawn flat. A device that lights is
   drawn from its zones, whatever its kind: a column per zone of fans with its real number of
@@ -501,7 +514,7 @@ sit at the right. Bodies, each in the page card:
   same check. Only a ready device's effect is marked (`lighting::shown_of`).
 - **Effect**: a live preview on a fan and a strip, a badge saying how many devices use it, one
   line on what it looks like, and Apply to all devices; the name is the header's.
-- **Layout**: the canvas is the page card itself, one dark surface on the stage palette in
+- **Layout**: the canvas is the page body itself, one dark surface on the stage palette in
   every theme, with the line and Reset layout in a quiet footer on it; the canvas fills the
   card less its 12 px padding and that footer; the
   layout space (560 x 400 units, grown on a side only to hold a device box larger than that,
@@ -525,8 +538,7 @@ sit at the right. Bodies, each in the page card:
   every device afresh. The line under the canvas says what
   to do and whether the current effect runs across the whole layout, so the lights show the
   result while a device is dragged.
-- **Settings** is a window of its own since round five (see the top of this file); the
-  header's actions are details on the lights only and pause on every page (`Doc::actions`).
+- **Settings** is a window of its own since round five (see the top of this file).
 
 ### 5.4 Right dock
 
@@ -672,6 +684,14 @@ fade mid-way), `ws-kit.png`; `ws-settings-light.png`, `ws-hub-solid-light.png`;
 before and after the 1.5 stroke).
 
 ---
+
+Round five follow-up shots are `target/ui-shots/m8-*.png`, 1180 x 760 unless named `min`
+(1040 x 680), Dark unless named: `m8-dark-all.png`, `m8-black-all.png`, `m8-light-all.png`,
+`m8-paper-all.png`, `m8-min-dark-all.png`, `m8-sidebar-collapsed.png`, `m8-app-menu.png`,
+`m8-profile-menu.png` (opened from the footer), `m8-settings-window.png` (opened by Ctrl+,),
+`m8-settings-theme-open.png` (the theme select open in it), `m8-main-settings.png`,
+`m8-icons.png` (titlebar, navigation and footer at 400%) and `m8-corner.png` (the window's
+four corners on the real desktop, Dark above, Light below).
 
 Round five (shell) shots are `target/ui-shots/m7-*.png`, 1180 x 760 unless named `min` (1040
 x 680), Dark unless named: `m7-dark-all.png`, `-device.png` (the hub), `-effects.png`,
@@ -850,7 +870,7 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` and its body
   function, matched in `centre.rs` with its title, facts line and card colour; its word in
   `prefs::doc_word` and in the plain-word list of `prefs::doc_of` (a page left out of it is
-  never restored); its entry in `Doc::nav`, `Doc::inspector` and `Doc::actions`; its list in
+  never restored); its entry in `Doc::nav` and its `Action::Go` in the titlebar strip (`titlebar::TOP`); its list in
   `left.rs` if it has one.
 - **A theme field.** Add the field to the `palette!` list in `crates/aurion-ui/src/palette.rs`
   and its value in `DARK` and `LIGHT`; theme files can set it at once.
