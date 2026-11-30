@@ -18,7 +18,7 @@ use strum::{IntoStaticStr, VariantArray};
 use toml::{Table, Value};
 
 use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
-use crate::files::{self, FileError, from_word, word};
+use crate::files::{self, FileError, Ticket, Tickets, Written, from_word, word};
 use crate::model::Pick;
 use crate::names;
 use crate::pages::layout::units;
@@ -363,6 +363,8 @@ pub(crate) struct Saver {
     pending: Option<String>,
     /// The timer that writes the text due, dropped (and so cancelled) when a newer one starts.
     timer: Option<Task<()>>,
+    /// The tickets of the writes, so a write still in flight never lands over a newer one.
+    tickets: Tickets,
     /// Whether a write has failed, so the failure is reported once.
     failed: bool,
     /// The file as the user is shown it, the account's folders written as `%APPDATA%` or
@@ -561,7 +563,7 @@ impl Lights {
     /// what was last written; a later change before then takes the earlier one's place. Either
     /// window's render calls it, so a change made in the settings window is kept too.
     pub(crate) fn keep_prefs(&mut self, cx: &Context<'_, Self>) {
-        let Some((path, text)) = self.saver.queue(self.prefs()) else {
+        let Some((path, text, ticket)) = self.saver.queue(self.prefs()) else {
             return;
         };
         let task = cx.spawn(async move |this, app| {
@@ -569,7 +571,7 @@ impl Lights {
             let due = text.clone();
             let written = app
                 .background_executor()
-                .spawn(async move { files::write_atomic(&path, due.as_bytes()) })
+                .spawn(async move { files::write_newest(&path, due.as_bytes(), &ticket) })
                 .await;
             this.update(app, |this, view| {
                 if this.saver.pending.as_ref() == Some(&text) {
@@ -594,7 +596,7 @@ impl Lights {
 impl Saver {
     /// Queues `prefs` to be written when they differ from those last written, and returns
     /// the file and the text to write; `None` when nothing is kept or nothing changed.
-    fn queue(&mut self, prefs: Prefs) -> Option<(PathBuf, String)> {
+    fn queue(&mut self, prefs: Prefs) -> Option<(PathBuf, String, Ticket)> {
         let path = self.path.clone()?;
         if self.last.as_ref() == Some(&prefs) {
             return None;
@@ -606,7 +608,7 @@ impl Saver {
         }
         self.written = Some(text.clone());
         self.pending = Some(text.clone());
-        Some((path, text))
+        Some((path, text, self.tickets.issue()))
     }
 
     /// Writes the text due, or the text whose write failed, at once, cancelling the timer.
@@ -617,16 +619,17 @@ impl Saver {
         else {
             return;
         };
-        let written = files::write_atomic(&path, text.as_bytes());
+        let written = files::write_newest(&path, text.as_bytes(), &self.tickets.issue());
         self.wrote(written, text);
     }
 
     /// Records how the write of `text` went, so the Settings page says it: saved, or failed
     /// with `text` kept to write again on the next change or on close; and reports the first
     /// write that failed, once.
-    fn wrote(&mut self, written: std::io::Result<()>, text: String) {
+    fn wrote(&mut self, written: std::io::Result<Written>, text: String) {
         match written {
-            Ok(()) => {
+            Ok(Written::Superseded) => {}
+            Ok(Written::Done) => {
                 self.outcome = Outcome::Saved;
                 self.unsaved = None;
             }
@@ -856,7 +859,7 @@ mod tests {
         assert_eq!(saver.saving(), Saving::Failed("disk full"));
         assert_eq!(saver.unsaved.as_deref(), Some("a"));
         assert_eq!(saver.written, None);
-        saver.wrote(Ok(()), "b".to_owned());
+        saver.wrote(Ok(Written::Done), "b".to_owned());
         assert_eq!(saver.saving(), Saving::Saved);
         assert_eq!(saver.unsaved, None);
         assert_eq!(Saver::new(None).saving(), Saving::Off);
@@ -872,7 +875,7 @@ mod tests {
     fn closing_writes_what_no_render_queued() {
         let dir = scratch("prefs-close");
         let mut saver = Saver::new(Some(&dir));
-        saver.wrote(Ok(()), "older".to_owned());
+        saver.wrote(Ok(Written::Done), "older".to_owned());
         assert_eq!(saver.saving(), Saving::Saved);
         assert!(saver.queue(changed()).is_some());
         assert_eq!(saver.saving(), Saving::NotWritten);

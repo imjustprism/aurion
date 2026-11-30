@@ -3,6 +3,8 @@
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The most entries of a folder looked at, TOML or not, so a folder of millions of files is
 /// never walked whole.
@@ -107,24 +109,88 @@ pub(crate) fn read_capped(path: &Path, most: usize) -> Result<Vec<u8>, FileError
     Ok(bytes)
 }
 
+/// Numbers the files written beside their targets, so two writes never share one.
+static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
+
+/// Hands out [`Ticket`]s for the writes of one file, each newer than the last, so a write
+/// that finishes after a newer one never lands over it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Tickets(Arc<AtomicU64>);
+
+impl Tickets {
+    /// Returns the ticket of a new write, which makes every earlier one stale.
+    pub(crate) fn issue(&self) -> Ticket {
+        let mine = self.0.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        Ticket {
+            mine,
+            latest: Arc::clone(&self.0),
+        }
+    }
+}
+
+/// One write's place among the writes of its file.
+#[derive(Clone, Debug)]
+pub(crate) struct Ticket {
+    /// Its number.
+    mine: u64,
+    /// The number of the newest write.
+    latest: Arc<AtomicU64>,
+}
+
+impl Ticket {
+    /// Returns whether no newer write has been issued.
+    fn newest(&self) -> bool {
+        self.latest.load(Ordering::SeqCst) == self.mine
+    }
+}
+
+/// What became of a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// The file holds the bytes.
+    Done,
+    /// A newer write was issued first, so these bytes were dropped and the file left alone.
+    Superseded,
+}
+
 /// Replaces the file at `path` with `bytes` whole or not at all: they are written to a file
-/// beside it and flushed, which is then renamed over it. The folder is made when missing.
+/// of their own beside it and flushed, which is then renamed over it. The folder is made
+/// when missing.
 ///
 /// # Errors
 ///
 /// The I/O error of the step that failed; the old file is then left as it was.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_newest(path, bytes, &Tickets::default().issue()).map(|_| ())
+}
+
+/// Replaces the file at `path` with `bytes` as [`write_atomic`] does, unless a write newer
+/// than `ticket` was issued before the rename: then the bytes are dropped.
+///
+/// # Errors
+///
+/// The I/O error of the step that failed; the old file is then left as it was.
+pub(crate) fn write_newest(path: &Path, bytes: &[u8], ticket: &Ticket) -> std::io::Result<Written> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
+    temporary.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
+    ));
     let temporary = PathBuf::from(temporary);
     let mut file = std::fs::File::create(&temporary)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    std::fs::rename(&temporary, path)
+    if !ticket.newest() {
+        std::fs::remove_file(&temporary)?;
+        return Ok(Written::Superseded);
+    }
+    std::fs::rename(&temporary, path)?;
+    Ok(Written::Done)
 }
 
 /// Returns the value of `T` whose word, as its `&'static str` gives it, is `word`.
@@ -159,6 +225,35 @@ pub(crate) mod tests {
         }
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// Checks that writes never share a file beside their target, so a folder left at the
+    /// old shared name does not stop a write, and that a stale write leaves the newer file
+    /// and nothing else behind.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_stale_write_never_lands_over_a_newer_one() {
+        let dir = scratch("write-newest");
+        let path = dir.join("prefs.toml");
+        std::fs::create_dir(dir.join("prefs.toml.tmp")).unwrap();
+        let tickets = Tickets::default();
+        let older = tickets.issue();
+        let newer = tickets.issue();
+        assert_eq!(write_newest(&path, b"new", &newer).unwrap(), Written::Done);
+        assert_eq!(
+            write_newest(&path, b"old", &older).unwrap(),
+            Written::Superseded
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["prefs.toml", "prefs.toml.tmp"]);
     }
 
     /// Checks the cap on files: whatever order they are listed in, the first by name are kept,
