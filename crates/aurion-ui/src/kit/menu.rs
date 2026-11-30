@@ -41,11 +41,21 @@ pub(crate) enum Anchor {
 
 impl Anchor {
     /// Returns where `event` opens a menu from: the button's bottom-left from the keyboard,
-    /// else the press.
+    /// else where the press went down.
     pub(crate) fn of(event: &ClickEvent) -> Self {
         match event {
             ClickEvent::Keyboard(_) => Self::Under(event.position()),
-            ClickEvent::Mouse(_) | ClickEvent::Touch(_) => Self::Press(event.position()),
+            ClickEvent::Mouse(click) => Self::Press(click.down.position),
+            ClickEvent::Touch(_) => Self::Press(event.position()),
+        }
+    }
+
+    /// Returns whether a click from here opens its menu: not when the same press, which went
+    /// down at `dismissed`, just closed it, so a press on an open menu's button closes it.
+    pub(crate) fn reopens(self, dismissed: Option<Point<Pixels>>) -> bool {
+        match (self, dismissed) {
+            (Self::Press(at), Some(closed)) => at != closed,
+            (Self::Press(_) | Self::Under(_), _) => true,
         }
     }
 
@@ -102,8 +112,9 @@ pub(crate) fn menu(
             .snap_to_window_with_margin(theme::SPACE_8)
             .child(
                 popover(which, screen, cx)
-                    .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         close(this);
+                        this.dismissed = Some(event.position);
                         cx.notify();
                     }))
                     .children(rows),
@@ -118,6 +129,21 @@ mod tests {
     use gpui_kit::px;
 
     use super::*;
+
+    /// Checks that a press on an open menu's button, which closed the menu as it went down,
+    /// leaves it closed, while another press or the keyboard opens it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_press_on_the_open_menus_button_closes_it() {
+        let here = point(px(18.), px(16.));
+        assert!(!Anchor::Press(here).reopens(Some(here)));
+        assert!(Anchor::Press(here).reopens(Some(point(px(400.), px(300.)))));
+        assert!(Anchor::Press(here).reopens(None));
+        assert!(Anchor::Under(here).reopens(Some(here)));
+    }
 
     /// Checks that a menu opens a whole row under the press, so a press at a row's very top
     /// still leaves the row's label in view.

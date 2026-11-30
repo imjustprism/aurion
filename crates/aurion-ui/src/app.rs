@@ -338,6 +338,9 @@ pub(crate) struct Lights {
     pub(crate) chooser: Chooser,
     /// The app menu while it is open, and where.
     pub(crate) app_menu: Option<Anchor>,
+    /// Where the press that last closed a menu went down, so the same press on the menu's
+    /// button does not open it again.
+    pub(crate) dismissed: Option<Point<Pixels>>,
     /// The settings window's state.
     pub(crate) settings: SettingsState,
     /// Where the main window was when last drawn, which the preferences keep.
@@ -517,6 +520,7 @@ impl Lights {
             shelf: boot.shelf,
             chooser: Chooser::default(),
             app_menu: None,
+            dismissed: None,
             settings: SettingsState::default(),
             place: None,
             finder: None,

@@ -98,7 +98,10 @@ fn menu_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
         cx,
     )
     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-        this.app_menu = Some(Anchor::of(event));
+        let at = Anchor::of(event);
+        if at.reopens(this.dismissed.take()) {
+            this.app_menu = Some(at);
+        }
         cx.notify();
     }))
 }

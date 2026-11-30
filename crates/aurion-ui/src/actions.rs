@@ -229,7 +229,10 @@ impl Action {
             }
             Self::Motion => lights.toggle_motion(cx),
             Self::ProfileMenu => {
-                lights.chooser.menu = Some(menu_anchor(at));
+                let at = menu_anchor(at);
+                if at.reopens(lights.dismissed.take()) {
+                    lights.chooser.menu = Some(at);
+                }
                 cx.notify();
             }
             Self::Select(row) => lights.select(row, window, cx),
