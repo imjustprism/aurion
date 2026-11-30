@@ -561,6 +561,7 @@ mod tests {
             pairs.push(("warn", palette.warn, surface));
             pairs.push(("red", palette.red, surface));
         }
+        pairs.push(("window", palette.text_3, palette.window));
         pairs.push(("on_primary", palette.on_primary, palette.primary));
         pairs
     }
