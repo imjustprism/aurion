@@ -1,4 +1,4 @@
-//! Shared types for Aurion: device ids, colours, HID report kinds, LED places and effects as data.
+//! Shared types for Aurion: device ids, colours, HID report kinds, I2C transfers, LED places and effects as data.
 //!
 //! Every value with a domain meaning has its own newtype, so a vendor id can
 //! never be passed where a product id or a usage page is expected.
@@ -60,6 +60,69 @@ hex_id!(
     2
 );
 
+hex_id!(
+    /// A PCI vendor id: the chip maker, from configuration space offset 0x00.
+    PciVendorId(u16),
+    4
+);
+hex_id!(
+    /// A PCI device id: the chip, assigned by its vendor.
+    PciDeviceId(u16),
+    4
+);
+hex_id!(
+    /// A PCI subsystem vendor id: the board maker, for example Sapphire on an AMD GPU.
+    PciSubsystemVendorId(u16),
+    4
+);
+hex_id!(
+    /// A PCI subsystem device id: the board model, assigned by the subsystem vendor.
+    PciSubsystemDeviceId(u16),
+    4
+);
+hex_id!(
+    /// A 7-bit I2C or SMBus device address, unshifted (`0x00..=0x7F`).
+    I2cAddress(u8),
+    2
+);
+hex_id!(
+    /// A register (SMBus command byte) within an I2C device.
+    I2cRegister(u8),
+    2
+);
+
+/// The four ids that name one PCI card model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PciIds {
+    /// The chip maker.
+    pub vendor: PciVendorId,
+    /// The chip.
+    pub device: PciDeviceId,
+    /// The board maker.
+    pub subsystem_vendor: PciSubsystemVendorId,
+    /// The board model.
+    pub subsystem_device: PciSubsystemDeviceId,
+}
+
+impl fmt::Display for PciIds {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}:{} {}:{}",
+            self.vendor, self.device, self.subsystem_vendor, self.subsystem_device
+        )
+    }
+}
+
+/// An SMBus read-byte-data transfer: one byte from `register` of the device at `address`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SmbusByteRead {
+    /// The device's 7-bit address.
+    pub address: I2cAddress,
+    /// The register to read.
+    pub register: I2cRegister,
+}
+
 /// A colour as 8-bit red, green and blue intensities, in that order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Rgb8 {
@@ -115,5 +178,13 @@ mod tests {
         assert_eq!(ProductId(0xA2).to_string(), "00A2");
         assert_eq!(Usage(0x1).to_string(), "01");
         assert_eq!(ReportId(0xE0).to_string(), "E0");
+        assert_eq!(I2cAddress(0x28).to_string(), "28");
+        let ids = PciIds {
+            vendor: PciVendorId(0x1002),
+            device: PciDeviceId(0x7550),
+            subsystem_vendor: PciSubsystemVendorId(0x1DA2),
+            subsystem_device: PciSubsystemDeviceId(0xE489),
+        };
+        assert_eq!(ids.to_string(), "1002:7550 1DA2:E489");
     }
 }

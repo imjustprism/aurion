@@ -7,3 +7,4 @@
 
 pub mod gigabyte_it57xx;
 pub mod lianli_ene6k77;
+pub mod sapphire_nitro_glow_v3;
