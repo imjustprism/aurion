@@ -1,10 +1,10 @@
-//! The context menu: the popover's rows at the pointer, each one action.
+//! The context menu: the popover's rows under the row the pointer pressed, each one action.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
     MouseDownEvent, ParentElement as _, Pixels, Point, StatefulInteractiveElement as _, Window,
-    anchored, deferred,
+    anchored, deferred, point,
 };
 
 use crate::app::Lights;
@@ -26,8 +26,14 @@ pub(crate) struct Item {
     pub(crate) run: Action,
 }
 
-/// Returns the menu of `items` with its corner at `at`; choosing one, or pressing outside,
-/// closes it through `close`.
+/// Returns where a menu opened by a press at `pointer` puts its corner: a row's height under
+/// the pointer, so it opens below the row or button pressed and never over its label.
+fn below(pointer: Point<Pixels>) -> Point<Pixels> {
+    point(pointer.x, pointer.y + theme::ROW)
+}
+
+/// Returns the menu of `items` opened by a press at `at`, its corner [`below`] it; choosing
+/// one, or pressing outside, closes it through `close`.
 pub(crate) fn menu(
     at: Point<Pixels>,
     items: Vec<Item>,
@@ -53,7 +59,7 @@ pub(crate) fn menu(
     });
     deferred(
         anchored()
-            .position(at)
+            .position(below(at))
             .snap_to_window_with_margin(theme::SPACE_8)
             .child(
                 popover(cx)
@@ -66,4 +72,23 @@ pub(crate) fn menu(
     )
     .with_priority(1)
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::*;
+
+    /// Checks that a menu opens a whole row under the press, so a press at a row's very top
+    /// still leaves the row's label in view.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_menu_opens_below_the_row_pressed() {
+        assert_eq!(below(point(px(110.), px(404.))), point(px(110.), px(430.)));
+        assert_eq!(below(point(px(0.), px(0.))), point(px(0.), px(26.)));
+    }
 }
