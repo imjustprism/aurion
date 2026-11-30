@@ -1,27 +1,47 @@
-//! The titlebar: the mark and name, the profile chooser, a sample label.
+//! The titlebar: the mark and name, the profile chooser, a sample label, and a group of small
+//! shortcut buttons: the command palette and the panel toggles.
 //!
-//! The quiet label shows while the devices are samples. The panels' toggles sit beside the
-//! panels: the sidebar's in its header, the inspector's in the page header.
+//! The quiet label shows while the devices are samples; the inspector's toggle shows only on
+//! a page that has the inspector.
 //!
 //! The buttons are Windows caption areas, so the system moves, minimises, maximises and
 //! closes the window, and double-clicking the drag area maximises it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, px,
 };
 
-use crate::app::Lights;
+use strum::VariantArray as _;
+
+use crate::actions::Action;
+use crate::app::{Lights, Shown, Side};
 use crate::chooser::chooser;
 use crate::colour;
 use crate::icons::icon;
+use crate::kit::icon_button::action_button;
 use crate::kit::tooltip::Tip;
 use crate::palette::pal;
+use crate::selection::Selection;
 use crate::theme::{self, Face};
+use crate::workspace::{Doc, Inspector};
 
 /// The brand mark's ring, its width and its corner radius: a quarter of the 12 px mark.
 const MARK_RING: Pixels = px(3.);
+
+/// Returns the titlebar's shortcut buttons for page `doc`, left to right.
+///
+/// That is the command palette, then the toggle of each panel the page has, each bright while
+/// its panel is open, as `shown` says, left first.
+fn shortcuts(doc: Doc, shown: [Shown; 2]) -> impl Iterator<Item = (Action, Selection)> {
+    let panels = Side::VARIANTS
+        .iter()
+        .zip(shown)
+        .filter(move |(side, _)| doc.offers(**side) == Inspector::Offered)
+        .map(|(side, shown)| (Action::Toggle(*side), Selection::of(&shown, &Shown::Open)));
+    std::iter::once((Action::Palette, Selection::Unselected)).chain(panels)
+}
 
 /// Returns the quiet label saying the devices shown are samples, while there are any: every
 /// device is a sample until the service exists.
@@ -112,6 +132,21 @@ pub(crate) fn titlebar(
                 .pl(theme::SPACE_12)
                 .children(sample_label(screen, cx)),
         )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_2)
+                .pr(theme::SPACE_8)
+                .children(
+                    shortcuts(screen.doc, [screen.left.shown(), screen.right.shown()])
+                        .zip(0_u64..)
+                        .map(|((action, state), index)| {
+                            let key = ElementId::NamedInteger("top".into(), index);
+                            action_button(key, action, state, screen, cx)
+                        }),
+                ),
+        )
         .child(window_button(
             WindowControlArea::Min,
             IconName::Minus,
@@ -130,4 +165,36 @@ pub(crate) fn titlebar(
             "Close",
             cx,
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks the shortcut group: the palette, then the panels the page has, each bright while
+    /// its panel is open; Settings has no inspector toggle.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_shortcuts_follow_the_page_panels() {
+        let lights: Vec<_> = shortcuts(Doc::Lights, [Shown::Open, Shown::Closed]).collect();
+        assert_eq!(
+            lights,
+            [
+                (Action::Palette, Selection::Unselected),
+                (Action::Toggle(Side::Left), Selection::Selected),
+                (Action::Toggle(Side::Right), Selection::Unselected),
+            ]
+        );
+        let settings: Vec<_> = shortcuts(Doc::Settings, [Shown::Closed, Shown::Open]).collect();
+        assert_eq!(
+            settings,
+            [
+                (Action::Palette, Selection::Unselected),
+                (Action::Toggle(Side::Left), Selection::Unselected),
+            ]
+        );
+    }
 }

@@ -407,6 +407,8 @@ pub(crate) struct ThemeId(usize);
 impl ThemeId {
     /// The first built-in theme, "Dark", the one used until another is chosen.
     pub(crate) const DEFAULT: Self = Self(0);
+    /// The built-in "Light" theme, third of [`built_in`] after Dark and Black.
+    pub(crate) const LIGHT: Self = Self(2);
 }
 
 /// The themes on offer: the built-ins, then the user's, each reached by its [`ThemeId`].

@@ -1,9 +1,9 @@
 //! The left dock, which opens to its lists and closes to an icon rail.
 //!
-//! A header of icon buttons (fold the sidebar, open the command palette) sits at its top, the
-//! navigation under it, Settings at its bottom, and between them the page's list from
-//! [`crate::lists`]; its fold button and Ctrl+B fold it. Closed, it folds to an icon rail with
-//! one button per device; the icons keep their places while it opens and closes.
+//! The navigation sits at its top, a strip of small icon buttons (Settings, the theme switch)
+//! at its bottom, and between them the page's list from [`crate::lists`]; the titlebar's
+//! toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one button per device; the
+//! icons keep their places while it opens and closes, and the strip wraps into a column.
 
 use aurion_proto::Device;
 use gpui_kit::assets::IconName;
@@ -17,15 +17,15 @@ use gpui_kit::{
 use strum::VariantArray as _;
 
 use crate::actions::Action;
-use crate::app::{Lights, Shown, Side};
+use crate::app::{Choice, Lights, Shown, Side};
 use crate::icons::icon;
-use crate::kit::icon_button::icon_button;
+use crate::kit::icon_button::action_button;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
 use crate::model::{self, kind_icon};
 use crate::nav::{Nav, Place};
-use crate::palette::pal;
+use crate::palette::{Base, ThemeId, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
@@ -137,55 +137,43 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
-/// The sidebar's header buttons while its list shows, left to right, each with its key: fold
-/// the sidebar, and open the command palette.
-const HEADER: [(&str, Action); 2] = [
-    ("fold-sidebar", Action::Toggle(Side::Left)),
-    ("search", Action::Palette),
-];
-
-/// Returns the header buttons the sidebar shows while `open` of the way open, as [`body_at`]
-/// says: all of [`HEADER`] with the list, and on the rail only the fold button, which keeps
-/// its place in the icon column.
-fn header_at(open: f32) -> &'static [(&'static str, Action)] {
-    match body_at(open) {
-        Body::List(_) => &HEADER,
-        Body::Rail(_) => HEADER.first().map(std::slice::from_ref).unwrap_or_default(),
+/// Returns the built-in theme the theme switch moves to from a theme of `base`: Light from a
+/// dark theme, Dark from a light one.
+const fn flipped(base: Base) -> ThemeId {
+    match base {
+        Base::Dark => ThemeId::LIGHT,
+        Base::Light => ThemeId::DEFAULT,
     }
 }
 
-/// Returns the sidebar's button keyed `key` for `action`: its icon in a rail-sized box, its
-/// words and shortcut from the action table in its tooltip, running it when clicked.
-fn side_button(
-    (key, action): (&'static str, Action),
-    screen: &Lights,
-    cx: &Context<'_, Lights>,
-) -> Button {
-    let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
-    icon_button(
-        key,
-        (action.icon(), theme::NAV_ICON, tip),
-        Selection::Unselected,
-        screen,
-        cx,
-    )
-    .size(theme::RAIL_BUTTON)
-    .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| action.run(this, win, cx)))
+/// Returns the footer's actions, left to right: each navigation entry pinned at the bottom,
+/// then the theme switch, to the theme [`flipped`] gives from a theme of `base`.
+fn footer_actions(base: Base) -> impl Iterator<Item = Action> {
+    Nav::VARIANTS
+        .iter()
+        .filter(|nav| nav.place() == Place::Bottom)
+        .map(|nav| Action::Go(*nav))
+        .chain(std::iter::once(Action::Theme(Choice::Theme(flipped(base)))))
 }
 
-/// Returns the sidebar's header: the buttons of [`header_at`], from the icon column on.
-fn header(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+/// Returns the sidebar's footer: a strip of small icon buttons, [`footer_actions`], the
+/// shown page's in the selected tone; on the rail it wraps into the icon column.
+fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let page = Action::Go(screen.nav());
     div()
         .flex()
+        .flex_wrap()
         .flex_shrink_0()
-        .items_center()
         .gap(theme::SPACE_4)
-        .px(theme::SPACE_8)
-        .pt(theme::SPACE_8)
+        .px(theme::SPACE_12)
+        .py(theme::SPACE_8)
         .children(
-            header_at(open)
-                .iter()
-                .map(|entry| side_button(*entry, screen, cx)),
+            footer_actions(pal(cx).base)
+                .zip(0_u64..)
+                .map(|(action, index)| {
+                    let key = ElementId::NamedInteger("footer".into(), index);
+                    action_button(key, action, Selection::of(&action, &page), screen, cx)
+                }),
         )
 }
 
@@ -275,18 +263,16 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 
 /// Returns the left dock and its edge.
 ///
-/// Its header's buttons sit at the top, the navigation under them, then, after a gap, the
-/// shown list or the rail's device buttons, and Settings at the bottom. Its width fades between the rail and
+/// The navigation sits at the top, then, after a gap, the shown list or the rail's device
+/// buttons, and the footer's icon strip at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left.open(screen.clock);
-    let placed = |place| {
-        Nav::VARIANTS
-            .iter()
-            .copied()
-            .filter(move |nav| nav.place() == place)
-            .map(|nav| nav_row(nav, open, screen, cx))
-    };
+    let top = Nav::VARIANTS
+        .iter()
+        .copied()
+        .filter(|nav| nav.place() == Place::Top)
+        .map(|nav| nav_row(nav, open, screen, cx));
     let panel = div()
         .flex()
         .flex_col()
@@ -295,14 +281,13 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
         .h_full()
         .overflow_hidden()
         .bg(pal(cx).panel)
-        .child(header(open, screen, cx))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(theme::SPACE_4)
                 .py(theme::SPACE_8)
-                .children(placed(Place::Top)),
+                .children(top),
         )
         .child(
             div()
@@ -313,7 +298,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .pt(theme::SPACE_8)
                 .child(body(open, screen, cx)),
         )
-        .child(div().py(theme::SPACE_8).children(placed(Place::Bottom)));
+        .child(footer(screen, cx));
     let edge = match screen.left.shown() {
         Shown::Open => resizer(Side::Left, cx).into_any_element(),
         Shown::Closed => div()
@@ -328,27 +313,32 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::palette::Themes;
 
-    /// Checks the header's buttons: fold and search while the list shows, and only the fold
-    /// button, in its place, from the swap down to the rail.
+    /// Checks the footer's actions: Settings, then the theme switch, to Light from a dark
+    /// theme and to Dark from a light one, named as the built-ins are.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_rail_keeps_only_the_fold_button() {
-        let keys = |open| {
-            header_at(open)
-                .iter()
-                .map(|(key, _)| *key)
-                .collect::<Vec<_>>()
+    fn the_switch_crosses_between_dark_and_light() {
+        let themes = Themes::new(crate::palette::built_in());
+        let name = |base| {
+            themes
+                .get(flipped(base))
+                .map(|theme| theme.name.to_string())
         };
-        assert_eq!(keys(1.), ["fold-sidebar", "search"]);
-        assert_eq!(keys(0.75), ["fold-sidebar", "search"]);
-        assert_eq!(keys(0.5), ["fold-sidebar"]);
-        assert_eq!(keys(0.), ["fold-sidebar"]);
-        let actions: Vec<Action> = header_at(1.).iter().map(|(_, action)| *action).collect();
-        assert_eq!(actions, [Action::Toggle(Side::Left), Action::Palette]);
+        assert_eq!(name(Base::Dark).as_deref(), Some("Light"));
+        assert_eq!(name(Base::Light).as_deref(), Some("Dark"));
+        let actions: Vec<Action> = footer_actions(Base::Dark).collect();
+        assert_eq!(
+            actions,
+            [
+                Action::Go(Nav::Settings),
+                Action::Theme(Choice::Theme(ThemeId::LIGHT))
+            ]
+        );
     }
 
     /// Checks the dock's cross-fade: the list whole when open, the rail whole when closed,

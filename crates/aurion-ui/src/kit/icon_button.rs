@@ -1,13 +1,14 @@
 //! The icon button: a 24 px ghost button holding one icon, which cannot be built without the
-//! tooltip that names it.
+//! tooltip that names it; and the same button for an action of the action table.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::{
-    Context, ElementId, InteractiveElement as _, ParentElement as _, Pixels,
+    ClickEvent, Context, ElementId, InteractiveElement as _, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _,
 };
 
+use crate::actions::Action;
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, lit};
@@ -42,4 +43,18 @@ pub(crate) fn icon_button(
         .active(|style| style.bg(pal(cx).selected))
         .focus_visible(|style| style.border_color(pal(cx).border_strong))
         .child(icon(glyph, size))
+}
+
+/// Returns an icon button for `action`: its icon, its words and shortcut from the action table
+/// in its tooltip, bright when `state` says it is on, running the action when clicked.
+pub(crate) fn action_button(
+    id: impl Into<ElementId>,
+    action: Action,
+    state: Selection,
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> Button {
+    let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
+    icon_button(id, (action.icon(), theme::ICON, tip), state, screen, cx)
+        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| action.run(this, win, cx)))
 }
