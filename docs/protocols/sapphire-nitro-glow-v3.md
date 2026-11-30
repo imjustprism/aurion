@@ -52,7 +52,11 @@ ORGB also lists a second 9070 XT NITRO+ subsystem (`SAPPHIRE_NAVI48_NITRO_PLUS_S
 | `iDataSize` | 1 |
 | `pcData` | one byte, filled by the driver |
 
-What ADL puts on the wire for this (address+W, offset, repeated start or stop, address+R, one byte) is not documented by ADL; it is the transfer ORGB calls an SMBus read-byte-data. Unconfirmed on RDNA4.
+### SMBus byte-data write over ADL (ORGB `i2c_smbus_amdadl.cpp` ~199-210)
+
+Same as the read except `iAction` = 2 (`ADL_DL_I2C_ACTIONWRITE`), `iOffset` = 0, `iDataSize` = 2 and `pcData` = register, value. ORGB puts the register in the data, not in `iOffset`, for writes.
+
+What ADL puts on the wire for either (address+W, offset, repeated start or stop, address+R, one byte) is not documented by ADL; they are the transfers ORGB calls an SMBus read-byte-data and write-byte-data. Unconfirmed on RDNA4. The minimum gap is enforced inside `aurion-hal`'s `AdlI2c` for every transfer, read or write.
 
 ## Address and registers
 

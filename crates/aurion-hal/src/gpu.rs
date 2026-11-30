@@ -165,6 +165,14 @@ pub enum GpuError {
         /// The bus looked on.
         bus: PciBus,
     },
+    /// A transfer's data is empty or longer than ADL takes in one call.
+    #[error("I2C transfer of {len} bytes, ADL takes 1 to {max}")]
+    DataSize {
+        /// Bytes given.
+        len: usize,
+        /// The most ADL takes (`ADL_DL_I2C_MAXDATASIZE`).
+        max: usize,
+    },
     /// The I2C address does not fit in 7 bits.
     #[error("I2C address {0} does not fit in 7 bits")]
     Address(I2cAddress),

@@ -2,7 +2,7 @@
 //!
 //! ADL signatures, structs and constants are from the ADL SDK headers (MIT,
 //! `GPUOpen-LibrariesAndSDKs/display-library`); `docs/protocols/sapphire-nitro-glow-v3.md`
-//! names each line. Only reads are bound.
+//! names each line.
 #![expect(
     unsafe_code,
     reason = "this module is Aurion's binding to the config manager and to AMD's ADL"
@@ -13,7 +13,7 @@ use std::io;
 use std::ptr;
 use std::time::Duration;
 
-use aurion_core::{I2cAddress, SmbusByteRead};
+use aurion_core::{I2cAddress, SmbusByteRead, SmbusByteWrite};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GETIDLIST_FILTER_CLASS, CM_GETIDLIST_FILTER_PRESENT, CM_Get_DevNode_PropertyW,
     CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW, CM_LOCATE_DEVNODE_NORMAL,
@@ -47,6 +47,10 @@ const ENUM_CONNECTED: i32 = 1;
 const LINE_OEM: i32 = 1;
 /// `ADL_DL_I2C_ACTIONREAD` (`adl_defines.h`).
 const ACTION_READ: i32 = 1;
+/// `ADL_DL_I2C_ACTIONWRITE` (`adl_defines.h`).
+const ACTION_WRITE: i32 = 2;
+/// `ADL_DL_I2C_MAXDATASIZE` (`adl_defines.h`): the most bytes one transfer carries.
+const MAX_DATA: usize = 0x18;
 /// `ADL_DL_I2C_SPEED_100K` (`adl_defines.h`), in kHz.
 const SPEED_KHZ: i32 = 100;
 /// The most ADL adapters Aurion reads; one GPU has a few indices, so this is far above any real count.
@@ -520,30 +524,80 @@ impl AdlI2c {
 
     /// Reads one byte with an SMBus read-byte-data transfer on the OEM line, once, after the gap.
     ///
+    /// The register goes in `iOffset` and one byte comes back, the mapping
+    /// OpenRGB's ADL backend uses for a read-byte-data.
+    ///
     /// # Errors
     ///
     /// [`GpuError::Address`] when the address does not fit 7 bits,
     /// [`GpuError::Adl`] when ADL reports a failure.
     pub fn read_byte(&mut self, request: SmbusByteRead) -> Result<u8, GpuError> {
-        let mut byte = 0_u8;
+        let mut byte = [0_u8];
+        let offset = i32::from(request.register.0);
+        self.transfer(request.address, offset, ACTION_READ, &mut byte)?;
+        let [value] = byte;
+        Ok(value)
+    }
+
+    /// Writes one byte with an SMBus write-byte-data transfer on the OEM line, once, after the gap.
+    ///
+    /// `iOffset` is 0 and the data is the register then the value, the mapping
+    /// OpenRGB's ADL backend uses for a write-byte-data.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Address`] when the address does not fit 7 bits,
+    /// [`GpuError::Adl`] when ADL reports a failure.
+    pub fn write_byte(&mut self, request: SmbusByteWrite) -> Result<(), GpuError> {
+        let mut data = [request.register.0, request.value];
+        self.transfer(request.address, 0, ACTION_WRITE, &mut data)
+    }
+
+    /// Waits out the gap, then makes one `ADL2_Display_WriteAndReadI2C` call on the OEM line.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Address`] when the address does not fit 7 bits,
+    /// [`GpuError::DataSize`] when `data` is empty or longer than ADL takes,
+    /// [`GpuError::Adl`] when ADL reports a failure.
+    fn transfer(
+        &mut self,
+        address: I2cAddress,
+        offset: i32,
+        action: i32,
+        data: &mut [u8],
+    ) -> Result<(), GpuError> {
+        let data_size = data_size(data.len())?;
         let mut transfer = AdlI2cTransfer {
             size: TRANSFER_SIZE,
             line: LINE_OEM,
-            address: wire_address(request.address)?,
-            offset: i32::from(request.register.0),
-            action: ACTION_READ,
+            address: wire_address(address)?,
+            offset,
+            action,
             speed: SPEED_KHZ,
-            data_size: 1,
-            data: &raw mut byte,
+            data_size,
+            data: data.as_mut_ptr(),
         };
         self.pacer.wait();
-        // SAFETY: `i2c` is ADL2_Display_WriteAndReadI2C on a live context; `transfer` and the one byte it points at outlive the call and `data_size` is 1.
+        // SAFETY: `i2c` is ADL2_Display_WriteAndReadI2C on a live context; `transfer` and the `data_size` bytes it points at outlive the call.
         let status = unsafe {
             (self.session.api.i2c)(self.session.context, self.index.0, &raw mut transfer)
         };
-        adl_ok(AdlCall::WriteAndReadI2c, status)?;
-        Ok(byte)
+        adl_ok(AdlCall::WriteAndReadI2c, status)
     }
+}
+
+/// Returns `len` as `iDataSize` when ADL takes that many bytes in one transfer.
+///
+/// # Errors
+///
+/// [`GpuError::DataSize`] when `len` is 0 or over [`MAX_DATA`].
+fn data_size(len: usize) -> Result<i32, GpuError> {
+    let refused = GpuError::DataSize { len, max: MAX_DATA };
+    if !(1..=MAX_DATA).contains(&len) {
+        return Err(refused);
+    }
+    i32::try_from(len).map_err(|_| refused)
 }
 
 /// Returns `address` shifted left one bit, as `iAddress` takes it.
@@ -591,6 +645,26 @@ mod tests {
             size_of::<AdapterInfo>(),
             4 * 2 + 256 + 4 * 4 + 256 * 2 + 4 * 2 + 256 * 3 + 4
         );
+    }
+
+    /// Checks that payloads of 1 to 24 bytes pass and others are refused.
+    ///
+    /// # Panics
+    ///
+    /// When a result differs.
+    #[test]
+    fn payload_sizes_are_bounded() {
+        assert_eq!(data_size(1).unwrap(), 1);
+        assert_eq!(data_size(2).unwrap(), 2);
+        assert_eq!(data_size(24).unwrap(), 24);
+        assert!(matches!(
+            data_size(0),
+            Err(GpuError::DataSize { len: 0, max: 24 })
+        ));
+        assert!(matches!(
+            data_size(25),
+            Err(GpuError::DataSize { len: 25, max: 24 })
+        ));
     }
 
     /// Checks that addresses shift left and 8-bit ones are refused.
