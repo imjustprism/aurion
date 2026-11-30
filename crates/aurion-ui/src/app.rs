@@ -43,7 +43,7 @@ use crate::panel::Panel;
 use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
 use crate::setup::SetupForm;
-use crate::workspace::{Direction, Doc, Row, rows, step};
+use crate::workspace::{Direction, Doc, Inspector, Row, rows, step};
 use crate::{centre, finder, left, lists, right, sample, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
@@ -643,8 +643,13 @@ impl Lights {
         cx.notify();
     }
 
-    /// Opens or closes the dock on `side`.
+    /// Opens or closes the dock on `side`, unless the page has no such panel: then nothing
+    /// changes, so leaving the page finds it as it was.
     pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
+        match self.doc.offers(side) {
+            Inspector::Offered => {}
+            Inspector::Hidden => return,
+        }
         let shown = match side {
             Side::Left => self.left.shown(),
             Side::Right => self.right.shown(),
@@ -931,10 +936,13 @@ impl Render for Lights {
             })
             .children(lists::device_menu(self, cx))
             .children(finder::finder(self, window, cx));
-        let docks = [self.left, self.right];
+        let docks = [(Side::Left, self.left), (Side::Right, self.right)];
         let moving = docks
             .iter()
-            .any(|fade| fade.moving(self.clock, self.dock_length()));
+            .any(|(side, panel)| match self.doc.offers(*side) {
+                Inspector::Offered => panel.moving(self.clock, self.dock_length()),
+                Inspector::Hidden => false,
+            });
         if self.fades.take_moving() || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }

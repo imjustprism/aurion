@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use aurion_core::EffectKind;
 use aurion_proto::{DeviceId, DeviceList};
 
+use crate::app::Side;
 use crate::model::Pick;
 use crate::nav::Nav;
 
@@ -69,6 +70,15 @@ impl Doc {
         match self {
             Self::Lights | Self::Effects | Self::Effect(_) | Self::Layout => Inspector::Offered,
             Self::Settings => Inspector::Hidden,
+        }
+    }
+
+    /// Returns whether the panel on `side` is beside the page: the left one always, the
+    /// inspector as [`Doc::inspector`] says.
+    pub(crate) const fn offers(self, side: Side) -> Inspector {
+        match side {
+            Side::Left => Inspector::Offered,
+            Side::Right => self.inspector(),
         }
     }
 
@@ -171,6 +181,19 @@ mod tests {
         assert_eq!(Doc::Effect(EffectKind::Wave).actions(), [PageAction::Pause]);
         assert_eq!(Doc::Layout.actions(), [PageAction::Pause]);
         assert_eq!(Doc::Settings.actions(), []);
+    }
+
+    /// Checks which panels a page offers: the left one everywhere, the inspector everywhere
+    /// but Settings, where its toggle and its shortcut leave it alone.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn settings_offers_the_left_panel_only() {
+        assert_eq!(Doc::Settings.offers(Side::Left), Inspector::Offered);
+        assert_eq!(Doc::Settings.offers(Side::Right), Inspector::Hidden);
+        assert_eq!(Doc::Layout.offers(Side::Right), Inspector::Offered);
     }
 
     /// Checks which pages have the inspector: every one but Settings.

@@ -138,7 +138,7 @@ pub(crate) fn titlebar(
                 .gap(theme::SPACE_2)
                 .pr(theme::SPACE_8)
                 .child(toggle(screen, Side::Left, cx))
-                .children(match screen.doc.inspector() {
+                .children(match screen.doc.offers(Side::Right) {
                     Inspector::Offered => Some(toggle(screen, Side::Right, cx)),
                     Inspector::Hidden => None,
                 }),
