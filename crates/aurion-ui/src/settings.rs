@@ -171,9 +171,12 @@ pub(crate) struct SettingsState {
 }
 
 impl SettingsState {
-    /// Returns whether the window is open, as far as the app has heard.
-    pub(crate) const fn is_open(&self) -> bool {
-        self.window.is_some()
+    /// Returns the category shown while the window is open, as far as the app has heard.
+    pub(crate) const fn shown(&self) -> Option<Category> {
+        match self.window {
+            Some(_) => Some(self.category),
+            None => None,
+        }
     }
 }
 

@@ -15,16 +15,13 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::kit::button::{Height, Variant, button};
-use crate::kit::icon_button::icon_button;
 use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::{Popover, popover};
 use crate::kit::select::{Wiring, select};
 use crate::kit::swatch::colour_dot;
-use crate::kit::tooltip::{Show, Tip};
 use crate::palette::pal;
 use crate::profiles::{ProfileId, ShelfError};
-use crate::selection::Selection;
 use crate::theme::{self, Face};
 
 /// What the chooser's select shows while no profile is shown.
@@ -365,15 +362,6 @@ fn confirm(id: ProfileId, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(answers("Delete", |this, _, cx| this.delete_profile(cx), cx))
 }
 
-/// Returns the tooltip of the profile actions button: hidden while its menu is open, so it
-/// never sits over the menu.
-fn actions_tip(menu: Option<Anchor>) -> Tip {
-    Tip::new("Profile actions").show(match menu {
-        Some(_) => Show::Hidden,
-        None => Show::Always,
-    })
-}
-
 /// Returns the chooser: the profile select, the actions button, and whichever of its popovers
 /// is open.
 pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
@@ -395,21 +383,6 @@ pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>
         screen,
         cx,
     );
-    let more = icon_button(
-        "profile-actions",
-        (
-            IconName::Ellipsis,
-            theme::ICON,
-            actions_tip(screen.chooser.menu),
-        ),
-        Selection::of(&screen.chooser.menu.is_some(), &true),
-        screen,
-        cx,
-    )
-    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-        this.chooser.menu = Some(Anchor::of(event));
-        cx.notify();
-    }));
     let popup = match (&screen.chooser.naming, screen.chooser.confirm) {
         (Some(open), _) => Some(under(naming(open, window, cx), screen, cx).into_any_element()),
         (None, Some(id)) => Some(under(confirm(id, screen, cx), screen, cx).into_any_element()),
@@ -427,28 +400,5 @@ pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>
                 .child(picker)
                 .children(popup.map(|open| div().child(open))),
         )
-        .child(more)
         .children(screen.chooser.menu.map(|at| actions(at, screen, cx)))
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui_kit::point;
-
-    use super::*;
-
-    /// Checks the profile actions tooltip: shown while the menu is closed, hidden while it is
-    /// open, still naming the button either way.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn the_actions_tip_hides_while_its_menu_is_open() {
-        let attach = |count: u8, _: Tip| count + 1;
-        assert_eq!(actions_tip(None).when_shown(0, attach), 1);
-        let open = actions_tip(Some(Anchor::Press(point(px(295.), px(15.)))));
-        assert_eq!(open.text(), "Profile actions");
-        assert_eq!(open.when_shown(0, attach), 0);
-    }
 }

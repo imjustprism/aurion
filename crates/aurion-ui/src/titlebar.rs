@@ -8,43 +8,48 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea,
-    div,
+    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div,
 };
 
 use strum::VariantArray as _;
 
 use crate::actions::Action;
-use crate::app::{Lights, Shown, Side};
+use crate::app::{Lights, Side};
 use crate::chooser::chooser;
 use crate::colour;
 use crate::icons::{MARK, icon};
-use crate::kit::icon_button::{action_button, icon_button};
+use crate::kit::icon_button::{icon_button, strip};
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
 use crate::kit::tooltip::{Show, Tip};
+use crate::nav::Nav;
 use crate::palette::{Base, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use gpui_kit::component::Icon;
 
-/// Returns the titlebar's shortcut buttons, left to right: the command palette, then each
-/// panel's toggle, bright while `shown` says the panel is open, left first.
-fn shortcuts(shown: [Shown; 2]) -> impl Iterator<Item = (Action, Selection)> {
-    let panels = Side::VARIANTS
-        .iter()
-        .zip(shown)
-        .map(|(side, shown)| (Action::Toggle(*side), Selection::of(&shown, &Shown::Open)));
-    std::iter::once((Action::Palette, Selection::Unselected)).chain(panels)
-}
+/// The titlebar's strip, left to right in its groups: the pages, the panel toggles, the
+/// command palette.
+const TOP: [&[Action]; 3] = [
+    &[
+        Action::Go(Nav::Devices),
+        Action::Go(Nav::Effects),
+        Action::Go(Nav::Layout),
+    ],
+    &[Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
+    &[Action::Palette],
+];
 
-/// Returns the app menu's actions while the theme shown is of `base`, in groups: settings;
-/// the theme switch and the command palette; the panel toggles; quitting.
+/// Returns the app menu's actions while the theme shown is of `base`, in groups.
+///
+/// They are about and settings; the theme switch and reduced animation; the command palette
+/// and the profile menu; the panel toggles; quitting, last.
 fn app_menu_actions(base: Base) -> Vec<Vec<Action>> {
     vec![
-        vec![Action::Settings],
-        vec![Action::theme_switch(base), Action::Palette],
+        vec![Action::About, Action::Settings],
+        vec![Action::theme_switch(base), Action::Motion],
+        vec![Action::Palette, Action::ProfileMenu],
         Side::VARIANTS
             .iter()
             .map(|side| Action::Toggle(*side))
@@ -190,18 +195,8 @@ pub(crate) fn titlebar(
         )
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(theme::SPACE_2)
-                .pr(theme::SPACE_8)
-                .children(
-                    shortcuts([screen.left.shown(), screen.right.shown()])
-                        .zip(0_u64..)
-                        .map(|((action, state), index)| {
-                            let key = ElementId::NamedInteger("top".into(), index);
-                            action_button(key, action, state, screen, cx)
-                        }),
-                ),
+                .px(theme::SPACE_6)
+                .child(strip("top", &TOP, screen, cx)),
         )
         .child(window_button(
             WindowControlArea::Min,
@@ -227,8 +222,8 @@ pub(crate) fn titlebar(
 mod tests {
     use super::*;
 
-    /// Checks the app menu's groups: settings, the theme switch and palette, the panel
-    /// toggles, quitting.
+    /// Checks the app menu's groups: about and settings, the theme switch and animation, the
+    /// palette and profile menu, the panel toggles, quitting last.
     ///
     /// # Panics
     ///
@@ -238,28 +233,32 @@ mod tests {
         assert_eq!(
             app_menu_actions(Base::Dark),
             [
-                vec![Action::Settings],
-                vec![Action::theme_switch(Base::Dark), Action::Palette],
+                vec![Action::About, Action::Settings],
+                vec![Action::theme_switch(Base::Dark), Action::Motion],
+                vec![Action::Palette, Action::ProfileMenu],
                 vec![Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
                 vec![Action::Quit],
             ]
         );
     }
 
-    /// Checks the shortcut group: the palette, then both panels, each bright while open.
+    /// Checks the titlebar strip: the pages, then the panel toggles, then the palette.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_shortcuts_follow_the_panels() {
-        let shown: Vec<_> = shortcuts([Shown::Open, Shown::Closed]).collect();
+    fn the_top_strip_runs_pages_toggles_tools() {
         assert_eq!(
-            shown,
+            TOP,
             [
-                (Action::Palette, Selection::Unselected),
-                (Action::Toggle(Side::Left), Selection::Selected),
-                (Action::Toggle(Side::Right), Selection::Unselected),
+                &[
+                    Action::Go(Nav::Devices),
+                    Action::Go(Nav::Effects),
+                    Action::Go(Nav::Layout)
+                ][..],
+                &[Action::Toggle(Side::Left), Action::Toggle(Side::Right)][..],
+                &[Action::Palette][..],
             ]
         );
     }

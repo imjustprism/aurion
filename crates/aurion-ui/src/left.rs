@@ -19,7 +19,7 @@ use strum::VariantArray as _;
 use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::icons::icon;
-use crate::kit::icon_button::action_button;
+use crate::kit::icon_button::strip;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
@@ -137,41 +137,24 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
-/// Returns the footer's actions, left to right: the settings window, then the theme switch
-/// for a theme of `base` ([`Action::theme_switch`]).
-const fn footer_actions(base: Base) -> [Action; 2] {
-    [Action::Settings, Action::theme_switch(base)]
+/// Returns the footer's strip for a theme of `base`, in its groups: the settings window and
+/// About; the theme switch ([`Action::theme_switch`]) and reduced animation; the profile menu.
+const fn footer_actions(base: Base) -> [[Action; 2]; 2] {
+    [
+        [Action::Settings, Action::About],
+        [Action::theme_switch(base), Action::Motion],
+    ]
 }
 
-/// Returns the sidebar's footer: a strip of small icon buttons, [`footer_actions`], the
-/// settings button bright while its window is open; on the rail it wraps into the icon
-/// column.
+/// Returns the sidebar's footer: the strip of [`footer_actions`] and the profile menu, 12 px
+/// in from the sidebar's edges; on the rail each group wraps into the icon column.
 fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
+    let [first, second] = footer_actions(pal(cx).base);
+    let groups: [&[Action]; 3] = [&first, &second, &[Action::ProfileMenu]];
+    strip("footer", &groups, screen, cx)
         .flex_shrink_0()
-        .gap(theme::SPACE_4)
         .px(theme::SPACE_12)
         .py(theme::SPACE_8)
-        .children(
-            footer_actions(pal(cx).base)
-                .into_iter()
-                .zip(0_u64..)
-                .map(|(action, index)| {
-                    let key = ElementId::NamedInteger("footer".into(), index);
-                    action_button(
-                        key,
-                        action,
-                        Selection::of(
-                            &(action, screen.settings.is_open()),
-                            &(Action::Settings, true),
-                        ),
-                        screen,
-                        cx,
-                    )
-                }),
-        )
 }
 
 /// Returns the panel's inner edge on `side`: a 1 px gap with a wider grab area that resizes
@@ -310,7 +293,8 @@ mod tests {
     use crate::app::Choice;
     use crate::palette::ThemeId;
 
-    /// Checks the footer's actions: the settings window, then the theme switch.
+    /// Checks the footer's groups: the settings window and About, then the theme switch and
+    /// reduced animation.
     ///
     /// # Panics
     ///
@@ -320,8 +304,8 @@ mod tests {
         assert_eq!(
             footer_actions(Base::Dark),
             [
-                Action::Settings,
-                Action::Theme(Choice::Theme(ThemeId::LIGHT))
+                [Action::Settings, Action::About],
+                [Action::Theme(Choice::Theme(ThemeId::LIGHT)), Action::Motion]
             ]
         );
     }

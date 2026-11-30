@@ -1,24 +1,19 @@
 //! The centre of the workspace: the page's header with its toggles, and the page's body.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, StatefulInteractiveElement as _, Styled, Window, div, px,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
 use aurion_proto::{DeviceList, Status, Target};
 
-use crate::app::{Fps, Lights, Motion, RightTab, Shown};
-use crate::kit::icon_button::icon_button;
-use crate::kit::tooltip::Tip;
+use crate::app::{Fps, Lights};
 use crate::model::{self, Pick};
 use crate::nav::Nav;
 use crate::palette::pal;
-use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::{Doc, PageAction, Row};
+use crate::workspace::{Doc, Row};
 use crate::{left, live, pages};
 
 /// Returns a page's title, the lights' page named for the lights `pick` picks.
@@ -202,43 +197,12 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .children(facts)
                 .children(refused),
         )
-        .child(actions(screen, cx))
+        .child(actions(screen))
 }
 
-/// Returns the button of header action `action`.
-fn action_button(action: PageAction, screen: &Lights, cx: &Context<'_, Lights>) -> Button {
-    match action {
-        PageAction::Details => icon_button(
-            "details",
-            (IconName::Info, theme::ICON, Tip::new("Show details")),
-            Selection::of(
-                &(screen.right.shown(), screen.right_tab),
-                &(Shown::Open, RightTab::Details),
-            ),
-            screen,
-            cx,
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.show_right_tab(RightTab::Details, cx);
-        })),
-        PageAction::Pause => icon_button(
-            "motion",
-            (
-                IconName::Pause,
-                theme::ICON,
-                Tip::new("Reduce LED animation"),
-            ),
-            Selection::of(&screen.motion, &Motion::Reduced),
-            screen,
-            cx,
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx))),
-    }
-}
-
-/// Returns the header's actions, centred on the title's line: the frame rate when asked for,
-/// then the actions the page offers ([`Doc::actions`]).
-fn actions(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+/// Returns the header's right side, centred on the title's line: the frame rate when asked
+/// for. The page's controls live in the strips and the inspector, by their scope.
+fn actions(screen: &Lights) -> Div {
     div()
         .flex()
         .items_center()
@@ -253,13 +217,6 @@ fn actions(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             ),
             Fps::Hidden => None,
         })
-        .children(
-            screen
-                .doc
-                .actions()
-                .iter()
-                .map(|action| action_button(*action, screen, cx)),
-        )
 }
 
 /// Returns the size of the page's body in `window`: the window less the sidebar, the inspector,

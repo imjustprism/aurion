@@ -25,7 +25,7 @@ use gpui_kit::{
     Render, ScrollHandle, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
 
-use crate::actions::Action;
+use crate::actions::{Action, Lit};
 use crate::chooser::Chooser;
 use crate::colour;
 use crate::fade::{DOCK_FADE, Fades, Transitions};
@@ -340,6 +340,8 @@ pub(crate) struct Lights {
     pub(crate) app_menu: Option<Anchor>,
     /// The settings window's state.
     pub(crate) settings: SettingsState,
+    /// Where the last strip button was pressed, for a menu its action opens there.
+    pub(crate) pressed: Option<Anchor>,
     /// The command palette while it is open.
     pub(crate) finder: Option<Finder>,
     /// The device whose menu is open, and where.
@@ -515,6 +517,7 @@ impl Lights {
             chooser: Chooser::default(),
             app_menu: None,
             settings: SettingsState::default(),
+            pressed: None,
             finder: None,
             _subscriptions: subscriptions,
         };
@@ -573,6 +576,20 @@ impl Lights {
         self.expanded = expanded_at_start(&list);
         self.model.update(cx, |model, _| *model = list);
         self.select(Row::All, window, cx);
+    }
+
+    /// Returns what the strips' buttons show as on.
+    pub(crate) fn lit(&self) -> Lit {
+        let open = |open: bool| if open { Shown::Open } else { Shown::Closed };
+        Lit {
+            nav: self.nav(),
+            left: self.left.shown(),
+            right: self.right.shown(),
+            finder: open(self.finder.is_some()),
+            profile_menu: open(self.chooser.menu.is_some()),
+            settings: self.settings.shown(),
+            motion: self.motion,
+        }
     }
 
     /// Returns the navigation entry the page shown belongs to, which its row highlights and

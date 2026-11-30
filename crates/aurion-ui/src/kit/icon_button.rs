@@ -4,14 +4,15 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::{
-    ClickEvent, Context, ElementId, InteractiveElement as _, ParentElement as _, Pixels,
-    StatefulInteractiveElement as _, Styled as _,
+    ClickEvent, Context, Div, ElementId, InteractiveElement as _, ParentElement as _, Pixels,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 
 use crate::actions::Action;
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, lit};
+use crate::kit::menu::Anchor;
 use crate::kit::tooltip::Tip;
 use crate::palette::pal;
 use crate::selection::Selection;
@@ -55,6 +56,35 @@ pub(crate) fn action_button(
     cx: &Context<'_, Lights>,
 ) -> Button {
     let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
-    icon_button(id, (action.icon(), theme::ICON, tip), state, screen, cx)
-        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| action.run(this, win, cx)))
+    icon_button(id, (action.icon(), theme::ICON, tip), state, screen, cx).on_click(cx.listener(
+        move |this, event: &ClickEvent, win, cx| {
+            this.pressed = Some(Anchor::of(event));
+            action.run(this, win, cx);
+        },
+    ))
+}
+
+/// Returns a strip of action buttons keyed after `key`, in `groups`.
+///
+/// The buttons of a group sit 2 px apart and the groups 12 px apart, each button lit as
+/// [`Action::state`] says. On a column narrower than a group, the group wraps into a column.
+pub(crate) fn strip(
+    key: &'static str,
+    groups: &[&[Action]],
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let lit = screen.lit();
+    let mut index = 0_u64;
+    let mut row = div().flex().flex_wrap().items_center().gap(theme::SPACE_12);
+    for group in groups {
+        let mut buttons = div().flex().flex_wrap().gap(theme::SPACE_2);
+        for action in *group {
+            let id = ElementId::NamedInteger(key.into(), index);
+            index = index.saturating_add(1);
+            buttons = buttons.child(action_button(id, *action, action.state(lit), screen, cx));
+        }
+        row = row.child(buttons);
+    }
+    row
 }

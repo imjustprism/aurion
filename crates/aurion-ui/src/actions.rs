@@ -12,13 +12,17 @@
 use aurion_core::{EffectKind, VariantArray as _};
 use aurion_proto::{Device, DeviceId};
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window};
+use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window, point};
 
-use crate::app::{Choice, Lights, Side};
+use crate::app::{Choice, Lights, Motion, Shown, Side};
+use crate::kit::menu::Anchor;
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
 use crate::palette::{Base, SYSTEM, ThemeId};
 use crate::profiles::ProfileId;
+use crate::selection::Selection;
+use crate::settings::Category;
+use crate::theme;
 use crate::workspace::Row;
 
 /// One thing the user can ask the app to do.
@@ -32,6 +36,12 @@ pub(crate) enum Action {
     Palette,
     /// Opens the settings window, or brings it to the front.
     Settings,
+    /// Opens the settings window on About.
+    About,
+    /// Turns reduced LED animation on or off.
+    Motion,
+    /// Opens the profile chooser's menu of actions.
+    ProfileMenu,
     /// Selects a row of the devices tree: All lights or a device.
     Select(Row),
     /// Opens a device's LED count form.
@@ -66,7 +76,38 @@ impl Action {
             | Self::Effect(_)
             | Self::Theme(_)
             | Self::Profile(_)
-            | Self::Quit => &[],
+            | Self::Quit
+            | Self::About
+            | Self::Motion
+            | Self::ProfileMenu => &[],
+        }
+    }
+
+    /// Returns whether the action's button shows in the selected tone while `lit` holds: a
+    /// page while it is shown, a panel, popover or window while it is open, reduced
+    /// animation while it is on; the rest never.
+    pub(crate) fn state(self, lit: Lit) -> Selection {
+        let open = |shown: Shown| Selection::of(&shown, &Shown::Open);
+        match self {
+            Self::Go(nav) => Selection::of(&nav, &lit.nav),
+            Self::Toggle(Side::Left) => open(lit.left),
+            Self::Toggle(Side::Right) => open(lit.right),
+            Self::Palette => open(lit.finder),
+            Self::ProfileMenu => open(lit.profile_menu),
+            Self::Settings => Selection::of(
+                &lit.settings
+                    .is_some_and(|category| category != Category::About),
+                &true,
+            ),
+            Self::About => Selection::of(&lit.settings, &Some(Category::About)),
+            Self::Motion => Selection::of(&lit.motion, &Motion::Reduced),
+            Self::Quit
+            | Self::Theme(_)
+            | Self::Profile(_)
+            | Self::Effect(_)
+            | Self::Select(_)
+            | Self::CopyUsb(_)
+            | Self::Counts(_) => Selection::Unselected,
         }
     }
 
@@ -106,12 +147,14 @@ impl Action {
             Self::Toggle(Side::Right) => IconName::PanelRight,
             Self::Palette => IconName::Search,
             Self::Settings => IconName::Settings,
+            Self::About => IconName::Info,
+            Self::Motion => IconName::Pause,
             Self::Select(_) => Nav::Devices.icon(),
             Self::Counts(_) => IconName::Settings2,
             Self::CopyUsb(_) => IconName::Copy,
             Self::Effect(_) => Nav::Effects.icon(),
             Self::Theme(_) => IconName::Contrast,
-            Self::Profile(_) => IconName::Save,
+            Self::Profile(_) | Self::ProfileMenu => IconName::Save,
             Self::Quit => IconName::Close,
         }
     }
@@ -124,6 +167,9 @@ impl Action {
             Self::Toggle(Side::Right) => "Toggle lighting dock".to_owned(),
             Self::Palette => "Open the command palette".to_owned(),
             Self::Settings => "Open settings".to_owned(),
+            Self::About => "About Aurion".to_owned(),
+            Self::Motion => "Reduce LED animation".to_owned(),
+            Self::ProfileMenu => "Profile actions".to_owned(),
             Self::Select(Row::All) => "Select All lights".to_owned(),
             Self::Select(Row::Device(id) | Row::Zone(id, _)) => {
                 format!("Select {}", named(screen, id, cx)?)
@@ -150,6 +196,9 @@ impl Action {
             | Self::Toggle(_)
             | Self::Palette
             | Self::Settings
+            | Self::About
+            | Self::Motion
+            | Self::ProfileMenu
             | Self::Select(Row::All)
             | Self::Counts(_)
             | Self::CopyUsb(_)
@@ -172,6 +221,16 @@ impl Action {
             Self::Toggle(side) => lights.toggle_dock(side, cx),
             Self::Palette => lights.open_finder(window, cx),
             Self::Settings => lights.open_settings(cx),
+            Self::About => {
+                lights.settings.category = Category::About;
+                lights.open_settings(cx);
+            }
+            Self::Motion => lights.toggle_motion(cx),
+            Self::ProfileMenu => {
+                let under = Anchor::Under(point(theme::SPACE_8, theme::TITLEBAR));
+                lights.chooser.menu = Some(lights.pressed.take().unwrap_or(under));
+                cx.notify();
+            }
             Self::Select(row) => lights.select(row, window, cx),
             Self::Counts(id) => lights.open_setup(id, window, cx),
             Self::CopyUsb(id) => {
@@ -194,6 +253,25 @@ impl Action {
             }
         }
     }
+}
+
+/// What the buttons of the strips show as on: where the user is and what is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lit {
+    /// The navigation entry of the page shown.
+    pub(crate) nav: Nav,
+    /// Whether the sidebar shows.
+    pub(crate) left: Shown,
+    /// Whether the inspector shows.
+    pub(crate) right: Shown,
+    /// Whether the command palette is open.
+    pub(crate) finder: Shown,
+    /// Whether the profile menu is open.
+    pub(crate) profile_menu: Shown,
+    /// The settings window's category while it is open.
+    pub(crate) settings: Option<Category>,
+    /// How the previews animate.
+    pub(crate) motion: Motion,
 }
 
 /// Returns the plain name of device `id`, or `None` when it is gone.
@@ -232,6 +310,7 @@ pub(crate) fn listed(screen: &Lights, cx: &App) -> Vec<(SharedString, Action)> {
         .map(Action::Theme);
     Action::bound()
         .filter(|action| *action != Action::Palette)
+        .chain([Action::About, Action::Motion, Action::ProfileMenu])
         .chain(std::iter::once(Action::Select(Row::All)))
         .chain(devices)
         .chain(
@@ -393,6 +472,56 @@ mod tests {
         };
         assert_eq!(name(Base::Dark).as_deref(), Some("Light"));
         assert_eq!(name(Base::Light).as_deref(), Some("Dark"));
+    }
+
+    /// Checks which buttons show as on: the page shown, open panels and popovers, the settings
+    /// window split between Settings and About by its category, and reduced animation.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn buttons_light_for_what_is_open() {
+        let lit = Lit {
+            nav: Nav::Effects,
+            left: Shown::Open,
+            right: Shown::Closed,
+            finder: Shown::Closed,
+            profile_menu: Shown::Open,
+            settings: Some(Category::About),
+            motion: Motion::Reduced,
+        };
+        let on: Vec<Action> = [
+            Action::Go(Nav::Devices),
+            Action::Go(Nav::Effects),
+            Action::Toggle(Side::Left),
+            Action::Toggle(Side::Right),
+            Action::Palette,
+            Action::ProfileMenu,
+            Action::Settings,
+            Action::About,
+            Action::Motion,
+            Action::Quit,
+        ]
+        .into_iter()
+        .filter(|action| action.state(lit).is_selected())
+        .collect();
+        assert_eq!(
+            on,
+            [
+                Action::Go(Nav::Effects),
+                Action::Toggle(Side::Left),
+                Action::ProfileMenu,
+                Action::About,
+                Action::Motion
+            ]
+        );
+        let general = Lit {
+            settings: Some(Category::General),
+            ..lit
+        };
+        assert!(Action::Settings.state(general).is_selected());
+        assert!(!Action::About.state(general).is_selected());
     }
 
     /// Checks the fuzzy match: letters in order match, a word start and a run score more, and
