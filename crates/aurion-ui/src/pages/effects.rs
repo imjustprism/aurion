@@ -158,19 +158,10 @@ pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>)
         .child(
             div()
                 .rounded(theme::RADIUS_CARD)
-                .border(theme::HAIRLINE)
-                .border_color(pal(cx).border)
                 .bg(pal(cx).stage)
                 .child(preview(&screen.live, lighting)),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::SPACE_8)
-                .child(Face::Title.apply(div(), cx).child(effect.name()))
-                .child(badge(Badge::Neutral, use_line, Dot::Hidden, cx)),
-        )
+        .child(badge(Badge::Neutral, use_line, Dot::Hidden, cx))
         .child(Face::Small.apply(div(), cx).child(effect.hint()))
         .child(
             button(
