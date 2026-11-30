@@ -26,7 +26,7 @@ use gpui_kit::{
     Window, canvas, div,
 };
 
-use crate::app::{Boot, Lights, Motion};
+use crate::app::{Boot, Fps, Lights, Motion};
 use crate::pace::{self, Pacer, Rate, Run};
 use crate::render::{self, Renderer};
 use crate::theme::Face;
@@ -94,7 +94,7 @@ pub(crate) struct Slots {
     covers: Vec<Cover>,
     /// The order the next slot or cover gets.
     next: Order,
-    /// Where the frame rate goes in the status bar.
+    /// Where the frame rate goes in the page header, with `--fps`.
     fps: Option<Bounds<Pixels>>,
     /// The time the layer last painted at, which a slot painted still shows.
     at: Millis,
@@ -394,7 +394,7 @@ fn paint_layer(
     }
 }
 
-/// The frame rate's text in the status bar, rebuilt only when the number changes.
+/// The frame rate's text in the page header, rebuilt only when the number changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct RateText {
     /// The frames a second it says.
@@ -424,7 +424,7 @@ pub(crate) struct Shell {
     board: Board,
     /// When the effects' clock started, read from GPUI's clock.
     epoch: Instant,
-    /// The frame rate while animating.
+    /// The frame rate while animating, worked out only with `--fps`.
     rate: Rate,
     /// The frame rate's text.
     rate_text: RateText,
@@ -441,11 +441,16 @@ impl Render for Shell {
             Change::Moving => Run::Continues,
             Change::Still => Run::Starts,
         };
-        self.rate = self.rate.next(now, run);
-        let fps = self.rate.per_second().map(|per_second| {
-            self.rate_text = std::mem::take(&mut self.rate_text).of(per_second);
-            self.rate_text.text.clone()
-        });
+        let fps = match self.lights.read(cx).fps {
+            Fps::Shown => {
+                self.rate = self.rate.next(now, run);
+                self.rate.per_second().map(|per_second| {
+                    self.rate_text = std::mem::take(&mut self.rate_text).of(per_second);
+                    self.rate_text.text.clone()
+                })
+            }
+            Fps::Hidden => None,
+        };
         let shown = (at, fps, self.lights.read(cx).motion);
         let board = Rc::clone(&self.board);
         let layer = canvas(
