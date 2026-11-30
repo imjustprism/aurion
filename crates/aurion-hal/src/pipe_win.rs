@@ -136,6 +136,9 @@ impl OwnerOnly {
     }
 }
 
+// SAFETY: the descriptor is a buffer this value alone owns and frees; nothing in it belongs to a thread.
+unsafe impl Send for OwnerOnly {}
+
 impl Drop for OwnerOnly {
     fn drop(&mut self) {
         // SAFETY: the descriptor came from LocalAlloc in the conversion and is freed once, here.

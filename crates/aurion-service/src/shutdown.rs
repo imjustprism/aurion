@@ -1,0 +1,120 @@
+//! Stopping the service: who asked, putting every device back within a bound, and the panic
+//! hook that does the same when any thread panics.
+
+use std::panic;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use aurion_hal::pacing::Stopwatch;
+
+use crate::mailbox::Mailbox;
+use crate::{device, report};
+
+/// How long a panic waits for every device to be put back before the process ends.
+const PANIC_WAIT: Duration = Duration::from_secs(2);
+/// How long a thread waiting for the stop sleeps before it looks again on its own.
+const IDLE_WAKE: Duration = Duration::from_secs(60);
+
+/// How far the stop has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Nobody asked yet.
+    Running,
+    /// Someone asked; devices are being put back.
+    Asked,
+    /// Every device is back, or given up on; the process may end.
+    Done,
+}
+
+/// The stop of the whole service and the devices it puts back.
+#[derive(Debug)]
+pub(crate) struct Shutdown {
+    /// How far the stop has come.
+    phase: Mutex<Phase>,
+    /// Rung when the phase moves.
+    bell: Condvar,
+    /// Every device thread's mailbox.
+    mailboxes: Vec<Arc<Mailbox>>,
+}
+
+impl Shutdown {
+    /// Returns a stop over the device threads of `mailboxes`.
+    pub(crate) fn new(mailboxes: Vec<Arc<Mailbox>>) -> Self {
+        Self {
+            phase: Mutex::new(Phase::Running),
+            bell: Condvar::new(),
+            mailboxes,
+        }
+    }
+
+    /// Returns the phase locked.
+    fn phase(&self) -> MutexGuard<'_, Phase> {
+        self.phase.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Asks the service to stop; asking again changes nothing.
+    pub(crate) fn ask(&self) {
+        let mut phase = self.phase();
+        if *phase == Phase::Running {
+            *phase = Phase::Asked;
+        }
+        self.bell.notify_all();
+    }
+
+    /// Waits until someone asks the service to stop.
+    pub(crate) fn wait_asked(&self) {
+        let mut phase = self.phase();
+        while *phase == Phase::Running {
+            phase = self
+                .bell
+                .wait_timeout(phase, IDLE_WAKE)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// Records that every device is back and the process may end.
+    pub(crate) fn finish(&self) {
+        *self.phase() = Phase::Done;
+        self.bell.notify_all();
+    }
+
+    /// Waits up to `wait` for the stop to finish; returns whether it did.
+    pub(crate) fn wait_done(&self, wait: Duration) -> bool {
+        let phase = self.phase();
+        let (phase, _) = self
+            .bell
+            .wait_timeout_while(phase, wait, |phase| *phase != Phase::Done)
+            .unwrap_or_else(PoisonError::into_inner);
+        *phase == Phase::Done
+    }
+
+    /// Tells every device thread to put its device back and end, then waits up to `wait` in
+    /// all for them; returns how many had not ended.
+    pub(crate) fn stop_devices(&self, wait: Duration) -> usize {
+        for mailbox in &self.mailboxes {
+            mailbox.stop();
+        }
+        let clock = Stopwatch::start();
+        self.mailboxes
+            .iter()
+            .filter(|mailbox| !mailbox.wait_finished(wait.saturating_sub(clock.elapsed())))
+            .count()
+    }
+}
+
+/// Installs a panic hook that, after the usual message, puts this thread's device back if it
+/// has one and has every other device thread put its own back, waiting up to [`PANIC_WAIT`].
+pub(crate) fn on_panic(shutdown: Arc<Shutdown>) {
+    let previous = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        previous(info);
+        device::restore_here();
+        let left = shutdown.stop_devices(PANIC_WAIT);
+        if left > 0 {
+            report(&format!(
+                "{left} devices were not put back before the panic ended the service"
+            ));
+        }
+    }));
+}

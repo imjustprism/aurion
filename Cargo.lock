@@ -525,6 +525,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aurion-service"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "aurion-core",
+ "aurion-drivers",
+ "aurion-engine",
+ "aurion-hal",
+ "aurion-proto",
+]
+
+[[package]]
 name = "aurion-ui"
 version = "0.0.1"
 dependencies = [

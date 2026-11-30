@@ -45,6 +45,9 @@ struct Block {
     buf: Vec<u8>,
 }
 
+// SAFETY: the OVERLAPPED's only handle is the event this block owns, and no transfer is in flight outside `Overlapped::run`, which waits for its end or leaks the block; so the block may move to another thread.
+unsafe impl Send for Block {}
+
 impl std::fmt::Debug for Block {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Block")
