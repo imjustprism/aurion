@@ -15,6 +15,31 @@ use crate::theme::{self, Face};
 /// The width of a setting's control column.
 const CONTROL_WIDTH: f32 = 200.;
 
+/// A group of settings, a section of the Settings tab and a row of its list in the left dock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+    /// The theme.
+    Appearance,
+    /// Reduced LED animation.
+    General,
+    /// The version and what the app is built with.
+    About,
+}
+
+impl Section {
+    /// Every section, in the order the tab shows them.
+    pub(crate) const ALL: [Self; 3] = [Self::Appearance, Self::General, Self::About];
+
+    /// Returns the section's title.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::General => "General",
+            Self::About => "About",
+        }
+    }
+}
+
 /// Returns one setting: `label` on the left, `control` on the right.
 fn setting(label: &'static str, control: impl IntoElement, cx: &Context<'_, Lights>) -> Div {
     div()
@@ -51,7 +76,7 @@ fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         cx,
     );
     section(
-        "Appearance",
+        Section::Appearance.name(),
         None,
         setting("Theme", div().w(px(CONTROL_WIDTH)).child(theme), cx),
         cx,
@@ -70,7 +95,7 @@ fn general(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     )
     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx)));
     section(
-        "General",
+        Section::General.name(),
         None,
         setting("Reduce LED animation to 30 fps", toggle, cx),
         cx,
@@ -81,7 +106,7 @@ fn general(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 /// come from.
 fn about(cx: &Context<'_, Lights>) -> Div {
     section(
-        "About",
+        Section::About.name(),
         None,
         div()
             .flex()
@@ -97,15 +122,44 @@ fn about(cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the Settings tab.
 pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    let sections = Section::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, section)| {
+            let body = match section {
+                Section::Appearance => appearance(screen, cx),
+                Section::General => general(screen, cx),
+                Section::About => about(cx),
+            };
+            div().children((index > 0).then(|| divider(cx))).child(body)
+        });
     div()
         .flex()
         .flex_col()
         .p(theme::SPACE_12)
         .max_w(theme::SETTINGS_WIDTH)
-        .child(appearance(screen, cx))
-        .child(divider(cx))
-        .child(general(screen, cx))
-        .child(divider(cx))
-        .child(about(cx))
+        .children(sections)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks that each section sits at its place in [`Section::ALL`] once.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_section_is_listed_once() {
+        let position = |section: Section| match section {
+            Section::Appearance => 0,
+            Section::General => 1,
+            Section::About => 2,
+        };
+        for (index, section) in Section::ALL.into_iter().enumerate() {
+            assert_eq!(position(section), index);
+        }
+    }
 }

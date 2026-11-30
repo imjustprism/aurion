@@ -14,7 +14,7 @@ use gpui_kit::{
     Styled as _, div, px,
 };
 
-use crate::app::{Lights, Nav, Shown, Side};
+use crate::app::{FOLD_KEYS, Lights, Nav, Place, Shown, Side};
 use crate::fade::DOCK_FADE;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, label_ink, lit};
@@ -26,26 +26,6 @@ use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
-
-/// Returns the icon of a navigation tab.
-const fn nav_icon(nav: Nav) -> IconName {
-    match nav {
-        Nav::Devices => IconName::LayoutGrid,
-        Nav::Effects => IconName::Sun,
-        Nav::Layout => IconName::PanelsTopLeft,
-        Nav::Settings => IconName::Settings,
-    }
-}
-
-/// Returns the shortcut of a navigation tab.
-const fn nav_keys(nav: Nav) -> &'static str {
-    match nav {
-        Nav::Devices => "Ctrl+1",
-        Nav::Effects => "Ctrl+2",
-        Nav::Layout => "Ctrl+3",
-        Nav::Settings => "Ctrl+4",
-    }
-}
 
 /// Where a dock row's name shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,16 +107,10 @@ fn inset(row: Button) -> Div {
 /// Clicking it shows its list, opening the dock from the rail for the devices and effects
 /// lists, and opens the layout and settings tabs.
 fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let index = match nav {
-        Nav::Devices => 0,
-        Nav::Effects => 1,
-        Nav::Layout => 2,
-        Nav::Settings => 3,
-    };
-    let key = ElementId::NamedInteger("nav".into(), index);
-    let tip = Tip::new(nav.name()).keys(nav_keys(nav));
+    let key = ElementId::NamedInteger("nav".into(), nav.index());
+    let tip = Tip::new(nav.name()).keys(nav.keys());
     let row = rail_row(
-        (&key, nav_icon(nav), tip, Caption::Beside),
+        (&key, nav.icon(), tip, Caption::Beside),
         (Selection::of(&nav, &screen.nav), open),
         screen,
         cx,
@@ -152,7 +126,12 @@ fn fold_row(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     };
     let key = ElementId::Name("fold".into());
     let row = rail_row(
-        (&key, glyph, Tip::new(name).keys("Ctrl+B"), Caption::Tooltip),
+        (
+            &key,
+            glyph,
+            Tip::new(name).keys(FOLD_KEYS),
+            Caption::Tooltip,
+        ),
         (Selection::Unselected, open),
         screen,
         cx,
@@ -248,7 +227,12 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left_fade.level(screen.clock, DOCK_FADE);
-    let top = [Nav::Devices, Nav::Effects, Nav::Layout];
+    let placed = |place| {
+        Nav::ALL
+            .into_iter()
+            .filter(move |nav| nav.place() == place)
+            .map(|nav| nav_row(nav, open, screen, cx))
+    };
     let panel = div()
         .flex()
         .flex_col()
@@ -264,7 +248,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .gap(theme::SPACE_4)
                 .py(theme::SPACE_8)
                 .child(fold_row(open, screen, cx))
-                .children(top.map(|nav| nav_row(nav, open, screen, cx))),
+                .children(placed(Place::Top)),
         )
         .child(div().px(theme::SPACE_8).child(divider(cx)))
         .child(
@@ -276,11 +260,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .pt(theme::SPACE_8)
                 .child(body(open, screen, cx)),
         )
-        .child(
-            div()
-                .py(theme::SPACE_8)
-                .child(nav_row(Nav::Settings, open, screen, cx)),
-        );
+        .child(div().py(theme::SPACE_8).children(placed(Place::Bottom)));
     let edge = match screen.left.shown {
         Shown::Open => resizer(Side::Left, cx).into_any_element(),
         Shown::Closed => div()

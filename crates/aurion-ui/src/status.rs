@@ -8,7 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use crate::app::{Lights, Shown, Side};
+use crate::app::{FOLD_KEYS, Lights, Shown, Side};
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
@@ -27,7 +27,7 @@ fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoEle
         Side::Left => (
             "toggle-left",
             IconName::PanelLeft,
-            Tip::new("Toggle sidebar").keys("Ctrl+B"),
+            Tip::new("Toggle sidebar").keys(FOLD_KEYS),
             screen.left.shown,
         ),
         Side::Right => (

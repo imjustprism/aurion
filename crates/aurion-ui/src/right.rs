@@ -252,12 +252,6 @@ fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .into_any_element()
 }
 
-/// The options of the "Apply to" select, in its order.
-pub(crate) const APPLY_TO: [(&str, ApplyTo); 2] = [
-    ("This device", ApplyTo::ThisDevice),
-    ("All devices", ApplyTo::AllDevices),
-];
-
 /// Returns the Lighting tab for the selected row, or one line when it cannot be set here.
 fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
     let (status, line) = match model::readiness(screen.model.read(cx), screen.pick()) {
@@ -335,7 +329,7 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
 /// Returns the "Apply to" section while a device is selected.
 fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
     matches!(screen.pick(), Pick::Device(_)).then(|| {
-        let options = APPLY_TO
+        let options = ApplyTo::ALL
             .map(|(label, target)| (SharedString::from(label), target))
             .to_vec();
         let wiring = Wiring {
@@ -415,10 +409,6 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the dock's header: the Lighting and Details control.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let tabs = [
-        ("Lighting", RightTab::Lighting),
-        ("Details", RightTab::Details),
-    ];
     div()
         .flex()
         .flex_shrink_0()
@@ -429,7 +419,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .border_color(pal(cx).border)
         .child(segmented(
             "right-tab",
-            &tabs,
+            &RightTab::ALL,
             screen.right_tab,
             |this, tab, _, cx| this.show_right_tab(tab, cx),
             (screen, cx),

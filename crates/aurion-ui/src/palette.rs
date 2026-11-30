@@ -31,53 +31,77 @@ pub(crate) enum StageFrame {
     Inset,
 }
 
-/// Every colour token of a theme.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Palette {
-    /// The palette the theme starts from, which decides how the accent is kept readable.
-    pub(crate) base: Base,
-    /// How the stage sits in the centre.
-    pub(crate) frame: StageFrame,
+/// Declares [`Palette`] with its colour fields, and [`field_mut`] and the tests' `FIELD_NAMES`
+/// from the same list, so a field added to the palette is one a theme file can set.
+macro_rules! palette {
+    ($($(#[doc = $doc:literal])* $field:ident,)*) => {
+        /// Every colour token of a theme.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub(crate) struct Palette {
+            /// The palette the theme starts from, which decides how the accent is kept
+            /// readable.
+            pub(crate) base: Base,
+            /// How the stage sits in the centre.
+            pub(crate) frame: StageFrame,
+            $($(#[doc = $doc])* pub(crate) $field: Rgba,)*
+        }
+
+        /// The name of every colour field, as a theme file writes it.
+        #[cfg(test)]
+        const FIELD_NAMES: &[&str] = &[$(stringify!($field)),*];
+
+        /// Returns the colour field of `palette` named `name`, for setting it, or `None` when
+        /// no field has that name.
+        fn field_mut<'a>(palette: &'a mut Palette, name: &str) -> Option<&'a mut Rgba> {
+            match name {
+                $(stringify!($field) => Some(&mut palette.$field),)*
+                _ => None,
+            }
+        }
+    };
+}
+
+palette! {
     /// The workspace centre behind the tabs' bodies.
-    pub(crate) center: Rgba,
+    center,
     /// Docks, the tab bar, the status bar and the titlebar.
-    pub(crate) panel: Rgba,
+    panel,
     /// The stage, dark in every theme because LEDs are judged on black.
-    pub(crate) stage: Rgba,
+    stage,
     /// A row, tab or button under the pointer.
-    pub(crate) elevated: Rgba,
+    elevated,
     /// The selected row or tab, and a pressed control.
-    pub(crate) selected: Rgba,
+    selected,
     /// The fill of an input.
-    pub(crate) field: Rgba,
+    field,
     /// Region dividers.
-    pub(crate) border: Rgba,
+    border,
     /// Dividers inside a dock, and tree indent guides.
-    pub(crate) border_soft: Rgba,
+    border_soft,
     /// Control outlines and hovered outlines.
-    pub(crate) border_strong: Rgba,
+    border_strong,
     /// The 3:1 boundary of an input or switch.
-    pub(crate) control: Rgba,
+    control,
     /// Names, titles, values.
-    pub(crate) text: Rgba,
+    text,
     /// Secondary text.
-    pub(crate) text_2: Rgba,
+    text_2,
     /// Headings and details.
-    pub(crate) text_3: Rgba,
+    text_3,
     /// Disabled text.
-    pub(crate) text_off: Rgba,
+    text_off,
     /// Something that works.
-    pub(crate) ok: Rgba,
+    ok,
     /// "Needs setup".
-    pub(crate) warn: Rgba,
+    warn,
     /// An entry out of range.
-    pub(crate) red: Rgba,
+    red,
     /// The primary button's fill.
-    pub(crate) primary: Rgba,
+    primary,
     /// The primary button's text.
-    pub(crate) on_primary: Rgba,
+    on_primary,
     /// The accent when nothing is lit.
-    pub(crate) accent: Rgba,
+    accent,
 }
 
 /// Returns the opaque colour `0xRRGGBB`.
@@ -374,34 +398,6 @@ fn checked_name(name: &str) -> Result<&str, ThemeError> {
         .map_or(Ok(name), |c| Err(ThemeError::NameCharacter(c)))
 }
 
-/// Returns the colour field of `palette` named `name`, for setting it, or `None` when no
-/// field has that name.
-fn field_mut<'a>(palette: &'a mut Palette, name: &str) -> Option<&'a mut Rgba> {
-    Some(match name {
-        "center" => &mut palette.center,
-        "panel" => &mut palette.panel,
-        "stage" => &mut palette.stage,
-        "elevated" => &mut palette.elevated,
-        "selected" => &mut palette.selected,
-        "field" => &mut palette.field,
-        "border" => &mut palette.border,
-        "border_soft" => &mut palette.border_soft,
-        "border_strong" => &mut palette.border_strong,
-        "control" => &mut palette.control,
-        "text" => &mut palette.text,
-        "text_2" => &mut palette.text_2,
-        "text_3" => &mut palette.text_3,
-        "text_off" => &mut palette.text_off,
-        "ok" => &mut palette.ok,
-        "warn" => &mut palette.warn,
-        "red" => &mut palette.red,
-        "primary" => &mut palette.primary,
-        "on_primary" => &mut palette.on_primary,
-        "accent" => &mut palette.accent,
-        _ => return None,
-    })
-}
-
 /// A theme: its name and palette.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Theme {
@@ -651,6 +647,25 @@ mod tests {
             ThemeError::UnknownField("a\u{1b}[2J".to_owned()).to_string(),
             "unknown field `a\\u{1b}[2J`"
         );
+    }
+
+    /// Checks that a theme file can set every colour field of the palette, each to itself.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_field_is_reachable_from_a_theme() {
+        assert_eq!(FIELD_NAMES.len(), 20);
+        for (index, name) in FIELD_NAMES.iter().enumerate() {
+            let value = u8::try_from(index).unwrap() + 1;
+            let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");
+            let mut theme = parse_theme(text.as_bytes(), &built_in()).unwrap().palette;
+            let set = field_mut(&mut theme, name).copied().map(rgb8);
+            assert_eq!(set, Some(Rgb8::new(0, 0, value)), "{name}");
+        }
+        let mut dark = DARK;
+        assert!(field_mut(&mut dark, "glow").is_none());
     }
 
     /// Checks a good theme: fields it sets change, the rest come from its base.

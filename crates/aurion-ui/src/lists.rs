@@ -24,6 +24,7 @@ use crate::kit::swatch::colour_dot;
 use crate::leds;
 use crate::live::{self, Board, Change};
 use crate::model::{self, Shared};
+use crate::pages::settings::Section;
 use crate::palette::pal;
 use crate::render;
 use crate::selection::Selection;
@@ -386,13 +387,13 @@ pub(crate) fn settings(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex()
         .flex_col()
         .gap(theme::SPACE_2)
-        .children(["Appearance", "General", "About"].map(|group| {
+        .children(Section::ALL.map(|section| {
             let content = |level| {
                 row_content()
                     .child(row_icon(IconName::Settings, level, cx))
-                    .child(row_name(group, level, cx))
+                    .child(row_name(section.name(), level, cx))
             };
-            let id = ElementId::Name(group.into());
+            let id = ElementId::Name(section.name().into());
             list_row((&id, 0), Selection::Unselected, content, screen, cx).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| this.open_doc(Doc::Settings, cx)),
             )

@@ -7,7 +7,7 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
-use crate::app::{Lights, Motion, RightTab};
+use crate::app::{FOLD_KEYS, Lights, Motion, Nav, RightTab};
 use crate::colour;
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
@@ -109,8 +109,8 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     screen,
                     cx,
                 ))
-                .child(kbd("Ctrl+B", cx))
-                .child(kbd("Ctrl+1", cx)),
+                .child(kbd(FOLD_KEYS, cx))
+                .child(kbd(Nav::Devices.keys(), cx)),
         )
         .child(line().children(badges))
         .child(
@@ -122,10 +122,6 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the choosers: segmented controls, a select, a switch both ways and the slider.
 fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
-    let tabs = [
-        ("Lighting", RightTab::Lighting),
-        ("Details", RightTab::Details),
-    ];
     let motion = [("Every frame", Motion::Full), ("30 fps", Motion::Reduced)];
     div()
         .flex()
@@ -133,7 +129,7 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .gap(theme::SPACE_6)
         .child(segmented(
             "kit-tabs",
-            &tabs,
+            &RightTab::ALL,
             screen.right_tab,
             |this, tab, _, cx| this.show_right_tab(tab, cx),
             (screen, cx),

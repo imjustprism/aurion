@@ -8,7 +8,7 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use crate::app::{Lights, Motion, RightTab, Shown};
+use crate::app::{Lights, Motion, Nav, RightTab, Shown};
 use crate::icons::icon;
 use crate::kit::icon_button::icon_button;
 use crate::kit::ink::{icon_ink, label_ink, lit};
@@ -27,15 +27,15 @@ const TAB_MIN: f32 = 96.;
 /// Returns a tab's title and icon.
 fn label(doc: Doc, cx: &App, screen: &Lights) -> (String, IconName) {
     match doc {
-        Doc::Lights(Pick::All) => ("All lights".to_owned(), IconName::LayoutGrid),
+        Doc::Lights(Pick::All) => ("All lights".to_owned(), Nav::Devices.icon()),
         Doc::Lights(Pick::Device(id)) => screen.model.read(cx).get(id).map_or_else(
-            || ("Device".to_owned(), IconName::LayoutGrid),
+            || ("Device".to_owned(), Nav::Devices.icon()),
             |device| (model::friendly_name(device), kind_icon(device.kind)),
         ),
-        Doc::Effects => ("Effects".to_owned(), IconName::Sun),
-        Doc::Effect(effect) => (effect.name().to_owned(), IconName::Sun),
-        Doc::Layout => ("Layout".to_owned(), IconName::PanelsTopLeft),
-        Doc::Settings => ("Settings".to_owned(), IconName::Settings),
+        Doc::Effects => (Nav::Effects.name().to_owned(), Nav::Effects.icon()),
+        Doc::Effect(effect) => (effect.name().to_owned(), Nav::Effects.icon()),
+        Doc::Layout => (Nav::Layout.name().to_owned(), Nav::Layout.icon()),
+        Doc::Settings => (Nav::Settings.name().to_owned(), Nav::Settings.icon()),
     }
 }
 

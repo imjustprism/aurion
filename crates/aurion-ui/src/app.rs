@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use aurion_core::{Rgb8, RoomPoint};
 use aurion_proto::{Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status};
+use gpui_kit::assets::IconName;
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -62,6 +63,14 @@ pub(crate) enum ApplyTo {
     AllDevices,
 }
 
+impl ApplyTo {
+    /// Every choice with its words, in the order the "Apply to" select lists them.
+    pub(crate) const ALL: [(&'static str, Self); 2] = [
+        ("This device", Self::ThisDevice),
+        ("All devices", Self::AllDevices),
+    ];
+}
+
 /// The selects' states.
 pub(crate) struct Selects {
     /// The theme choice in Settings.
@@ -85,15 +94,73 @@ pub(crate) enum Nav {
     Settings,
 }
 
+/// Where a navigation tab sits in the left dock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// Under the fold button, with the other pages.
+    Top,
+    /// Pinned at the dock's bottom.
+    Bottom,
+}
+
+/// The modifier every shortcut of the app is held with, as its key caps write it.
+const CTRL: &str = "Ctrl+";
+/// The shortcut that folds the left dock to its rail and opens it again.
+pub(crate) const FOLD_KEYS: &str = "Ctrl+B";
+
+/// Returns the key `keys` presses with [`CTRL`], lower case as GPUI names it.
+fn key_of(keys: &str) -> Option<String> {
+    keys.strip_prefix(CTRL).map(str::to_lowercase)
+}
+
 impl Nav {
+    /// Every tab, in the order the dock shows them and their shortcuts number them.
+    pub(crate) const ALL: [Self; 4] = [Self::Devices, Self::Effects, Self::Layout, Self::Settings];
+
+    /// Returns the tab's name, icon, shortcut and place in the dock.
+    const fn facts(self) -> (&'static str, IconName, &'static str, Place) {
+        match self {
+            Self::Devices => ("Devices", IconName::LayoutGrid, "Ctrl+1", Place::Top),
+            Self::Effects => ("Effects", IconName::Sun, "Ctrl+2", Place::Top),
+            Self::Layout => ("Layout", IconName::PanelsTopLeft, "Ctrl+3", Place::Top),
+            Self::Settings => ("Settings", IconName::Settings, "Ctrl+4", Place::Bottom),
+        }
+    }
+
     /// Returns the tab's name.
     pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Devices => "Devices",
-            Self::Effects => "Effects",
-            Self::Layout => "Layout",
-            Self::Settings => "Settings",
-        }
+        self.facts().0
+    }
+
+    /// Returns the tab's icon, which its page's tab in the centre shows too.
+    pub(crate) const fn icon(self) -> IconName {
+        self.facts().1
+    }
+
+    /// Returns the tab's shortcut, as its key cap writes it.
+    pub(crate) const fn keys(self) -> &'static str {
+        self.facts().2
+    }
+
+    /// Returns where the tab sits in the dock.
+    pub(crate) const fn place(self) -> Place {
+        self.facts().3
+    }
+
+    /// Returns the tab's position in [`Nav::ALL`], keying its row.
+    pub(crate) fn index(self) -> u64 {
+        Self::ALL
+            .iter()
+            .position(|nav| *nav == self)
+            .and_then(|index| u64::try_from(index).ok())
+            .unwrap_or(0)
+    }
+
+    /// Returns the tab whose shortcut presses `key` with [`CTRL`].
+    pub(crate) fn of_key(key: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|nav| key_of(nav.keys()).is_some_and(|own| own == key))
     }
 }
 
@@ -141,6 +208,12 @@ pub(crate) enum RightTab {
     Lighting,
     /// The selected device's facts.
     Details,
+}
+
+impl RightTab {
+    /// Every tab with its name, in the order the dock's header shows them.
+    pub(crate) const ALL: [(&'static str, Self); 2] =
+        [("Lighting", Self::Lighting), ("Details", Self::Details)];
 }
 
 /// How often the LED previews repaint.
@@ -718,25 +791,20 @@ impl Lights {
         }
     }
 
-    /// Handles the app's shortcuts: Ctrl with 1 to 4 shows a navigation tab, and Ctrl+B
+    /// Handles the app's shortcuts: each navigation tab's shows its tab, and [`FOLD_KEYS`]
     /// opens or closes the left dock.
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<'_, Self>) {
         if !event.keystroke.modifiers.control {
             return;
         }
-        let nav = match event.keystroke.key.as_str() {
-            "b" => {
-                self.toggle_dock(Side::Left, cx);
-                cx.stop_propagation();
-                return;
-            }
-            "1" => Nav::Devices,
-            "2" => Nav::Effects,
-            "3" => Nav::Layout,
-            "4" => Nav::Settings,
-            _ => return,
-        };
-        self.go_to(nav, cx);
+        let key = event.keystroke.key.as_str();
+        if key_of(FOLD_KEYS).is_some_and(|fold| fold == key) {
+            self.toggle_dock(Side::Left, cx);
+        } else if let Some(nav) = Nav::of_key(key) {
+            self.go_to(nav, cx);
+        } else {
+            return;
+        }
         cx.stop_propagation();
     }
 
@@ -843,5 +911,57 @@ impl Render for Lights {
             window.request_animation_frame();
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks the navigation table: each tab sits at its place in [`Nav::ALL`] once, its
+    /// shortcut leads back to it, and the fold key is no tab's.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_tab_is_listed_once_with_its_shortcut() {
+        let position = |nav: Nav| match nav {
+            Nav::Devices => 0,
+            Nav::Effects => 1,
+            Nav::Layout => 2,
+            Nav::Settings => 3,
+        };
+        for (index, nav) in Nav::ALL.into_iter().enumerate() {
+            assert_eq!(position(nav), index);
+            assert_eq!(Nav::of_key(&(index + 1).to_string()), Some(nav));
+        }
+        assert_eq!(Nav::Settings.keys(), "Ctrl+4");
+        assert_eq!(key_of(FOLD_KEYS).as_deref(), Some("b"));
+        assert_eq!(Nav::of_key("b"), None);
+        assert_eq!(Nav::of_key("5"), None);
+    }
+
+    /// Checks the right dock's tabs and the "Apply to" choices: each listed once, in order.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn dock_choices_are_listed_once() {
+        let tab = |tab: RightTab| match tab {
+            RightTab::Lighting => 0,
+            RightTab::Details => 1,
+        };
+        for (index, (_, each)) in RightTab::ALL.into_iter().enumerate() {
+            assert_eq!(tab(each), index);
+        }
+        let target = |target: ApplyTo| match target {
+            ApplyTo::ThisDevice => 0,
+            ApplyTo::AllDevices => 1,
+        };
+        for (index, (_, each)) in ApplyTo::ALL.into_iter().enumerate() {
+            assert_eq!(target(each), index);
+        }
     }
 }
