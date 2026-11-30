@@ -1,7 +1,7 @@
 //! How a device's LEDs are arranged: its id, how many fans and LEDs each part has, and the one
 //! definition of the order its LEDs run in.
 
-use crate::{Along, LedCount, LedIndex};
+use crate::{Along, LedCount, LedIndex, ZoneSerial};
 
 /// Identifies one device for as long as the service runs; unique within a device list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -144,7 +144,7 @@ pub struct Place {
     /// Its place along that ring or run.
     pub along: Along,
     /// Its index along the zone's whole chain, the order its colour is sent in.
-    pub serial: LedIndex,
+    pub serial: ZoneSerial,
 }
 
 /// How a zone's LEDs sit in space, which decides how a preview draws them.
@@ -204,7 +204,7 @@ impl Topology {
             fan,
             ring,
             along,
-            serial: index(serial)?,
+            serial: ZoneSerial(u16::try_from(serial).ok()?),
         })
     }
 

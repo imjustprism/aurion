@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use aurion_core::layout::Lanes;
-use aurion_core::{Along, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8, RoomPoint};
+use aurion_core::{
+    Along, DeviceSerial, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8, RoomPoint,
+};
 use aurion_engine::{RoomSpan, colour, spot};
 use aurion_proto::{DeviceList, DeviceMut, Zone};
 
@@ -47,7 +49,7 @@ pub(crate) fn render(device: &mut DeviceMut<'_>, at: Millis, span: Option<RoomSp
     };
     let origin = device.place();
     let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
-    let mut first = 0_u16;
+    let mut first = DeviceSerial(0);
     for (topology, leds) in device.leds_mut() {
         let lane = lanes.next_lane(topology);
         for ((place, offset), led) in lane.leds().zip(leds.iter_mut()) {
@@ -59,13 +61,12 @@ pub(crate) fn render(device: &mut DeviceMut<'_>, at: Millis, span: Option<RoomSp
             });
             let pos = LedPos {
                 along: place.along,
-                serial: LedIndex(first.saturating_add(place.serial.0)),
+                serial: place.serial.on_device(first),
                 room,
             };
             *led = colour(&lighting, at, spot(pos, lighting.run, span));
         }
-        let count = topology.led_count().unwrap_or(0);
-        first = first.saturating_add(u16::try_from(count).unwrap_or(u16::MAX));
+        first = first.after(topology.led_count().unwrap_or(0));
     }
 }
 
@@ -88,7 +89,7 @@ pub(crate) fn preview(leds: &mut [Rgb8], lighting: &Lighting, at: Millis, first:
         };
         let pos = LedPos {
             along,
-            serial: LedIndex(first.saturating_add(index)),
+            serial: DeviceSerial(first.saturating_add(index)),
             room: None,
         };
         *led = colour(lighting, at, spot(pos, lighting.run, None));

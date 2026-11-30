@@ -371,7 +371,7 @@ mod tests {
                 .map(|index| {
                     let led = LedPos {
                         along: Along::new(LedIndex(index), LedCount::clamped(4)).unwrap(),
-                        serial: LedIndex(index),
+                        serial: aurion_core::DeviceSerial(index),
                         room: None,
                     };
                     let at = crate::spot(led, RunAcross::EachDevice, None);

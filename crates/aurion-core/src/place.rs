@@ -48,9 +48,40 @@ impl LedCount {
     }
 }
 
-/// One LED's index along a run or along its device's whole chain, counted from 0.
+/// One LED's index along its own run, a fan ring or a strip, counted from 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LedIndex(pub u16);
+
+/// One LED's index along its zone's whole chain, the order its colour is sent in, counted
+/// from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ZoneSerial(pub u16);
+
+impl ZoneSerial {
+    /// Returns this LED's index along its device's whole chain, for a zone whose first LED
+    /// is `first` of the device; held at the last index.
+    #[must_use]
+    pub const fn on_device(self, first: DeviceSerial) -> DeviceSerial {
+        DeviceSerial(first.0.saturating_add(self.0))
+    }
+}
+
+/// One LED's index along its device's whole chain, over every zone, counted from 0; it keeps
+/// LEDs on different rings apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct DeviceSerial(pub u16);
+
+impl DeviceSerial {
+    /// Returns the index `count` LEDs further on, held at the last index; for the first LED of
+    /// the next zone.
+    #[must_use]
+    pub fn after(self, count: usize) -> Self {
+        Self(
+            self.0
+                .saturating_add(u16::try_from(count).unwrap_or(u16::MAX)),
+        )
+    }
+}
 
 /// Where an LED sits along its run (a fan ring or a strip): its index and the run's length.
 ///
@@ -111,7 +142,7 @@ pub struct LedPos {
     /// Its place along its own ring or strip.
     pub along: Along,
     /// Its index along its device's whole chain, which keeps LEDs on different rings apart.
-    pub serial: LedIndex,
+    pub serial: DeviceSerial,
     /// Where it sits in the layout, when the device has a place there.
     pub room: Option<RoomPoint>,
 }
@@ -134,5 +165,23 @@ mod tests {
         assert_eq!(Along::new(LedIndex(0), LedCount::clamped(0)), None);
         assert_eq!(LedCount::new(1025), None);
         assert_eq!(LedCount::clamped(4000).value(), 1024);
+    }
+
+    /// Checks device indices: a zone's LED 3 on a device whose zone starts at LED 60 is the
+    /// device's LED 63, the next zone after 40 LEDs starts at 100, and both hold at the end.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn zone_indices_become_device_indices() {
+        let first = DeviceSerial(60);
+        assert_eq!(ZoneSerial(3).on_device(first), DeviceSerial(63));
+        assert_eq!(first.after(40), DeviceSerial(100));
+        assert_eq!(first.after(usize::MAX), DeviceSerial(u16::MAX));
+        assert_eq!(
+            ZoneSerial(9).on_device(DeviceSerial(u16::MAX)),
+            DeviceSerial(u16::MAX)
+        );
     }
 }

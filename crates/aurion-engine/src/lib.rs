@@ -7,12 +7,14 @@
 //! # Examples
 //!
 //! ```
-//! use aurion_core::{Along, EffectKind, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8};
+//! use aurion_core::{
+//!     Along, DeviceSerial, EffectKind, LedCount, LedIndex, LedPos, Lighting, Millis, Rgb8,
+//! };
 //! use aurion_engine::{colour, spot};
 //!
 //! let led = LedPos {
 //!     along: Along::new(LedIndex(0), LedCount::clamped(12)).unwrap(),
-//!     serial: LedIndex(0),
+//!     serial: DeviceSerial(0),
 //!     room: None,
 //! };
 //! let lighting = Lighting::of(EffectKind::Solid);
@@ -190,7 +192,7 @@ pub fn colour(lighting: &Lighting, at: Millis, spot: Spot) -> Rgb8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurion_core::{LedCount, LedIndex};
+    use aurion_core::{DeviceSerial, LedCount, LedIndex};
 
     /// Returns LED `index` of a 12-LED ring, LED `serial` of its device, at `room`.
     ///
@@ -200,7 +202,7 @@ mod tests {
     fn led(index: u16, serial: u16, room: Option<RoomPoint>) -> LedPos {
         LedPos {
             along: Along::new(LedIndex(index), LedCount::clamped(12)).unwrap(),
-            serial: LedIndex(serial),
+            serial: DeviceSerial(serial),
             room,
         }
     }
@@ -233,7 +235,7 @@ mod tests {
         let four = |index: u16| {
             let led = LedPos {
                 along: Along::new(LedIndex(index), LedCount::clamped(4)).unwrap(),
-                serial: LedIndex(index),
+                serial: DeviceSerial(index),
                 room: None,
             };
             let at = spot(led, RunAcross::EachDevice, None);

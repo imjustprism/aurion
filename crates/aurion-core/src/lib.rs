@@ -15,7 +15,7 @@ pub use effect::{
     Brightness, Density, Direction, EffectKind, EffectParams, Lighting, Param, ParamError, ParamId,
     ParamRange, ParamSpec, RunAcross, Size, Speed,
 };
-pub use place::{Along, LedCount, LedIndex, LedPos, Millis, RoomPoint};
+pub use place::{Along, DeviceSerial, LedCount, LedIndex, LedPos, Millis, RoomPoint, ZoneSerial};
 /// Lists an enum's variants in declaration order, derived so no list is written by hand.
 pub use strum::VariantArray;
 
