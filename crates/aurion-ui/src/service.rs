@@ -356,9 +356,26 @@ impl Lights {
             }
             Event::Settled => self.show_latest(window, cx),
             Event::Refused(error) => self.refusal = Some(error),
-            Event::Link(link) => self.service.link = link,
+            Event::Link(link) => self.on_link(link, window, cx),
         }
         cx.notify();
+    }
+
+    /// Takes how the link is going; a link that failed drops the devices it showed, whose
+    /// state is no longer known, so the stage says why and offers to look again.
+    fn on_link(&mut self, link: Link, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let failed = match link {
+            Link::Failed(_) => true,
+            Link::Samples | Link::Connecting | Link::Connected => false,
+        };
+        self.service.link = link;
+        if failed {
+            self.service.commands = None;
+            self.service.latest = None;
+            self.model
+                .update(cx, |model, _| *model = DeviceList::default());
+            self.select(Row::All, window, cx);
+        }
     }
 
     /// Shows the newest state from the service once no command is on its way, keeping the
