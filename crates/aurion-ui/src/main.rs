@@ -33,7 +33,6 @@ mod right;
 mod sample;
 mod selection;
 mod setup;
-mod status;
 mod theme;
 mod titlebar;
 mod workspace;
@@ -44,13 +43,15 @@ use std::path::PathBuf;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
 
-use crate::app::{Boot, Page, Start};
+use crate::app::{Boot, Fps, Page, Start};
 use crate::prefs::Prefs;
 
 /// The argument that starts the app with no devices.
 const NO_DEVICES: &str = "--no-devices";
 /// The argument that starts the app on the component kit's review page.
 const KIT: &str = "--kit";
+/// The argument that shows the frame rate in the page header.
+const FPS: &str = "--fps";
 /// The argument whose next argument is the config folder, used in place of the user's own.
 const CONFIG_DIR: &str = "--config-dir";
 
@@ -61,6 +62,8 @@ struct Args {
     start: Start,
     /// The config folder given with [`CONFIG_DIR`].
     config: Option<PathBuf>,
+    /// Whether [`FPS`] was given.
+    fps: Fps,
 }
 
 /// Why the command line was not taken.
@@ -81,12 +84,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, ArgError
     let mut parsed = Args {
         start: Start::Samples,
         config: None,
+        fps: Fps::Hidden,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some(NO_DEVICES) => parsed.start = Start::Empty,
             Some(KIT) => parsed.start = Start::Kit,
+            Some(FPS) => parsed.fps = Fps::Shown,
             Some(CONFIG_DIR) => {
                 let dir = args.next().ok_or(ArgError::MissingValue(CONFIG_DIR))?;
                 parsed.config = Some(PathBuf::from(dir));
@@ -189,6 +194,7 @@ fn main() {
                 prefs,
                 config,
                 shelf,
+                fps: args.fps,
             };
             if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
                 live::root(devices, boot, window, cx)
@@ -228,7 +234,7 @@ mod tests {
         args.iter().map(OsString::from).collect()
     }
 
-    /// Checks the command line: the start and the config folder in any order, unknown
+    /// Checks the command line: the start, the frame rate and the config folder in any order, unknown
     /// arguments passed over, and a config folder flag with nothing after it refused.
     ///
     /// # Panics
@@ -239,6 +245,8 @@ mod tests {
         let both = parse_args(line(&["--config-dir", "shots", "--x", "--no-devices"])).unwrap();
         assert_eq!(both.start, Start::Empty);
         assert_eq!(both.config, Some(PathBuf::from("shots")));
+        assert_eq!(both.fps, Fps::Hidden);
+        assert_eq!(parse_args(line(&["--fps"])).unwrap().fps, Fps::Shown);
         assert_eq!(parse_args(line(&["--kit"])).unwrap().config, None);
         assert_eq!(
             parse_args(line(&["--kit", "--config-dir"])),

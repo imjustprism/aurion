@@ -1,21 +1,55 @@
-//! The titlebar: the mark and the name, a drag area and the window buttons.
+//! The titlebar: the mark and the name, the profile chooser, a quiet label while the devices
+//! are samples, a drag area, the two panel toggles and the window buttons.
 //!
 //! The buttons are Windows caption areas, so the system moves, minimises, maximises and
 //! closes the window, and double-clicking the drag area maximises it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, px,
 };
 
-use crate::app::Lights;
+use crate::actions::Action;
+use crate::app::{Lights, Shown, Side};
 use crate::chooser::chooser;
 use crate::colour;
 use crate::icons::icon;
+use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
 use crate::palette::pal;
+use crate::selection::Selection;
 use crate::theme::{self, Face};
+
+/// Returns the toggle for the panel on `side`, bright while the panel is open.
+fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let (id, shown) = match side {
+        Side::Left => ("toggle-left", screen.left.shown),
+        Side::Right => ("toggle-right", screen.right.shown),
+    };
+    let action = Action::Toggle(side);
+    let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());
+    icon_button(
+        id,
+        (action.icon(), theme::ICON, tip),
+        Selection::of(&shown, &Shown::Open),
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_dock(side, cx)))
+}
+
+/// Returns the quiet label saying the devices shown are samples, while there are any: every
+/// device is a sample until the service exists.
+fn sample_label(screen: &Lights, cx: &Context<'_, Lights>) -> Option<impl IntoElement> {
+    (!screen.model.read(cx).devices().is_empty()).then(|| {
+        Face::Small
+            .apply(div().id("sample"), cx)
+            .text_color(pal(cx).text_3)
+            .tooltip(Tip::new("Sample devices: nothing reaches your PC's lights yet").build())
+            .child("Sample devices")
+    })
+}
 
 /// Returns one window button of `area`, drawn with `glyph` and named `name`.
 fn window_button(
@@ -89,8 +123,21 @@ pub(crate) fn titlebar(
             div()
                 .id("drag")
                 .window_control_area(WindowControlArea::Drag)
+                .flex()
+                .items_center()
                 .flex_1()
-                .h_full(),
+                .h_full()
+                .pl(theme::SPACE_12)
+                .children(sample_label(screen, cx)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_2)
+                .pr(theme::SPACE_8)
+                .child(toggle(screen, Side::Left, cx))
+                .child(toggle(screen, Side::Right, cx)),
         )
         .child(window_button(
             WindowControlArea::Min,

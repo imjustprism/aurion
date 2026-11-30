@@ -43,7 +43,7 @@ use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, rows, step};
-use crate::{centre, finder, left, lists, right, sample, status, theme, titlebar};
+use crate::{centre, finder, left, lists, right, sample, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
 /// What the app starts with.
@@ -55,6 +55,15 @@ pub(crate) enum Start {
     Empty,
     /// The sample devices behind the component kit's review page.
     Kit,
+}
+
+/// Whether the page header shows the frame rate, which `--fps` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fps {
+    /// Not shown: the default.
+    Hidden,
+    /// Shown, small, while something moves.
+    Shown,
 }
 
 /// What the window shows.
@@ -79,6 +88,8 @@ pub(crate) struct Boot {
     pub(crate) config: Option<PathBuf>,
     /// The profiles read at start.
     pub(crate) shelf: Shelf,
+    /// Whether the page header shows the frame rate.
+    pub(crate) fps: Fps,
 }
 
 /// Where the Lighting dock's changes go while a device is selected; [`VariantArray::VARIANTS`]
@@ -262,6 +273,8 @@ pub(crate) struct Lights {
     pub(crate) nav: Nav,
     /// The page the centre shows.
     pub(crate) doc: Doc,
+    /// Whether the page header shows the frame rate.
+    pub(crate) fps: Fps,
     /// The selected row of the devices tree; the right dock acts on it.
     pub(crate) row: Row,
     /// The devices whose zones show in the tree.
@@ -409,6 +422,17 @@ fn subscriptions(
     held
 }
 
+/// Writes the preferences due when the window closes.
+fn flush_on_close(window: &Window, cx: &Context<'_, Lights>) {
+    let lights = cx.weak_entity();
+    window.on_window_should_close(cx, move |_, cx| {
+        lights
+            .update(cx, |lights, _| lights.flush_prefs())
+            .unwrap_or_default();
+        true
+    });
+}
+
 impl Lights {
     /// Returns the app over `model`, laying out its live colours on `live`, as `boot` says, with
     /// the preferences it was given shown and the tree focused.
@@ -443,13 +467,7 @@ impl Lights {
             canvas: handle(cx),
         };
         window.focus(&focus.tree, cx);
-        let lights = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
-            lights
-                .update(cx, |lights, _| lights.flush_prefs())
-                .unwrap_or_default();
-            true
-        });
+        flush_on_close(window, cx);
         let defaults = Prefs::default();
         let mut screen = Self {
             expanded: expanded_at_start(model.read(cx)),
@@ -457,6 +475,7 @@ impl Lights {
             live,
             nav: defaults.nav,
             doc: Doc::Lights(Pick::All),
+            fps: boot.fps,
             row: Row::All,
             left: defaults.left,
             right: defaults.right,
@@ -926,7 +945,6 @@ impl Render for Lights {
                     .children(right::dock(self, window, cx).into_iter().flatten()),
                 Page::Kit => gallery::page(self, window, cx),
             })
-            .child(status::bar(self, cx))
             .children(lists::device_menu(self, cx))
             .children(finder::finder(self, window, cx));
         let docks = [self.left_fade, self.right_fade];

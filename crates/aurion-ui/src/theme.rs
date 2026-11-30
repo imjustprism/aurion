@@ -193,8 +193,6 @@ pub(crate) const WINDOW_BUTTON: Pixels = px(46.);
 pub(crate) const TAB_BAR: Pixels = px(30.);
 /// The breadcrumb row under the tab bar.
 pub(crate) const TOOLBAR: Pixels = px(28.);
-/// The status bar.
-pub(crate) const STATUS_BAR: Pixels = px(24.);
 /// A list, tree, menu or option row.
 pub(crate) const ROW: Pixels = px(26.);
 /// A section header, and a key and value row.

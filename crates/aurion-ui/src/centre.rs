@@ -3,14 +3,14 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use std::path::Path;
 
 use aurion_proto::DeviceList;
 
-use crate::app::{Lights, Motion, RightTab, Shown};
+use crate::app::{Fps, Lights, Motion, RightTab, Shown};
 use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
 use crate::model::{self, Pick};
@@ -19,7 +19,7 @@ use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row};
-use crate::{left, pages};
+use crate::{left, live, pages};
 
 /// Returns a page's title.
 fn title(doc: Doc, list: &DeviceList) -> String {
@@ -94,6 +94,36 @@ fn crumb(doc: Doc, row: Row, list: &DeviceList, saved: Option<&Path>) -> String 
     }
 }
 
+/// The room the frame rate takes, painted by the live layer while something moves: "999 fps".
+const FPS_WIDTH: Pixels = px(56.);
+
+/// Returns the last change the model or the profile chooser refused, in the red text, while
+/// one is unanswered: the user would not otherwise see that nothing changed.
+fn refusals(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
+    let line = |text: String| {
+        Face::Small
+            .apply(div(), cx)
+            .min_w_0()
+            .truncate()
+            .text_color(pal(cx).red)
+            .child(text)
+    };
+    let model = screen.refusal.map(|refusal| {
+        let said = model::refusal(screen.model.read(cx), &refusal);
+        line(format!("Not changed: {said}."))
+    });
+    model
+        .into_iter()
+        .chain(
+            screen
+                .chooser
+                .failed
+                .clone()
+                .map(|failed| line(failed.to_string())),
+        )
+        .collect()
+}
+
 /// Returns the page's header: its title and what the title does not say at the left, the
 /// details and animation toggles at the right.
 fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
@@ -122,7 +152,6 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(
             Face::Small
                 .apply(div(), cx)
-                .flex_1()
                 .min_w_0()
                 .truncate()
                 .child(crumb(
@@ -132,6 +161,16 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     screen.saver.path(),
                 )),
         )
+        .children(refusals(screen, cx))
+        .child(div().flex_1())
+        .children(match screen.fps {
+            Fps::Shown => Some(
+                live::fps_slot(&screen.live)
+                    .w(FPS_WIDTH)
+                    .h(Face::Data.line()),
+            ),
+            Fps::Hidden => None,
+        })
         .child(
             icon_button(
                 "details",
@@ -161,12 +200,12 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 }
 
 /// Returns the size of the page's body in `window`: the window less the docks and their
-/// edges, the titlebar, the header and the status bar.
+/// edges, the titlebar and the header.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
     let right = crate::right::room(screen);
     let left = f32::from(left::width(screen)) + 1.;
-    let chrome = theme::TITLEBAR + theme::TOOLBAR + theme::STATUS_BAR;
+    let chrome = theme::TITLEBAR + theme::TOOLBAR;
     (
         f32::from(viewport.width) - left - right,
         f32::from(viewport.height - chrome),
