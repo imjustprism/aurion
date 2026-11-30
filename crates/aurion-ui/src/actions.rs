@@ -5,7 +5,7 @@
 //! device's own actions from it, and the navigation rows, dock toggles and their tooltips read
 //! their words and key caps from it.
 //!
-//! The actions with shortcuts are built from the navigation tabs and the dock sides; the rest
+//! The actions with shortcuts are built from the navigation entries and the panel sides; the rest
 //! from the devices, effects, themes and profiles on offer. Adding a page, a dock, an effect,
 //! a theme or a profile adds its action with no list here to keep.
 
@@ -24,7 +24,7 @@ use crate::workspace::Row;
 /// One thing the user can ask the app to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
-    /// Shows a navigation tab and its page.
+    /// Shows a navigation entry's page.
     Go(Nav),
     /// Opens or closes the dock on a side.
     Toggle(Side),
@@ -70,7 +70,7 @@ impl Action {
         self.keys().first().copied()
     }
 
-    /// Returns the actions that have shortcuts: each navigation tab, each dock, the palette.
+    /// Returns the actions that have shortcuts: each navigation entry, each panel, the palette.
     fn bound() -> impl Iterator<Item = Self> {
         Nav::VARIANTS
             .iter()

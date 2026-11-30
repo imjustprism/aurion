@@ -1,4 +1,4 @@
-//! The list row: 26 px, an icon, a name and a trailing slot, bright while hovered or chosen
+//! The list row: 28 px, an icon, a name and a trailing slot, bright while hovered or chosen
 //! and faintly filled while chosen, indented when nested; and the menu row inside a popover.
 
 use gpui_kit::assets::IconName;

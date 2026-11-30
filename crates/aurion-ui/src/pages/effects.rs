@@ -123,7 +123,7 @@ pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .into_any_element()
 }
 
-/// Returns the tab of `effect`.
+/// Returns the page of `effect`.
 pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>) -> AnyElement {
     let users = model::driven(screen.model.read(cx))
         .filter(|lighting| lighting.effect == effect)

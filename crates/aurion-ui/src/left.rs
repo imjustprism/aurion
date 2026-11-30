@@ -1,7 +1,7 @@
 //! The left dock, which opens to its lists and closes to an icon rail.
 //!
-//! The navigation sits at its top, Settings at its bottom, and between them the shown tab's
-//! list from [`crate::lists`]; the status bar's toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one
+//! The navigation sits at its top, Settings at its bottom, and between them the page's
+//! list from [`crate::lists`]; the titlebar's toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one
 //! button per device; the icons keep their places while it opens and closes.
 
 use aurion_proto::Device;
@@ -93,7 +93,7 @@ fn inset(row: Button) -> Div {
 /// Returns the navigation row for `nav`: on the rail an icon, opened an icon and its name.
 ///
 /// Clicking it shows its list, opening the dock from the rail for the devices and effects
-/// lists, and opens the layout and settings tabs.
+/// lists, and shows the layout and settings pages.
 fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let key = ElementId::NamedInteger("nav".into(), nav.index());
     let tip = Tip::new(nav.name()).keys(Action::Go(nav).shortcut());
@@ -173,7 +173,7 @@ const SWAP: f32 = 0.5;
 /// What the dock shows under its navigation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Body {
-    /// The shown tab's list, this opaque.
+    /// The page's list, this opaque.
     List(f32),
     /// One button per device, this opaque.
     Rail(f32),

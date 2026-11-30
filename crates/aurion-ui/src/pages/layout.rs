@@ -3,7 +3,7 @@
 //!
 //! Each device is drawn from `aurion_core::layout`, the same geometry the whole-layout effects
 //! read, so what the page shows is what the effect runs across. The model keeps every place
-//! inside the space. The canvas fills the tab; the space is scaled to fit it, keeping its
+//! inside the space. The canvas fills the page card; the space is scaled to fit it, keeping its
 //! shape, and centred, and the devices scale with it.
 
 use aurion_core::layout::{self, Lane, Lanes, ROW_HEIGHT, ROW_WIDTH, RoomSize};
@@ -70,7 +70,7 @@ impl Fit {
     }
 }
 
-/// Returns how the layout space `space` sits on a tab body `body` pixels in size.
+/// Returns how the layout space `space` sits on a page card `body` pixels in size.
 ///
 /// The canvas fills the body less its padding and the line under it; the space is scaled,
 /// keeping its shape, to the largest that leaves [`MARGIN`] round it and [`NAME_ROOM`] under
@@ -523,9 +523,9 @@ impl Lights {
 mod tests {
     use super::*;
 
-    /// Checks how the space fits the tab.
+    /// Checks how the space fits the page card.
     ///
-    /// The 1180 x 760 window's 642 x 646 tab body fits by width, centred down; a wide body
+    /// A 642 x 646 card fits by width, centred down; a wide body
     /// fits by height, centred across; a tiny one stops at the smallest scale; and a space
     /// grown to 632 units tall fits by height.
     ///

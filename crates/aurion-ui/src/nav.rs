@@ -1,10 +1,10 @@
-//! The left dock's navigation tabs as one table: each tab's name, icon and place. Their
+//! The sidebar's navigation entries as one table: each entry's name, icon and place. Their
 //! shortcuts are in [`crate::actions`].
 
 use gpui_kit::assets::IconName;
 use strum::VariantArray as _;
 
-/// A navigation tab of the left dock.
+/// A navigation entry of the sidebar.
 ///
 /// [`strum::VariantArray::VARIANTS`] gives them in the order the dock shows them and their
 /// shortcuts number them; its `&'static str` is the word the preference file writes for it.
@@ -21,7 +21,7 @@ pub(crate) enum Nav {
     Settings,
 }
 
-/// Where a navigation tab sits in the left dock.
+/// Where a navigation entry sits in the sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     /// Under the fold button, with the other pages.
@@ -31,7 +31,7 @@ pub(crate) enum Place {
 }
 
 impl Nav {
-    /// Returns the tab's name, icon and place in the dock.
+    /// Returns the entry's name, icon and place in the sidebar.
     const fn facts(self) -> (&'static str, IconName, Place) {
         match self {
             Self::Devices => ("Devices", IconName::LayoutGrid, Place::Top),
@@ -41,22 +41,22 @@ impl Nav {
         }
     }
 
-    /// Returns the tab's name.
+    /// Returns the entry's name.
     pub(crate) const fn name(self) -> &'static str {
         self.facts().0
     }
 
-    /// Returns the tab's icon, which its page's tab in the centre shows too.
+    /// Returns the entry's icon.
     pub(crate) const fn icon(self) -> IconName {
         self.facts().1
     }
 
-    /// Returns where the tab sits in the dock.
+    /// Returns where the entry sits in the sidebar.
     pub(crate) const fn place(self) -> Place {
         self.facts().2
     }
 
-    /// Returns the tab's position in [`Nav::VARIANTS`], keying its row.
+    /// Returns the entry's position in [`Nav::VARIANTS`], keying its row.
     pub(crate) fn index(self) -> u64 {
         Self::VARIANTS
             .iter()
@@ -70,7 +70,7 @@ impl Nav {
 mod tests {
     use super::*;
 
-    /// Checks the navigation table: every tab in its order with its name, Settings alone at
+    /// Checks the navigation table: every entry in its order with its name, Settings alone at
     /// the bottom.
     ///
     /// # Panics

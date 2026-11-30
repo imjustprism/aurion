@@ -1,4 +1,4 @@
-//! The bodies of the centre's tabs: the stage, an effect's preview, the layout canvas and the
+//! The bodies of the centre's pages: the stage, an effect's preview, the layout canvas and the
 //! settings.
 
 pub(crate) mod effects;

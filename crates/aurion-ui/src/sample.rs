@@ -2,7 +2,7 @@
 //!
 //! Everything here is what the service will send over IPC once it runs, and nothing more: the
 //! motherboard's strips have no length until the user enters one, and the graphics card, which
-//! Aurion has no support for yet, has no lighting. The status bar says the devices are samples.
+//! Aurion has no support for yet, has no lighting. The titlebar says the devices are samples.
 
 use aurion_core::{EffectKind, EffectParams, ProductId, Rgb8, VendorId};
 use aurion_proto::{

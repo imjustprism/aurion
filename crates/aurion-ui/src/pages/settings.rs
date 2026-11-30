@@ -1,4 +1,4 @@
-//! The Settings tab: labelled rows under section headers, left-aligned and at most 560 px wide.
+//! The Settings page: labelled rows under section headers, left-aligned and at most 560 px wide.
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, IntoElement, ParentElement as _, SharedString,
@@ -18,8 +18,8 @@ use crate::theme::{self, Face};
 /// The width of a setting's control column.
 const CONTROL_WIDTH: f32 = 200.;
 
-/// A group of settings, a section of the Settings tab and a row of its list in the left dock;
-/// [`strum::VariantArray::VARIANTS`] lists them in the tab's order.
+/// A group of settings, a section of the Settings page and a row of its list in the sidebar;
+/// [`strum::VariantArray::VARIANTS`] lists them in the page's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
 pub(crate) enum Section {
     /// The theme.
@@ -136,7 +136,7 @@ fn about(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     )
 }
 
-/// Returns the Settings tab.
+/// Returns the Settings page.
 pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let sections = Section::VARIANTS
         .iter()
@@ -159,7 +159,7 @@ pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 mod tests {
     use super::*;
 
-    /// Checks that every section is listed, in the order the tab shows them.
+    /// Checks that every section is listed, in the order the page shows them.
     ///
     /// # Panics
     ///

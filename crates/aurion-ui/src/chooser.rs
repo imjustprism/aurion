@@ -64,7 +64,7 @@ pub(crate) struct Chooser {
     pub(crate) naming: Option<Naming>,
     /// The profile whose delete waits for a yes.
     pub(crate) confirm: Option<ProfileId>,
-    /// The last change to the profiles that failed, said in the status bar until the next.
+    /// The last change to the profiles that failed, said in the page header until the next.
     pub(crate) failed: Option<SharedString>,
 }
 
@@ -101,7 +101,7 @@ impl Lights {
         cx.notify();
     }
 
-    /// Records the outcome of a change to the profiles for the status bar.
+    /// Records the outcome of a change to the profiles for the page header.
     fn kept<T>(&mut self, outcome: Result<T, ShelfError>, cx: &mut Context<'_, Self>) {
         self.chooser.failed = outcome
             .err()

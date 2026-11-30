@@ -157,7 +157,7 @@ impl Lights {
     }
 
     /// Applies the selected row's lighting `command` to [`Self::target`], recording a refusal
-    /// for the status bar.
+    /// for the page header.
     fn send(&mut self, command: &Command, cx: &mut Context<'_, Self>) {
         self.refusal = self.apply(command, cx).err();
     }

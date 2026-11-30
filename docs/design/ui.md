@@ -35,7 +35,8 @@ like a brighter colour palette". The workspace is now a calm product app, not an
 - **Type and shape.** Mono only for hex and ids (USB id, header names such as `D_LED1`); every
   other number uses the sans faces' tabular figures. One radius scale: 6 small (badges, key
   caps, swatches, segments), 8 controls, 12 cards, menus and popovers. Rows and fields are 28.
-- **A brighter grey Dark.** Neutral greys, no tint; Midnight keeps the old near-black look.
+- **A brighter grey Dark.** Neutral greys, no tint; the built-in Black theme keeps the first
+  Dark's near-black values exactly (Midnight is the blue-tinted theme, not that look).
 
 
 Status: direction chosen by the owner on 2026-11-29. This document replaces the first brief
@@ -280,12 +281,12 @@ The Dark contrast, worked out on 2026-11-30 (WCAG 2.1): text 10.8 to 16.0:1 on e
 text 2 5.6 to 8.4:1; text 3 (muted labels) 4.4:1 on selected, 5.0 to 6.6:1 on the others;
 control 3.3 to 4.4:1 on the window, cards, inputs, hover and stage (2.9:1 on selected, where
 no control boundary sits); warn 6.2 to 9.2:1; red 4.3 to 6.4:1. The palette test checks the
-pairs of the contrast rule below for every built-in theme and passes. Midnight keeps the old
-near-black values (`themes/midnight.toml` sets every field), so the very dark look stays one
-choice away.
+pairs of the contrast rule below for every built-in theme and passes. The built-in Black
+theme (`palette::BLACK`, listed after Dark, its name taken like every built-in's) keeps the
+first Dark's near-black values exactly, so that look stays one choice away; Midnight is the
+blue-tinted theme.
 
-- **The stage is dark in every theme.** In Light it sits inset by 12 px with a 1 px strong
-  border and radius 8. Everything drawn on the stage or the Layout canvas (placeholders,
+- **The stage is dark in every theme**, the page card on the stage colour. Everything drawn on the stage or the Layout canvas (placeholders,
   messages, the count form, device blocks, badges) is built with the stage palette
   (`palette::on_stage`, `palette::stage_palette`): a dark theme's own, and on a light theme
   "Dark" on the theme's stage colour, so no light card glares on the dark ground. The stage's own colours (`LED_OFF #1A1A1A`, `STAGE_LINE #3A3A3A`) and the
@@ -293,7 +294,7 @@ choice away.
 - **The accent is the selected lights' colour**, darkened toward black (Light) or lightened
   toward white (Dark) in 32 steps until it reaches 3:1 on the centre fill (`palette::readable`).
   Several colours give the text colour; no lit colour gives the palette's accent.
-- **Built-in themes.** Dark and Light are constants in `palette.rs`; Midnight (blue-black),
+- **Built-in themes.** Dark, Black and Light are constants in `palette.rs`; Midnight (blue-black),
   Ember (warm dark), Contrast (high-contrast dark) and Paper (soft light) are theme files in
   `crates/aurion-ui/themes/`, bundled with `include_str!` and parsed as a user theme is.
 - **Choosing a theme.** Settings > Appearance > Theme is a select: System, then the built-ins,
@@ -343,7 +344,7 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
 
 ### 4.3 Size, space, shape, motion
 
-- **Heights.** Titlebar 32, page header 64, the inspector's header 30; rows (list, menu,
+- **Heights.** Titlebar 32, page header 64, the inspector's header 64 (its control on the title's line); rows (list, menu,
   option) 28; key-value rows and section headers 24; compact buttons and icon buttons 24; form
   buttons 28; inputs, select triggers and segmented controls 28; badges and key caps 18.
 - **Icons.** Lucide, every one served with a 1.5 stroke: 18 px in the left navigation, 16 px in
@@ -427,7 +428,9 @@ One page at a time, under its header: the title, then what the title does not sa
 (`centre::crumb`): on All lights the devices, the LEDs that can light (`model::lit_leds`: only
 ready devices count) and how many devices wait for their counts; a device's model, zones and
 LEDs or the zone picked; on Effects whom a click sets, from the Lighting dock's real target and
-each device's readiness (`centre::effects_line`); an effect's options; on Settings "Preferences saved"
+each device's readiness (`centre::effects_line`); an effect's options; on Settings whether
+the last write succeeded ("Preferences saved", "Preferences not written yet", or the cause; a
+failed write is tried again on the next change and when the window closes)
 or the last failed write's cause, the file itself a row of About, the account's folders shown
 as `%APPDATA%` or `%USERPROFILE%` (`prefs::shown_path`). Show details and Reduce LED animation
 sit at the right. Bodies, each in the page card:
@@ -487,13 +490,13 @@ sit at the right. Bodies, each in the page card:
 
 ### 5.4 Right dock
 
-A segmented control (Lighting | Details) in the 30 px header.
+A segmented control (Lighting | Details) in a 64 px header, centred on the page title's line.
 
 - **Lighting**: Effect (a select: the trigger shows the effect's name and its strip running
   live, or Mixed while the devices differ; the menu shows each effect's name and strip and
   scrolls past ten rows), then the chosen effect's parameters, drawn from its descriptors alone (6.1):
   Colour when it takes one (a 128 px hue ring, nine swatches, the hex input, and under them the
-  second colour's swatches with its label when it takes two), Options (one 26 px row per step
+  second colour's swatches with its label when it takes two), Options (one 28 px row per step
   or direction parameter: its label in a 64 px column, then a slider with its value or a
   segmented control; then Run across, Each device or Whole layout, for an effect where an LED's
 place changes its colour), Brightness (a row like the options': its label in the 64 px column, the slider, then its value; every
@@ -549,7 +552,7 @@ states: run with `--kit`.
 
 Effects are data in `aurion-core` (`EffectKind`, `EffectParams`, `ParamSpec`) and pure
 functions in `aurion-engine`; every preview in the app (the stage, the effect strips in the
-lists, the Effects page and an effect's tab) is evaluated by the engine, never by maths of the
+lists, the Effects page and an effect's page) is evaluated by the engine, never by maths of the
 UI's own. Each effect lists its parameters as descriptors: its label in this effect (a comet's
 size is its Tail) and its default, a `Param` that carries both which parameter it is and its
 value, so a value can never be given to a parameter of another type. The parameter's range
@@ -630,12 +633,15 @@ before and after the 1.5 stroke).
 
 ---
 
+Review round five shot: `target/ui-shots/m6-black-all.png`, the built-in Black theme on All
+lights.
+
 Restyle round four shots are `target/ui-shots/m4-*.png`, 1180 x 760 unless named `min` (1040 x
 680), in the new grey Dark unless named: `m4-dark-all.png`, `-device.png` (the hub selected),
 `-effects.png`, `-layout.png`, `-settings.png`, `-select.png` (effect select open) and
 `-palette.png`; `m4-device-menu.png`, `m4-no-devices.png`, `m4-setup.png` (count form),
-`m4-light-all.png`, `m4-light-effects.png`, `m4-paper-all.png`, `m4-midnight-all.png` (the old
-near-black look), `m4-min-dark-all.png`, `m4-min-dark-effects.png`,
+`m4-light-all.png`, `m4-light-effects.png`, `m4-paper-all.png`, `m4-midnight-all.png` (the
+blue-tinted theme), `m4-min-dark-all.png`, `m4-min-dark-effects.png`,
 `m4-sidebar-collapsed.png` and `m4-inspector-hidden.png`.
 
 Polish round three shots are `target/ui-shots/p3-*.png`, 1180 x 760 unless named `min` (1040
@@ -675,8 +681,8 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   borderless input fill does not meet 3:1 as a boundary; the spec compensates with a required
   value or placeholder and a hover outline.
 - **Letter-spacing.** Not found in `gpui-pre` 0.3.14's style code; the spec does not use it.
-- **Clickable items in the titlebar.** Tabs in the titlebar are assumed to receive clicks on
-  Windows, as Zed's titlebar buttons do; not tested in this build. If they do not, the tabs
+- **Clickable items in the titlebar.** (Kept from the first direction.) Tabs in the titlebar
+  were assumed to receive clicks on Windows, as Zed's titlebar buttons do. If they do not, the tabs
   move to the left end of a 28 px row under the titlebar with the same styling.
 - **Fan LED order and start angle.** Which physical LED is index 0 on each SL-Infinity ring is
   not documented here; the drawing starts at 12 o'clock.
@@ -737,9 +743,10 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   `$HOME/.config/aurion` (`prefs::config_dir`, absolute paths only); `--config-dir <path>`
   replaces it, which every screenshot and test run uses.
 - **Preferences.** `preferences.toml`: the theme by name, LED animation, each dock's width and
-  open or closed state, the right dock's tab, the navigation tab, the page shown (`page`:
-  `all`, `device:<id>`, `effects`, `effect:<word>`, `layout`, `settings`; a file from the tab
-  bar's days with `tabs` and `active_tab` still loads, those keys passed over), the profile
+  open or closed state, the right dock's tab, where the user is (`page`: `all`,
+  `device:<id>`, `effects`, `effect:<word>`, `layout`, `settings`; the navigation's highlight
+  follows from it and is not kept; a file from the tab bar's days still loads, its `tabs` and
+  `nav` passed over and its `active_tab` read when `page` is missing), the profile
   shown, and the window's bounds and whether it was maximised. The file is read capped at
   64 KiB; every value is checked and held to its range (dock widths to the dock's range, the
   window to 1040 x 680 up to 16384), a value that is not one keeps its
@@ -793,7 +800,9 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 - **A page.** Add the `Nav` variant in `crates/aurion-ui/src/nav.rs` (name, icon, place), its
   shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` and its body
   function, matched in `centre.rs` with its title, facts line and card colour; its word in
-  `prefs::doc_word`; its list in `left.rs` if it has one.
+  `prefs::doc_word` and in the plain-word list of `prefs::doc_of` (a page left out of it is
+  never restored); its entry in `Doc::nav`, `Doc::inspector` and `Doc::actions`; its list in
+  `left.rs` if it has one.
 - **A theme field.** Add the field to the `palette!` list in `crates/aurion-ui/src/palette.rs`
   and its value in `DARK` and `LIGHT`; theme files can set it at once.
 - **A command.** Add the `Command` variant in `crates/aurion-proto/src/command.rs` and its arm

@@ -295,7 +295,7 @@ fn paint_slots(board: &Board, at: Millis, window: &mut Window, cx: &App) -> Chan
     }
 }
 
-/// Paints the frame rate `text` at the right of `anchor`, in the data face.
+/// Paints the frame rate `text` at the right of `anchor`, in the small face.
 fn paint_fps(text: SharedString, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let (run, size) = Face::Small.run(text.len(), cx);
     let line = window.text_system().shape_line(text, size, &[run], None);

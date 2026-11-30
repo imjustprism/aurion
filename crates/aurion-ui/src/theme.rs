@@ -88,9 +88,9 @@ pub(crate) enum Face {
     Title,
     /// Sans Medium 13/18 in the text colour: the brand, a selected or emphasised name.
     Strong,
-    /// Sans Regular 13/18 in the text colour: rows, tabs, sentences.
+    /// Sans Regular 13/18 in the text colour: rows, sentences, typed words.
     Ui,
-    /// Sans Regular 12/16 in the second text colour: the breadcrumb, details, the status bar.
+    /// Sans Regular 12/16 in the second text colour: the header's facts, details, counts.
     Small,
     /// Sans Medium 11/14 in the third text colour: section headings.
     Heading,
@@ -199,12 +199,12 @@ pub(crate) const FORM: Pixels = px(28.);
 pub(crate) const FIELD: Pixels = px(28.);
 /// A badge, and a key cap.
 pub(crate) const BADGE: Pixels = px(18.);
-/// An icon in a row, a tab, a toolbar, a button bar or the titlebar; even, so it centres on
+/// An icon in a row, a header or the titlebar; even, so it centres on
 /// whole pixels.
 pub(crate) const ICON: Pixels = px(16.);
 /// A navigation icon in the left dock.
 pub(crate) const NAV_ICON: Pixels = px(18.);
-/// An icon in the status bar or inside a button or a select.
+/// An icon inside a button or a select.
 pub(crate) const SMALL_ICON: Pixels = px(14.);
 /// One tree level's indent.
 pub(crate) const INDENT: Pixels = px(16.);

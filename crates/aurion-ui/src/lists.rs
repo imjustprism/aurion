@@ -404,7 +404,7 @@ pub(crate) fn check_slot(chosen: Selection, cx: &App) -> Div {
 }
 
 /// Returns the effects list: one row per effect, the one the selected lights run checked,
-/// opening its tab.
+/// opening its page.
 pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let shown = screen.shown(cx);
     let colour = strip_ink(shown.colour, cx);

@@ -1,4 +1,4 @@
-//! The text input and the number input: a 26 px field fill inside a hairline that turns the
+//! The text input and the number input: a 28 px field fill inside a hairline that turns the
 //! strong border colour while focused and red when its entry was refused.
 
 use aurion_proto::LedCount;

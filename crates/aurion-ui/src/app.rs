@@ -1,8 +1,8 @@
 //! The app's root view and its state.
 //!
-//! The window is a docked workspace: the titlebar, the left dock with the navigation tabs and
-//! the devices tree, the centre with its tabs, the right "Lighting" dock and the status bar.
-//! This view owns the workspace's tabs and tree, the docks, the state of the lighting controls
+//! The window: the titlebar, the sidebar with the navigation and the devices list, the centre
+//! showing one page under its header, and the right "Lighting" inspector.
+//! This view owns the page shown and the list's selection, the docks, the state of the lighting controls
 //! and the layout drag, and shares the in-memory model with the live layer of [`crate::live`],
 //! which paints the LEDs. It is drawn as a cached view: it rebuilds only when its state changes.
 
@@ -325,7 +325,8 @@ pub(crate) struct Lights {
     pub(crate) apply_to: ApplyTo,
     /// The selects' states.
     pub(crate) selects: Selects,
-    /// The last command the model refused, shown in the status bar until one is taken.
+    /// The last command the model refused, said in the page header until one is taken or the
+    /// page changes.
     pub(crate) refusal: Option<CommandError>,
     /// Writes the preferences once they stop changing.
     pub(crate) saver: Saver,

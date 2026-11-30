@@ -444,14 +444,14 @@ mod tests {
         );
     }
 
-    /// Checks the breadcrumb on the sample devices: it says counts and models, never the tab's
-    /// own title, for every kind of tab.
+    /// Checks the header's facts line on the sample devices: it says counts and models, never
+    /// the page's own title, for every kind of page.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_breadcrumb_never_repeats_the_tab() {
+    fn the_facts_line_never_repeats_the_title() {
         let list = crate::sample::devices().unwrap();
         let hub = list.devices().first().unwrap().id();
         let saved = Saving::Saved;

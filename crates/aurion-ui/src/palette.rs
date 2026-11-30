@@ -53,15 +53,15 @@ macro_rules! palette {
 }
 
 palette! {
-    /// The workspace centre behind the tabs' bodies.
+    /// A raised surface: the card of a page other than the lights', popovers.
     center,
-    /// Docks, the tab bar, the status bar and the titlebar.
+    /// The window's one tone: the titlebar, the sidebar, the inspector and the page header.
     panel,
     /// The stage, dark in every theme because LEDs are judged on black.
     stage,
-    /// A row, tab or button under the pointer.
+    /// A row or button under the pointer.
     elevated,
-    /// The selected row or tab, and a pressed control.
+    /// The selected row, and a pressed control.
     selected,
     /// The fill of an input.
     field,
@@ -200,7 +200,7 @@ pub(crate) const LIGHT: Palette = Palette {
 /// What a view is being built on: the chrome, or the dark stage inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ground {
-    /// The docks, tabs and bars: the theme's own colours.
+    /// The window's panels and pages: the theme's own colours.
     Chrome,
     /// The stage and the layout canvas: the stage palette.
     Stage,
@@ -394,7 +394,7 @@ pub(crate) const SYSTEM: &str = "System";
 /// A theme: its name and palette.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Theme {
-    /// The name the Settings tab lists.
+    /// The name the Settings page lists.
     pub(crate) name: SharedString,
     /// The colours.
     pub(crate) palette: Palette,
