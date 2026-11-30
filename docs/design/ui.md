@@ -474,7 +474,7 @@ states: run with `--kit`.
 | Component | Module | Sizes and look | Used in |
 | --- | --- | --- | --- |
 | Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost; optional 14 px leading icon; radius 6; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
-| Icon button | `icon_button` | 24 x 24, radius 6, ghost, icon 16 (14 in the status bar); cannot be built without its `Tip` | back, forward, Show details, Reduce LED animation, dock toggles |
+| Icon button | `icon_button` | 24 x 24, radius 6, ghost, icon 16 (14 in the status bar); cannot be built without its `Tip` | back, forward, tab close (16 px, shown on the active tab, under the pointer or with keyboard focus), Show details, Reduce LED animation, dock toggles, profile actions |
 | Badge | `badge` | 18 tall, radius 4, 6 px sides, optional 6 px dot; neutral, warn, info, count (mono); `for_status` maps a device status to one | effect name on a device row, LED counts, header labels, Needs setup and Not supported yet on the stage and in the Lighting dock, Sample in the status bar, uses of an effect |
 | Select | `select` | 26 trigger with value, an optional trailing piece (the effect strip) and chevron; a flat popover under it (radius 8, 1 px border, panel fill) of 26 px rows with the same trailing piece and a check on the chosen one, scrolling past ten rows; keyboard and type-ahead; options are values, not indices | theme, Apply to, the Lighting dock's effect, the kit page |
 | Menu | `menu` | the select's popover a row under the press (`kit::menu::below`), so it never covers the row's label; rows with a 14 px leading icon | device row context menu, profile actions |

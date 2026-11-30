@@ -44,40 +44,33 @@ fn label(doc: Doc, list: &DeviceList) -> (String, IconName) {
     }
 }
 
-/// Returns the close button of tab `index`, in tab group `group`: always shown on the active
-/// tab, on the others only while the pointer is over the tab.
+/// Returns the close button of tab `index`, in tab group `group`: the kit's icon button,
+/// always shown on the active tab, on the others while the pointer is over the tab or the
+/// keyboard is on the button.
 fn close_button(
     screen: &Lights,
     (index, active, group): (usize, bool, SharedString),
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
     let key = ElementId::NamedInteger("tab-close".into(), u64::try_from(index).unwrap_or(0));
-    let (close, level) = lit(
-        div().id(key.clone()),
-        &key,
+    icon_button(
+        key,
+        (IconName::Close, theme::SMALL_ICON, Tip::new("Close tab")),
         Selection::Unselected,
         screen,
         cx,
-    );
-    close
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(theme::ICON)
-        .rounded(theme::RADIUS)
-        .text_color(icon_ink(level, cx))
-        .when(!active, |close| {
-            close
-                .opacity(0.)
-                .group_hover(group, |style| style.opacity(1.))
-        })
-        .hover(|style| style.bg(pal(cx).selected))
-        .tooltip(Tip::new("Close tab").build())
-        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-            cx.stop_propagation();
-            this.close_doc(index, win, cx);
-        }))
-        .child(icon(IconName::Close, theme::SMALL_ICON))
+    )
+    .size(theme::ICON)
+    .when(!active, |close| {
+        close
+            .opacity(0.)
+            .group_hover(group, |style| style.opacity(1.))
+            .focus_visible(|style| style.opacity(1.))
+    })
+    .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+        cx.stop_propagation();
+        this.close_doc(index, win, cx);
+    }))
 }
 
 /// Returns tab `index` showing `doc`: active on the centre's fill in bright text, others on
