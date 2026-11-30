@@ -17,7 +17,7 @@ use gpui_kit::{AssetSource, Pixels, SharedString, Styled as _};
 
 /// The icons drawn for Aurion on a 16 unit grid with a 1.2 unit stroke, served in place of
 /// the Lucide icon each is named for.
-const DRAWN: [(IconName, &[u8]); 30] = [
+const DRAWN: [(IconName, &[u8]); 31] = [
     (
         IconName::ArrowRight,
         include_bytes!("../assets/icons/arrow-right.svg"),
@@ -99,6 +99,10 @@ const DRAWN: [(IconName, &[u8]); 30] = [
     ),
     (IconName::Sun, include_bytes!("../assets/icons/sun.svg")),
     (IconName::Trash, include_bytes!("../assets/icons/trash.svg")),
+    (
+        IconName::TriangleAlert,
+        include_bytes!("../assets/icons/triangle-alert.svg"),
+    ),
 ];
 
 /// The asset path of the app's mark, drawn in the accent beside its name.

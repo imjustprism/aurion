@@ -14,9 +14,7 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
-use strum::VariantArray as _;
 
-use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
 use crate::chooser::chooser;
 use crate::icons::icon;
@@ -90,22 +88,6 @@ fn rail_row(
 /// Returns `row` inset from the dock's edges.
 fn inset(row: Button) -> Div {
     div().flex_shrink_0().px(theme::SPACE_8).child(row)
-}
-
-/// Returns the navigation row for `nav`: on the rail an icon, opened an icon and its name.
-///
-/// Clicking it shows its list, opening the dock from the rail for the devices and effects
-/// lists, and shows the layout page.
-fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let key = ElementId::NamedInteger("nav".into(), nav.index());
-    let tip = Tip::new(nav.name()).keys(Action::Go(nav).shortcut());
-    let row = rail_row(
-        (&key, nav.icon(), tip),
-        (Selection::of(&nav, &screen.nav()), open),
-        screen,
-        cx,
-    );
-    inset(row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_to(nav, cx))))
 }
 
 /// Where a rail button's live colour dot sits, from its top and left: the icon box's top
@@ -237,14 +219,11 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 
 /// Returns the left dock and its edge.
 ///
-/// The navigation sits at the top, then, after a gap, the shown list or the rail's device
-/// buttons, and the footer's icon strip at the bottom. Its width fades between the rail and
-/// its full width; only the full dock resizes.
+/// The shown list fills it from the top, or on the rail one button per device, and the
+/// profile chooser sits at the bottom. Its width fades between the rail and its full width;
+/// only the full dock resizes. The pages are reached from the titlebar.
 pub(crate) fn dock(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left.open(screen.clock);
-    let top = Nav::VARIANTS
-        .iter()
-        .map(|nav| nav_row(*nav, open, screen, cx));
     let panel = div()
         .flex()
         .flex_col()
@@ -252,22 +231,13 @@ pub(crate) fn dock(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
         .w(width(screen))
         .h_full()
         .overflow_hidden()
-        .bg(pal(cx).panel)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme::SPACE_4)
-                .py(theme::SPACE_8)
-                .children(top),
-        )
         .child(
             div()
                 .id("left-list")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .pt(theme::SPACE_8)
+                .pt(theme::SPACE_8 + theme::SPACE_2)
                 .child(body(open, screen, cx)),
         )
         .children(footer(open, screen, window, cx));

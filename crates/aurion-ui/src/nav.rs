@@ -2,7 +2,6 @@
 //! shortcuts are in [`crate::actions`].
 
 use gpui_kit::assets::IconName;
-use strum::VariantArray as _;
 
 /// A navigation entry of the sidebar.
 ///
@@ -37,19 +36,12 @@ impl Nav {
     pub(crate) const fn icon(self) -> IconName {
         self.facts().1
     }
-
-    /// Returns the entry's position in [`Nav::VARIANTS`], keying its row.
-    pub(crate) fn index(self) -> u64 {
-        Self::VARIANTS
-            .iter()
-            .position(|nav| *nav == self)
-            .and_then(|index| u64::try_from(index).ok())
-            .unwrap_or(0)
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use strum::VariantArray as _;
+
     use super::*;
 
     /// Checks the navigation table: every entry in its order with its name; Settings is a
@@ -62,6 +54,5 @@ mod tests {
     fn every_tab_is_listed_in_order() {
         let names: Vec<&str> = Nav::VARIANTS.iter().map(|nav| nav.name()).collect();
         assert_eq!(names, ["Devices", "Effects", "Layout"]);
-        assert_eq!(Nav::Layout.index(), 2);
     }
 }

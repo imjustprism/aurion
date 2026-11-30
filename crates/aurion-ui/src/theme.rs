@@ -199,6 +199,8 @@ pub(crate) const HEADER: Pixels = px(64.);
 pub(crate) const GUTTER: Pixels = px(16.);
 /// A list, tree, menu or option row.
 pub(crate) const ROW: Pixels = px(28.);
+/// A row of the sidebar's and the settings window's lists, as the K6 design draws it.
+pub(crate) const LIST_ROW: Pixels = px(30.);
 /// A section header, and a key and value row.
 pub(crate) const LINE: Pixels = px(24.);
 /// A compact button or icon button, the default in docks, toolbars and bars.

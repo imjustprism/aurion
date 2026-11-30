@@ -1,5 +1,6 @@
-//! The list row: 28 px, an icon, a name and a trailing slot, bright while hovered or chosen
-//! and faintly filled while chosen, indented when nested; and the menu row inside a popover.
+//! The list row: 30 px, an icon, a name and a trailing slot, bright while hovered or chosen
+//! and filled in the selected tone while chosen, indented when nested; and the menu row
+//! inside a popover.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -31,12 +32,12 @@ pub(crate) fn list_row(
         .flex_shrink_0()
         .items_center()
         .gap(theme::SPACE_6)
-        .h(theme::ROW)
+        .h(theme::LIST_ROW)
         .mx(theme::SPACE_8)
         .pl(theme::SPACE_8 + indent)
         .pr(theme::SPACE_8)
         .rounded(theme::RADIUS)
-        .when(chosen.is_selected(), |row| row.bg(pal(cx).elevated))
+        .when(chosen.is_selected(), |row| row.bg(pal(cx).selected))
         .cursor_pointer()
         .child(content(level))
 }

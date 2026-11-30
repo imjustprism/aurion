@@ -1,4 +1,4 @@
-//! The profile chooser in the titlebar: a select of the profiles with a mark while the lights
+//! The profile chooser at the foot of the sidebar: a select of the profiles with a mark while the lights
 //! differ from the one shown, and a menu to save, save as, rename, duplicate and delete.
 //!
 //! Naming a profile and confirming a delete open small popovers under the chooser. Every change
@@ -26,8 +26,6 @@ use crate::theme::{self, Face};
 
 /// What the chooser's select shows while no profile is shown.
 const NO_PROFILE: &str = "No profile";
-/// The chooser's width.
-const WIDTH: f32 = 184.;
 /// A naming or confirming popover's width.
 const POPOVER_WIDTH: f32 = 264.;
 
@@ -397,7 +395,8 @@ pub(crate) fn chooser(screen: &Lights, window: &Window, cx: &Context<'_, Lights>
             div()
                 .flex()
                 .flex_col()
-                .w(px(WIDTH))
+                .flex_1()
+                .min_w_0()
                 .child(picker)
                 .children(popup.map(|open| div().child(open))),
         )

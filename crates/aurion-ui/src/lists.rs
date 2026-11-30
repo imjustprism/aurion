@@ -86,22 +86,6 @@ pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &Ap
     }
 }
 
-/// Returns where a device row's name starts in its content: after the chevron and the dot,
-/// each followed by a gap, less the row's pull to the left; the All lights row and the zone
-/// rows line up with it.
-fn name_start() -> Pixels {
-    theme::ICON + theme::SPACE_6 + theme::DOT + theme::SPACE_6 - theme::SPACE_4
-}
-
-/// Returns an LED count as a list row shows it at its right: plain, muted, tabular.
-fn row_count(text: String, cx: &App) -> Div {
-    Face::Small
-        .apply(div(), cx)
-        .flex_shrink_0()
-        .text_color(pal(cx).text_3)
-        .child(text)
-}
-
 /// Returns the key of zone `index` of device `device`, unique over every device and zone: the
 /// id in the high 32 bits, the index in the low.
 fn zone_key(device: DeviceId, index: usize) -> u64 {
@@ -150,8 +134,35 @@ fn tree_row(
     .into_any_element()
 }
 
-/// Returns the list row of `device`: chevron, its live or status colour as a quiet dot, its
-/// name, and at the right its LED count while it can light.
+/// Returns the colour of `device`'s name in the tree: the text colour, or the third text
+/// colour for a device Aurion cannot drive, which is dimmed and carries no mark.
+fn name_ink(device: &Device, cx: &App) -> gpui_kit::Rgba {
+    match device.status() {
+        Status::Ready | Status::NeedsSetup => pal(cx).text,
+        Status::Unsupported => pal(cx).text_3,
+    }
+}
+
+/// Returns the fault mark after a device's name while it needs setup: the warn icon and one
+/// word, in the warn colour; a healthy device carries none.
+fn fault(device: &Device, cx: &App) -> Option<Div> {
+    match device.status() {
+        Status::NeedsSetup => Some(
+            Face::Small
+                .apply(div(), cx)
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(theme::SPACE_6)
+                .text_color(pal(cx).warn)
+                .child(icon(IconName::TriangleAlert, theme::ICON))
+                .child("Setup"),
+        ),
+        Status::Ready | Status::Unsupported => None,
+    }
+}
+
+/// Returns the list row of `device`: its chevron, its name, and its fault while it has one.
 fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let id = device.id();
     let open = screen.expanded.contains(&id);
@@ -178,19 +189,26 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
             },
             theme::ICON,
         ));
-    let content = |level| {
+    let content = |_| {
         row_content()
-            .ml(-theme::SPACE_4)
+            .gap(theme::SPACE_8)
             .child(chevron)
-            .child(device_dot(device, theme::DOT, screen, cx))
-            .child(row_name(model::friendly_name(device), level, cx))
-            .children(model::lit_count(device).map(|count| row_count(count.to_string(), cx)))
+            .child(
+                Face::Ui
+                    .apply(div(), cx)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(name_ink(device, cx))
+                    .child(model::friendly_name(device)),
+            )
+            .children(fault(device, cx))
     };
     tree_row(Row::Device(id), content, screen, cx)
 }
 
-/// Returns the list row of zone `index` of `device`, indented under it: its name, its header
-/// label, and its LED count at the right.
+/// Returns the list row of zone `index` of `device`, indented under it to where the device's
+/// name starts: its name alone.
 fn zone_row(
     device: &Device,
     index: usize,
@@ -198,37 +216,19 @@ fn zone_row(
     cx: &Context<'_, Lights>,
 ) -> Option<AnyElement> {
     let zone = device.zones().get(index)?;
-    let count = zone
-        .topology()
-        .led_count()
-        .map_or_else(|| "\u{2014}".to_owned(), |count| count.to_string());
-    let label = zone.label().map(|label| {
-        Face::Data
-            .apply(div(), cx)
-            .text_color(pal(cx).text_3)
-            .child(label.to_owned())
-    });
     let content = |level| {
         row_content()
-            .pl(name_start() - theme::INDENT + theme::SPACE_12)
-            .child(row_name(zone.name().to_owned(), level, cx).flex_none())
-            .children(label)
-            .child(div().flex_1())
-            .child(row_count(count, cx))
+            .pl(theme::SPACE_8)
+            .child(row_name(zone.name().to_owned(), level, cx))
     };
     Some(tree_row(Row::Zone(device.id(), index), content, screen, cx))
 }
 
-/// Returns the devices list: `All lights`, then each device with its zones
-/// when open.
+/// Returns the devices list: each device with its zones when open. Nothing selected is All
+/// lights, which the stage shows and a click on its ground chooses.
 pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
     let list = screen.model.read(cx);
-    let content = |level| {
-        row_content()
-            .pl(name_start())
-            .child(row_name("All lights", level, cx))
-    };
-    let mut rows: Vec<AnyElement> = vec![tree_row(Row::All, content, screen, cx)];
+    let mut rows: Vec<AnyElement> = Vec::new();
     for device in list.devices() {
         rows.push(device_row(device, screen, cx));
         if screen.expanded.contains(&device.id()) {
@@ -477,17 +477,6 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Checks where a device row's name starts, which the All lights and zone rows line up
-    /// with: after the 16 px chevron, the 6 px dot and their gaps, less the row's pull.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn names_start_after_the_chevron_and_dot() {
-        assert_eq!(name_start(), px(30.));
-    }
 
     /// Checks the preview colour: the lights' one colour, or orange when they share none.
     ///

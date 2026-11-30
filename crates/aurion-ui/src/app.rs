@@ -34,7 +34,7 @@ use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::menu::Anchor;
-use crate::kit::select::SelectState;
+use crate::kit::select::{Look, SelectState};
 use crate::lighting::{colour_params, level, percent, step_params, swatch_step};
 use crate::live::{self, Board};
 use crate::material::{self, Material, Transparency};
@@ -147,7 +147,7 @@ impl Selects {
             transparency: state(),
             apply: state(),
             effect: state(),
-            profile: state(),
+            profile: state().look(Look::Row(gpui_kit::assets::IconName::Layers)),
             direction: state(),
         }
     }
@@ -987,7 +987,6 @@ impl Render for Lights {
                     .border(theme::HAIRLINE)
                     .border_color(pal(cx).border)
                     .bg(material::at(pal(cx).panel, self.alphas().container))
-                    .overflow_hidden()
                     .children(left::dock(self, window, cx))
                     .child(centre::content(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),
