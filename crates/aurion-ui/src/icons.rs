@@ -184,6 +184,93 @@ mod tests {
         assert!(!matches!(Icons.load("icons/not-an-icon.svg"), Ok(Some(_))));
     }
 
+    /// Returns `name`, as `IconName` writes it, in the words of its file: `Settings2` as
+    /// `settings-2`.
+    fn file_word(name: &str) -> String {
+        let mut word = String::new();
+        let mut before: Option<char> = None;
+        for c in name.chars() {
+            let breaks = before.is_some_and(|before| {
+                if c.is_ascii_digit() {
+                    !before.is_ascii_digit()
+                } else {
+                    c.is_ascii_uppercase() && !before.is_ascii_uppercase()
+                }
+            });
+            if breaks {
+                word.push('-');
+            }
+            word.push(c.to_ascii_lowercase());
+            before = Some(c);
+        }
+        word
+    }
+
+    /// Returns the Rust files under `dir`, this one left out.
+    ///
+    /// # Panics
+    ///
+    /// When a folder cannot be listed.
+    fn sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![dir.to_path_buf()];
+        while let Some(at) = folders.pop() {
+            for entry in std::fs::read_dir(&at).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs")
+                    && path.file_name().is_some_and(|file| file != "icons.rs")
+                {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    /// Checks that every icon the app's code names is drawn, and every drawn file is served.
+    ///
+    /// The sources outside this file are read for each `IconName::` they name; each must have
+    /// a row in [`DRAWN`]; and the files in the icon folder are exactly the rows' files.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_icon_named_is_drawn_and_every_file_served() {
+        assert_eq!(file_word("Settings2"), "settings-2");
+        assert_eq!(file_word("PanelsTopLeft"), "panels-top-left");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut named = std::collections::BTreeSet::new();
+        for path in sources(&root.join("src")) {
+            let text = std::fs::read_to_string(&path).unwrap();
+            for part in text.split("IconName::").skip(1) {
+                let name: String = part
+                    .chars()
+                    .take_while(char::is_ascii_alphanumeric)
+                    .collect();
+                named.insert(name);
+            }
+        }
+        let drawn: Vec<String> = DRAWN
+            .iter()
+            .map(|(name, _)| name.path().to_string())
+            .collect();
+        for name in &named {
+            let file = format!("icons/{}.svg", file_word(name));
+            assert!(drawn.contains(&file), "{name} is named but not drawn");
+        }
+        let mut files: Vec<String> = std::fs::read_dir(root.join("assets").join("icons"))
+            .unwrap()
+            .map(|entry| format!("icons/{}", entry.unwrap().file_name().to_string_lossy()))
+            .collect();
+        files.sort();
+        let mut rows = drawn;
+        rows.sort();
+        assert_eq!(files, rows);
+    }
+
     /// Checks the drawn set: every file on the 16 unit grid with the 1.2 stroke, no name twice,
     /// and the mark served from its one file.
     ///
