@@ -121,7 +121,7 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
         Doc::Layout => format!("{} on the layout", devices()),
         Doc::Settings => match saved {
             Saving::Off => "Not saved: no config folder".to_owned(),
-            Saving::To(file) => format!("Saved to {file}"),
+            Saving::To(_) => "Preferences saved".to_owned(),
             Saving::Failed(cause) => format!("Not saved: {cause}"),
         },
     }
@@ -382,6 +382,43 @@ mod tests {
         );
     }
 
+    /// Checks the Settings line: short whether saving works, the file itself left to About.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_settings_line_says_whether_saving_works() {
+        let list = crate::sample::devices().unwrap();
+        assert_eq!(
+            crumb(
+                Doc::Settings,
+                (Row::All, Target::AllDevices),
+                &list,
+                Saving::Off
+            ),
+            "Not saved: no config folder"
+        );
+        assert_eq!(
+            crumb(
+                Doc::Settings,
+                (Row::All, Target::AllDevices),
+                &list,
+                Saving::To("C:\\Users\\alice\\AppData\\Roaming\\Aurion\\preferences.toml")
+            ),
+            "Preferences saved"
+        );
+        assert_eq!(
+            crumb(
+                Doc::Settings,
+                (Row::All, Target::AllDevices),
+                &list,
+                Saving::Failed("disk full")
+            ),
+            "Not saved: disk full"
+        );
+    }
+
     /// Checks the breadcrumb on the sample devices: it says counts and models, never the tab's
     /// own title, for every kind of tab.
     ///
@@ -419,24 +456,6 @@ mod tests {
         assert_eq!(
             at(Doc::Effect(EffectKind::Rainbow), Row::All),
             "Effects \u{203a} sets Speed, Direction, Spread"
-        );
-        assert_eq!(
-            crumb(
-                Doc::Settings,
-                (Row::All, Target::AllDevices),
-                &list,
-                Saving::Off
-            ),
-            "Not saved: no config folder"
-        );
-        assert_eq!(
-            crumb(
-                Doc::Settings,
-                (Row::All, Target::AllDevices),
-                &list,
-                Saving::Failed("disk full")
-            ),
-            "Not saved: disk full"
         );
         let mut docs = vec![
             Doc::Lights(Pick::All),

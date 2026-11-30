@@ -420,6 +420,11 @@ impl Saver {
         }
     }
 
+    /// Returns the preference file as the user is shown it, or `None` when nothing is kept.
+    pub(crate) fn shown(&self) -> Option<&str> {
+        self.path.as_ref().map(|_| self.shown.as_str())
+    }
+
     /// Returns whether the preferences are kept: off, written to their file, or failing.
     pub(crate) fn saving(&self) -> Saving<'_> {
         match (&self.path, &self.last_error) {

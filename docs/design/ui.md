@@ -426,9 +426,9 @@ One page at a time, under its header: the title, then what the title does not sa
 (`centre::crumb`): on All lights the devices, the LEDs that can light (`model::lit_leds`: only
 ready devices count) and how many devices wait for their counts; a device's model, zones and
 LEDs or the zone picked; on Effects whom a click sets, from the Lighting dock's real target and
-each device's readiness (`centre::effects_line`); an effect's options; on Settings where the
-preferences are saved, the account's folders shown as `%APPDATA%` or `%USERPROFILE%`
-(`prefs::shown_path`), or the last failed write's cause. Show details and Reduce LED animation
+each device's readiness (`centre::effects_line`); an effect's options; on Settings "Preferences saved"
+or the last failed write's cause, the file itself a row of About, the account's folders shown
+as `%APPDATA%` or `%USERPROFILE%` (`prefs::shown_path`). Show details and Reduce LED animation
 sit at the right. Bodies, each in the page card:
 
 - **Stage** (All lights or one device): the selected lights drawn flat. A device that lights is

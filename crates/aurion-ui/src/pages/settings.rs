@@ -109,9 +109,9 @@ fn general(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     )
 }
 
-/// Returns the About section: the version, what the app is built with, and where its devices
-/// come from.
-fn about(cx: &Context<'_, Lights>) -> Div {
+/// Returns the About section: the version, what the app is built with, where its devices
+/// come from, and the file its preferences are kept in, the account's folders shown by name.
+fn about(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     section(
         Section::About.name(),
         None,
@@ -122,7 +122,16 @@ fn about(cx: &Context<'_, Lights>) -> Div {
             .child(key_value("Interface", "GPUI through gpui-kit 0.11.0", cx))
             .child(key_value("Fonts", "IBM Plex, SIL OFL 1.1", cx))
             .child(key_value("Icons", "Lucide, ISC", cx))
-            .child(key_value("Devices", "Samples", cx)),
+            .child(key_value("Devices", "Samples", cx))
+            .child(key_value(
+                "Preferences",
+                screen
+                    .saver
+                    .shown()
+                    .unwrap_or("Not kept: no config folder")
+                    .to_owned(),
+                cx,
+            )),
         cx,
     )
 }
@@ -135,7 +144,7 @@ pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .map(|section| match section {
             Section::Appearance => appearance(screen, cx),
             Section::General => general(screen, cx),
-            Section::About => about(cx),
+            Section::About => about(screen, cx),
         });
     div()
         .flex()
