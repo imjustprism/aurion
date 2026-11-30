@@ -18,10 +18,12 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::kit::badge::{self, Dot, badge};
-use crate::kit::button::{Height, Variant, button};
-use crate::kit::empty::empty_state;
-use crate::kit::ink::tint;
+use crate::colour;
+use crate::kit::{
+    badge::{self, Dot, badge},
+    button::{Height, Variant, button},
+    empty::empty_state,
+};
 use crate::leds::{self, Shown};
 use crate::model::{self, Pick};
 use crate::pages::fit::{
@@ -118,7 +120,7 @@ fn port(
         .border(theme::HAIRLINE)
         .border_color(gpui_kit::transparent_black())
         .when(screen.row == row, |column| {
-            column.border_color(tint(screen.accent))
+            column.border_color(colour::to_hsla(screen.accent))
         })
         .map(|column| selecting(column, row, cx))
         .child(art)

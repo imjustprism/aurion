@@ -204,6 +204,20 @@ pub(crate) fn contrast(a: Rgb8, b: Rgb8) -> f32 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+/// The relative luminance whose contrast with black equals its contrast with white: a centre
+/// lighter than this is a light theme's.
+const MIDDLE: f32 = 0.179;
+
+/// Returns whether a theme whose centre is `center` is light or dark, so its accent is kept
+/// readable in the right direction and its stage framed as that kind of theme frames it.
+fn base_of(center: Rgb8) -> Base {
+    if luminance(center) > MIDDLE {
+        Base::Light
+    } else {
+        Base::Dark
+    }
+}
+
 /// The contrast an accent needs against the surface it is drawn on.
 const ACCENT_CONTRAST: f32 = 3.;
 
@@ -228,11 +242,6 @@ pub(crate) fn readable(accent: Rgb8, surface: Rgb8, base: Base) -> Rgb8 {
         })
         .find(|candidate| contrast(*candidate, surface) >= ACCENT_CONTRAST)
         .unwrap_or(accent)
-}
-
-/// Returns `colour` as 8-bit channels.
-pub(crate) fn rgb8(colour: Rgba) -> Rgb8 {
-    colour::from_rgba(colour)
 }
 
 /// The most bytes a theme file may have.
@@ -461,6 +470,11 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
             .ok_or_else(|| ThemeError::BadColour(key.clone()))?;
         *slot = colour::to_rgba(colour);
     }
+    palette.base = base_of(colour::from_rgba(palette.center));
+    palette.frame = match palette.base {
+        Base::Dark => StageFrame::Edge,
+        Base::Light => StageFrame::Inset,
+    };
     if taken
         .iter()
         .any(|theme| theme.name.eq_ignore_ascii_case(name))
@@ -510,13 +524,19 @@ mod tests {
         for theme in built_in() {
             let palette = theme.palette;
             for (name, text, surface) in text_pairs(&palette) {
-                let ratio = contrast(rgb8(text), rgb8(surface));
+                let ratio = contrast(colour::from_rgba(text), colour::from_rgba(surface));
                 assert!(ratio >= 4.5, "{} {name}: {ratio}", theme.name);
             }
             for surface in [palette.center, palette.panel, palette.field] {
-                let ratio = contrast(rgb8(palette.control), rgb8(surface));
+                let ratio = contrast(
+                    colour::from_rgba(palette.control),
+                    colour::from_rgba(surface),
+                );
                 assert!(ratio >= 3., "{} control: {ratio}", theme.name);
-                let accent = contrast(rgb8(palette.accent), rgb8(surface));
+                let accent = contrast(
+                    colour::from_rgba(palette.accent),
+                    colour::from_rgba(surface),
+                );
                 assert!(accent >= 3., "{} accent: {accent}", theme.name);
             }
         }
@@ -661,11 +681,40 @@ mod tests {
             let value = u8::try_from(index).unwrap() + 1;
             let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");
             let mut theme = parse_theme(text.as_bytes(), &built_in()).unwrap().palette;
-            let set = field_mut(&mut theme, name).copied().map(rgb8);
+            let set = field_mut(&mut theme, name).copied().map(colour::from_rgba);
             assert_eq!(set, Some(Rgb8::new(0, 0, value)), "{name}");
         }
         let mut dark = DARK;
         assert!(field_mut(&mut dark, "glow").is_none());
+    }
+
+    /// Checks that a theme is light or dark by its centre, not by the `base` it starts from: a
+    /// dark base with a white centre keeps its accent readable on white, and frames its stage.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_centre_decides_light_or_dark() {
+        let white = parse_theme(
+            b"name = \"Paper\"\nbase = \"dark\"\ncenter = \"#FFFFFF\"\n",
+            &built_in(),
+        )
+        .unwrap()
+        .palette;
+        assert_eq!(white.base, Base::Light);
+        assert_eq!(white.frame, StageFrame::Inset);
+        let orange = Rgb8::new(255, 122, 26);
+        let surface = Rgb8::new(255, 255, 255);
+        assert!(contrast(readable(orange, surface, white.base), surface) >= 3.);
+        let ink = parse_theme(
+            b"name = \"Ink\"\nbase = \"light\"\ncenter = \"#101010\"\n",
+            &built_in(),
+        )
+        .unwrap()
+        .palette;
+        assert_eq!(ink.base, Base::Dark);
+        assert_eq!(ink.frame, StageFrame::Edge);
     }
 
     /// Checks a good theme: fields it sets change, the rest come from its base.
@@ -681,7 +730,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(theme.name, "Slate");
-        assert_eq!(rgb8(theme.palette.center), Rgb8::new(0x22, 0x25, 0x2B));
+        assert_eq!(
+            colour::from_rgba(theme.palette.center),
+            Rgb8::new(0x22, 0x25, 0x2B)
+        );
         assert_eq!(theme.palette.panel, DARK.panel);
     }
 

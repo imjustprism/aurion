@@ -1,19 +1,12 @@
 //! The shared state colours: how bright a control is this frame, and the icon and label
 //! colours at that brightness.
 
-use aurion_core::Rgb8;
-use gpui_kit::{App, Context, ElementId, Hsla, Rgba, StatefulInteractiveElement};
+use gpui_kit::{App, Context, ElementId, Rgba, StatefulInteractiveElement};
 
 use crate::app::Lights;
-use crate::colour;
 use crate::fade::{self, End};
 use crate::palette::pal;
 use crate::selection::Selection;
-
-/// Returns `accent` as a GPUI colour.
-pub(crate) fn tint(accent: Rgb8) -> Hsla {
-    colour::to_hsla(accent)
-}
 
 /// Returns `element` telling the fade of `key` when the pointer is over it, and how bright it
 /// is this frame, from 0 to 1: bright while hovered or `chosen`.

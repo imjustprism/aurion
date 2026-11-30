@@ -14,8 +14,6 @@ pub(crate) enum Badge {
     Neutral,
     /// Something the user must do, such as entering LED counts.
     Warn,
-    /// Something that failed.
-    Danger,
     /// Something worth knowing that needs nothing done.
     Info,
     /// A number, in mono digits.
@@ -47,7 +45,6 @@ fn colours(badge: Badge, cx: &App) -> (Rgba, Rgba) {
     match badge {
         Badge::Neutral | Badge::Count => (palette.elevated, palette.text_2),
         Badge::Warn => (washed(palette.warn), palette.warn),
-        Badge::Danger => (washed(palette.red), palette.red),
         Badge::Info => (palette.selected, palette.text),
     }
 }
@@ -57,7 +54,7 @@ pub(crate) fn badge(badge: Badge, text: impl Into<SharedString>, dot: Dot, cx: &
     let (fill, ink) = colours(badge, cx);
     let face = match badge {
         Badge::Count => Face::Key,
-        Badge::Neutral | Badge::Warn | Badge::Danger | Badge::Info => Face::Badge,
+        Badge::Neutral | Badge::Warn | Badge::Info => Face::Badge,
     };
     face.apply(div(), cx)
         .flex()

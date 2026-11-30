@@ -392,11 +392,7 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             rows.push(key_value("Model", device.name.clone(), cx));
             if let Some(hardware) = device.hardware.as_ref() {
                 rows.push(key_value("Controller", hardware.controller.clone(), cx));
-                rows.push(key_value(
-                    "USB id",
-                    format!("{}:{}", hardware.vendor, hardware.product),
-                    cx,
-                ));
+                rows.push(key_value("USB id", model::usb_id(hardware), cx));
             }
             rows.push(key_value("Zones", device.zones().len().to_string(), cx));
             rows.push(key_value("LEDs", leds, cx));

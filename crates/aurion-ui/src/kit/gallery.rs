@@ -43,7 +43,6 @@ fn buttons(cx: &Context<'_, Lights>) -> Div {
         ("Primary", Variant::Primary),
         ("Secondary", Variant::Secondary),
         ("Ghost", Variant::Ghost),
-        ("Remove", Variant::DangerGhost),
     ];
     let row = |height: Height, tag: &'static str| {
         line().children(looks.map(|(label, variant)| {
@@ -73,18 +72,10 @@ fn buttons(cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the icon buttons, key caps and badges.
 fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let badges = [
-        Badge::Neutral,
-        Badge::Warn,
-        Badge::Danger,
-        Badge::Info,
-        Badge::Count,
-    ]
-    .map(|kind| {
+    let badges = [Badge::Neutral, Badge::Warn, Badge::Info, Badge::Count].map(|kind| {
         let text = match kind {
             Badge::Neutral => "Rainbow",
             Badge::Warn => "Needs setup",
-            Badge::Danger => "Not responding",
             Badge::Info => "Sample",
             Badge::Count => "48",
         };

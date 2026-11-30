@@ -10,7 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
-use crate::kit::ink::tint;
+use crate::colour;
 use crate::palette::pal;
 use crate::theme;
 
@@ -74,7 +74,7 @@ pub(crate) fn slider(
                         .h(TRACK_HEIGHT)
                         .rounded_full()
                         .bg(pal(cx).field)
-                        .child(fill.rounded_full().bg(tint(accent)))
+                        .child(fill.rounded_full().bg(colour::to_hsla(accent)))
                         .child(thumb),
                 ),
         )

@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
+use crate::colour;
 use crate::icons::icon;
-use crate::kit::ink::tint;
 use crate::kit::tooltip::Tip;
 use crate::palette::pal;
 use crate::theme::{self, Face};
@@ -74,7 +74,7 @@ pub(crate) fn titlebar(screen: &Lights, window: &Window, cx: &App) -> impl IntoE
                         .size(theme::MARK)
                         .rounded(px(3.))
                         .border(px(3.))
-                        .border_color(tint(screen.accent)),
+                        .border_color(colour::to_hsla(screen.accent)),
                 )
                 .child(Face::Strong.apply(div(), cx).child("Aurion")),
         )

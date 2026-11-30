@@ -238,7 +238,7 @@ pub(crate) fn device_menu(screen: &Lights, cx: &Context<'_, Lights>) -> Option<A
         });
     }
     if let Some(hardware) = device.hardware.as_ref() {
-        let usb = format!("{}:{}", hardware.vendor, hardware.product);
+        let usb = model::usb_id(hardware);
         items.push(Item {
             icon: IconName::Copy,
             label: "Copy USB id",

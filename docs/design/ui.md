@@ -257,7 +257,9 @@ nothing else.
   in memory until the service stores settings.
 - **User themes.** `.toml` files (the extension in any case) in a `themes` folder next to the
   executable, read at start: `name`, `base` (`dark` or `light`) and any palette field as
-  `"#RRGGBB"`; unset fields come from the base. The name is trimmed and holds 1 to 32 letters,
+  `"#RRGGBB"`; unset fields come from the base. Whether the theme is light or dark (which way
+  its accent is kept readable, and whether its stage is inset) follows its centre colour, not
+  its base. The name is trimmed and holds 1 to 32 letters,
   digits, spaces and punctuation. The first 32 files the folder lists are read, in name order,
   each a plain file of at most 16 KiB; more files are reported once. A refused file is skipped
   and reported once on stderr with its cause (not a plain file, too large, not UTF-8, not TOML,
@@ -410,9 +412,9 @@ states: run with `--kit`.
 
 | Component | Module | Sizes and look | Used in |
 | --- | --- | --- | --- |
-| Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost, danger ghost; optional 14 px leading icon; radius 6; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
+| Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost; optional 14 px leading icon; radius 6; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
 | Icon button | `icon_button` | 24 x 24, radius 6, ghost, icon 16 (14 in the status bar); cannot be built without its `Tip` | back, forward, Show details, Reduce LED animation, dock toggles |
-| Badge | `badge` | 18 tall, radius 4, 6 px sides, optional 6 px dot; neutral, warn, danger, info, count (mono); `for_status` maps a device status to one | effect name on a device row, LED counts, header labels, Needs setup and Not supported yet on the stage and in the Lighting dock, Sample in the status bar, uses of an effect |
+| Badge | `badge` | 18 tall, radius 4, 6 px sides, optional 6 px dot; neutral, warn, info, count (mono); `for_status` maps a device status to one | effect name on a device row, LED counts, header labels, Needs setup and Not supported yet on the stage and in the Lighting dock, Sample in the status bar, uses of an effect |
 | Select | `select` | 26 trigger with value, an optional trailing piece (the effect strip) and chevron; a flat popover under it (radius 8, 1 px border, panel fill) of 26 px rows with the same trailing piece and a check on the chosen one, scrolling past ten rows; keyboard and type-ahead; options are values, not indices | theme, Apply to, the Lighting dock's effect, the kit page |
 | Menu | `menu` | the select's popover at the pointer, rows with a 14 px leading icon | device row context menu |
 | Tooltip | `tooltip` | panel fill, 1 px border, radius 6, Small face, optional key cap | every icon-only control, swatches, header labels, effect rows |

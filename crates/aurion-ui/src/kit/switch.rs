@@ -5,7 +5,7 @@ use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{App, InteractiveElement as _, ParentElement as _, Pixels, Styled as _, div, px};
 
-use crate::kit::ink::tint;
+use crate::colour;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
@@ -41,8 +41,8 @@ pub(crate) fn switch(
             if on {
                 switch
                     .justify_end()
-                    .bg(tint(accent))
-                    .border_color(tint(accent))
+                    .bg(colour::to_hsla(accent))
+                    .border_color(colour::to_hsla(accent))
             } else {
                 switch
                     .justify_start()

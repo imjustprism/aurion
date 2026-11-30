@@ -20,8 +20,6 @@ pub(crate) enum Variant {
     Secondary,
     /// A quiet action: no outline, a fill under the pointer.
     Ghost,
-    /// A quiet action that removes or resets something, in red.
-    DangerGhost,
 }
 
 /// How tall a button is.
@@ -69,12 +67,9 @@ pub(crate) fn button(
             .border_color(palette.border_strong)
             .hover(|style| style.bg(palette.elevated))
             .active(|style| style.bg(palette.selected)),
-        Variant::Ghost | Variant::DangerGhost => button
+        Variant::Ghost => button
             .border_color(gpui_kit::transparent_black())
-            .text_color(match variant {
-                Variant::DangerGhost => palette.red,
-                Variant::Primary | Variant::Secondary | Variant::Ghost => palette.text,
-            })
+            .text_color(palette.text)
             .hover(|style| style.bg(palette.elevated))
             .active(|style| style.bg(palette.selected)),
     };

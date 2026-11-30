@@ -3,7 +3,7 @@
 
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross};
 use aurion_proto::{
-    Brightness, Device, DeviceId, DeviceKind, DeviceList, Lighting, Status, Topology,
+    Brightness, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting, Status, Topology,
 };
 
 /// The row the inspector shows: `All lights` or one device.
@@ -139,6 +139,11 @@ pub(crate) const fn short_name(kind: DeviceKind) -> &'static str {
 /// Returns the device's name in plain words, such as `Lian Li fan hub`.
 pub(crate) fn friendly_name(device: &Device) -> String {
     format!("{} {}", device.vendor, kind_name(device.kind))
+}
+
+/// Returns a device's USB id as the user sees it, `VVVV:PPPP`.
+pub(crate) fn usb_id(hardware: &Hardware) -> String {
+    format!("{}:{}", hardware.vendor, hardware.product)
 }
 
 /// Returns `count` and the noun for it, such as `1 fan` or `12 fans`.

@@ -20,6 +20,7 @@ use gpui_kit::{
     Render, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
 
+use crate::colour;
 use crate::fade::{DOCK_FADE, End, Fade, Fades};
 use crate::kit::gallery;
 use crate::kit::input::Entry;
@@ -369,7 +370,7 @@ impl Lights {
             right: dock(theme::RIGHT_DOCK),
             right_tab: RightTab::Lighting,
             resizing: None,
-            accent: palette::rgb8(palette::DARK.accent),
+            accent: colour::from_rgba(palette::DARK.accent),
             themes,
             choice: Choice::Theme(0),
             focus,
@@ -796,10 +797,10 @@ impl Render for Lights {
         let palette = *pal(cx);
         self.accent = match model::accent(self.model.read(cx), self.pick()) {
             Accent::Lit(colour) => {
-                palette::readable(colour, palette::rgb8(palette.center), palette.base)
+                palette::readable(colour, colour::from_rgba(palette.center), palette.base)
             }
-            Accent::Many => palette::rgb8(palette.text),
-            Accent::Unlit => palette::rgb8(palette.accent),
+            Accent::Many => colour::from_rgba(palette.text),
+            Accent::Unlit => colour::from_rgba(palette.accent),
         };
         let root = div()
             .flex()
