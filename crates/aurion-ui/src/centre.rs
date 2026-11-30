@@ -2,9 +2,10 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Pixels, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
 use aurion_proto::{DeviceList, Status, Target};
@@ -270,34 +271,69 @@ fn actions(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         )
 }
 
-/// Returns the size of the page's card in `window`: the window less the panels and their
-/// edges, the titlebar, the header and the card's margins.
+/// Returns the size of the page's body in `window`: the window less the sidebar, the inspector,
+/// the titlebar, the header and the hairline edges between them, as [`body_in`] works out.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
-    let right = f32::from(crate::right::room(screen));
-    let left = f32::from(left::width(screen) + theme::HAIRLINE);
-    let margin = f32::from(theme::GUTTER);
-    let chrome = theme::TITLEBAR + theme::HEADER + theme::GUTTER;
-    (
-        2_f32.mul_add(-margin, f32::from(viewport.width) - left - right),
-        f32::from(viewport.height - chrome),
+    body_in(
+        (f32::from(viewport.width), f32::from(viewport.height)),
+        (
+            f32::from(left::width(screen)),
+            f32::from(crate::right::room(screen)),
+        ),
     )
 }
 
-/// Returns the centre: the page's header, and its body in a rounded card inset by the gutter,
-/// on the stage colour for the lights and the layout canvas, on the centre colour for every
-/// other page.
-pub(crate) fn centre(
+/// Returns the size of the page's body in a window `viewport` wide and tall, with the sidebar
+/// `left` wide and the inspector taking `right` (its edge included).
+///
+/// The body runs from the sheet's left edge to the inspector and from the header to the
+/// window's bottom; the sidebar's edge and the sheet's own hairlines on its top and left are
+/// not in it.
+fn body_in((width, height): (f32, f32), (left, right): (f32, f32)) -> (f32, f32) {
+    let edges = 2. * f32::from(theme::HAIRLINE);
+    let chrome = theme::TITLEBAR + theme::HAIRLINE + theme::HEADER;
+    (width - left - right - edges, height - f32::from(chrome))
+}
+
+/// Returns the sheet the page and the inspector sit on, in the centre colour.
+///
+/// It lies on the window's tone with its top-left corner rounded where it meets the titlebar
+/// and the sidebar and a hairline on its top and left; its other sides run to the window's
+/// edges.
+pub(crate) fn sheet(
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .overflow_hidden()
+        .bg(pal(cx).center)
+        .border_t(theme::HAIRLINE)
+        .border_l(theme::HAIRLINE)
+        .border_color(pal(cx).border)
+        .rounded_tl(theme::RADIUS_CARD)
+        .child(centre(screen, window, cx))
+        .children(crate::right::dock(screen, window, cx).into_iter().flatten())
+}
+
+/// Returns the centre: the page's header, and under it the page's body on the sheet, the
+/// lights and the layout canvas on the stage colour from edge to edge.
+fn centre(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> impl IntoElement {
     let body: AnyElement = match screen.doc {
         Doc::Lights => pages::stage::stage(screen, screen.row.pick(), window, cx),
         Doc::Effects => pages::effects::list(screen, cx),
         Doc::Effect(effect) => pages::effects::doc(screen, effect, cx),
         Doc::Layout => pages::layout::doc(screen, window, cx),
         Doc::Settings => pages::settings::doc(screen, cx),
+    };
+    let ground = match screen.doc {
+        Doc::Lights | Doc::Layout => Some(pal(cx).stage),
+        Doc::Effects | Doc::Effect(_) | Doc::Settings => None,
     };
     div()
         .flex()
@@ -311,13 +347,7 @@ pub(crate) fn centre(
                 .id("centre-body")
                 .flex_1()
                 .min_h_0()
-                .mx(theme::GUTTER)
-                .mb(theme::GUTTER)
-                .rounded(theme::RADIUS_CARD)
-                .bg(match screen.doc {
-                    Doc::Lights | Doc::Layout => pal(cx).stage,
-                    Doc::Effects | Doc::Effect(_) | Doc::Settings => pal(cx).center,
-                })
+                .when_some(ground, Styled::bg)
                 .overflow_y_scroll()
                 .child(body),
         )
@@ -329,6 +359,21 @@ mod tests {
     use aurion_proto::DeviceId;
 
     use super::*;
+
+    /// Checks the page body's size: the window less the panels, the titlebar, the header and
+    /// the two hairline edges.
+    ///
+    /// That is at the opening size with both panels open, and at the smallest with the
+    /// sidebar on its rail and the inspector hidden.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_body_is_the_sheet_less_its_edges() {
+        assert_eq!(body_in((1180., 760.), (248., 289.)), (641., 663.));
+        assert_eq!(body_in((1040., 680.), (48., 0.)), (990., 583.));
+    }
 
     /// Checks that the header says one refusal: the model's over the chooser's, either alone,
     /// or none.

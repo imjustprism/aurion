@@ -464,7 +464,6 @@ pub(crate) fn dock(
         .flex_shrink_0()
         .w(screen.right.width())
         .h_full()
-        .bg(pal(cx).panel)
         .child(header(screen, cx))
         .child(
             div()

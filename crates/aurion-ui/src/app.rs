@@ -44,7 +44,7 @@ use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Inspector, Row, rows, step};
-use crate::{centre, finder, left, lists, right, sample, theme, titlebar};
+use crate::{centre, finder, left, lists, sample, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
 /// What the app starts with.
@@ -940,8 +940,7 @@ impl Render for Lights {
                     .flex_1()
                     .min_h_0()
                     .children(left::dock(self, cx))
-                    .child(centre::centre(self, window, cx))
-                    .children(right::dock(self, window, cx).into_iter().flatten()),
+                    .child(centre::sheet(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),
             })
             .children(lists::device_menu(self, cx))
