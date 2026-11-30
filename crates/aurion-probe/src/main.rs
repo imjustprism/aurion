@@ -7,19 +7,23 @@
 //! IT5711 controller reset. `aurion-probe fusion-effect R G B` shows one colour
 //! on `D_LED1` to `D_LED3` as a static built-in effect. `aurion-probe
 //! lianli-static R G B [--commands output]` shows one colour on every Lian Li
-//! SL-Infinity fan. All stay in volatile state only.
+//! SL-Infinity fan. All stay in volatile state only. `aurion-probe nitro-info`
+//! reads the Sapphire NITRO+ RX 9070 XT's lighting registers over ADL and
+//! writes nothing.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
 
 use aurion_core::{ProductId, ReportKind, Rgb8, Usage, UsagePage, VendorId};
-use aurion_drivers::{gigabyte_it57xx as fusion, lianli_ene6k77 as lianli};
+use aurion_drivers::{
+    gigabyte_it57xx as fusion, lianli_ene6k77 as lianli, sapphire_nitro_glow_v3 as nitro,
+};
 use aurion_hal::pacing::{Pacer, settle};
-use aurion_hal::{HidDevice, HidError, HidInfo};
+use aurion_hal::{AdlI2c, DisplayAdapter, GpuError, HidDevice, HidError, HidInfo};
 use thiserror::Error;
 
 /// The usage line printed for a command line Aurion does not understand.
-const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | fusion-reset | fusion-effect R G B | lianli-static R G B [--commands output]>";
+const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | fusion-reset | fusion-effect R G B | lianli-static R G B [--commands output] | nitro-info>";
 
 /// LEDs `fusion-static` lights on each IT5711 header.
 const FUSION_LEDS: usize = 64;
@@ -55,6 +59,28 @@ enum ProbeError {
     /// The IT5711's direct colours could not be encoded.
     #[error(transparent)]
     Direct(#[from] fusion::DirectError),
+    /// A display adapter lookup or GPU I2C call failed.
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+    /// More than one present display adapter matches a GPU driver's id table.
+    #[error("{count} display adapters match the {name} id table; refusing to pick one")]
+    Ambiguous {
+        /// The card looked for.
+        name: &'static str,
+        /// Adapters that matched.
+        count: usize,
+    },
+    /// Reading one Nitro Glow register failed; nothing was retried.
+    #[error("reading register 0x{register} failed: {source}", register = .register.offset())]
+    NitroRead {
+        /// The register.
+        register: nitro::Register,
+        /// Why.
+        source: GpuError,
+    },
+    /// The Nitro Glow registers do not form a state Aurion knows.
+    #[error(transparent)]
+    NitroState(#[from] nitro::StateError),
 }
 
 /// A HID interface Aurion has a driver for.
@@ -383,6 +409,89 @@ fn lianli_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError
     Ok(())
 }
 
+/// The card `nitro-info` looks for.
+const NITRO_NAME: &str = "Sapphire NITRO+ RX 9070 XT";
+
+/// Returns the one present display adapter whose ids are in [`nitro::ID_TABLE`].
+///
+/// # Errors
+///
+/// [`ProbeError::NotFound`] when none matches, [`ProbeError::Ambiguous`] when
+/// more than one does, else the lookup's error.
+fn nitro_adapter() -> Result<DisplayAdapter, ProbeError> {
+    let mut matching: Vec<DisplayAdapter> = aurion_hal::display_adapters()?
+        .adapters
+        .into_iter()
+        .filter(|a| nitro::ID_TABLE.contains(&a.ids))
+        .collect();
+    match matching.len() {
+        1 => matching.pop().ok_or(ProbeError::NotFound(NITRO_NAME)),
+        0 => Err(ProbeError::NotFound(NITRO_NAME)),
+        count => Err(ProbeError::Ambiguous {
+            name: NITRO_NAME,
+            count,
+        }),
+    }
+}
+
+/// Reads [`nitro::Register::STATE`] once each, in order, and returns the bytes.
+///
+/// # Errors
+///
+/// [`ProbeError::NitroRead`] naming the first register whose read failed; none is retried.
+fn nitro_read(i2c: &mut AdlI2c) -> Result<[u8; 6], ProbeError> {
+    let mut raw = [0_u8; 6];
+    for (slot, register) in raw.iter_mut().zip(nitro::Register::STATE) {
+        *slot = i2c
+            .read_byte(nitro::read_request(register))
+            .map_err(|source| ProbeError::NitroRead { register, source })?;
+    }
+    Ok(raw)
+}
+
+/// Prints `raw` register by register, then the parsed state.
+///
+/// # Errors
+///
+/// [`ProbeError::NitroState`] when the bytes do not parse, [`ProbeError::Output`] when stdout fails.
+fn nitro_show(raw: &[u8], out: &mut impl Write) -> Result<nitro::NitroState, ProbeError> {
+    for (register, byte) in nitro::Register::STATE.iter().zip(raw) {
+        writeln!(out, "  0x{} {register:?}: {byte:#04x}", register.offset())?;
+    }
+    let state = nitro::parse_state(raw)?;
+    writeln!(out, "  {state:?}")?;
+    Ok(state)
+}
+
+/// Reads the NITRO+ RX 9070 XT's lighting registers and prints the raw bytes and the parsed state.
+///
+/// Refuses unless exactly one present display adapter matches
+/// [`nitro::ID_TABLE`]. Then sends one SMBus read-byte-data per register of
+/// [`nitro::Register::STATE`] to [`nitro::ADDRESS`] on the OEM line, in that
+/// order, [`nitro::MIN_TRANSFER_GAP`] apart, with no retry. Writes nothing.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the card is missing or ambiguous, ADL fails, a read fails or the bytes do not parse.
+fn nitro_info(out: &mut impl Write) -> Result<(), ProbeError> {
+    let adapter = nitro_adapter()?;
+    writeln!(
+        out,
+        "{NITRO_NAME}: {} on bus {} ({})",
+        adapter.ids, adapter.bus.0, adapter.instance_id
+    )?;
+    let mut i2c = AdlI2c::open(&adapter, nitro::MIN_TRANSFER_GAP)?;
+    writeln!(
+        out,
+        "ADL adapter {}, reading address {}",
+        i2c.index().0,
+        nitro::ADDRESS
+    )?;
+    let raw = nitro_read(&mut i2c)?;
+    nitro_show(&raw, out)?;
+    Ok(())
+}
+
 /// Runs the command named on the command line.
 ///
 /// # Errors
@@ -402,6 +511,7 @@ fn run() -> Result<(), ProbeError> {
             fusion_effect(rest, &mut out)
         }
         Some((command, rest)) if command == "lianli-static" => lianli_static(rest, &mut out),
+        Some((command, [])) if command == "nitro-info" => nitro_info(&mut out),
         _ => Err(ProbeError::Usage),
     }
 }
