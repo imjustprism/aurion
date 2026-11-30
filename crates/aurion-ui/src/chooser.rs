@@ -204,16 +204,17 @@ fn modified(id: ProfileId, screen: &Lights, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Returns the menu of actions on the profiles, opened from `at`.
+/// Returns the menu of actions on the profiles, opened from `at`: saving as new; then, while
+/// a profile is shown, saving, renaming and duplicating it; deleting it last, on its own.
 fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let mut items = vec![Item {
+    let mut groups = vec![vec![Item {
         icon: IconName::Plus,
         label: "Save as new profile".into(),
         keys: None,
         run: Box::new(|this, win, app| this.start_naming(Ask::SaveAs, win, app)),
-    }];
+    }]];
     if let Some(id) = screen.shelf.active {
-        items.extend([
+        groups.push(vec![
             Item {
                 icon: IconName::Save,
                 label: "Save".into(),
@@ -232,20 +233,20 @@ fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement 
                 keys: None,
                 run: Box::new(|this, _, app| this.duplicate_profile(app)),
             },
-            Item {
-                icon: IconName::Trash,
-                label: "Delete".into(),
-                keys: None,
-                run: Box::new(move |this, _, app| {
-                    this.chooser.confirm = Some(id);
-                    app.notify();
-                }),
-            },
         ]);
+        groups.push(vec![Item {
+            icon: IconName::Trash,
+            label: "Delete".into(),
+            keys: None,
+            run: Box::new(move |this, _, app| {
+                this.chooser.confirm = Some(id);
+                app.notify();
+            }),
+        }]);
     }
     menu(
         (Popover::ProfileMenu, at),
-        vec![items],
+        groups,
         |this| this.chooser.menu = None,
         screen,
         cx,

@@ -17,10 +17,12 @@ use crate::actions::{self, Action, score};
 use crate::app::Lights;
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::kbd::kbd;
-use crate::kit::popover::{Popover, popover};
-use crate::kit::row::menu_row;
-use crate::kit::section::divider;
+use crate::kit::{
+    kbd::shortcut,
+    popover::{Popover, popover},
+    row::menu_row,
+    section::divider,
+};
 use crate::selection::Selection;
 use crate::theme;
 
@@ -144,9 +146,7 @@ fn rows(finder: &Finder, screen: &Lights, cx: &Context<'_, Lights>) -> Vec<AnyEl
         .filter_map(|(row, at)| {
             let (label, action) = finder.entries.get(*at)?;
             let key = ElementId::NamedInteger("finder".into(), u64::try_from(row).unwrap_or(0));
-            let caps = action
-                .shortcut()
-                .map(|keys| kbd(keys, cx).into_any_element());
+            let caps = action.shortcut().map(|keys| shortcut(keys, cx));
             let states = (
                 Selection::Unselected,
                 Selection::of(&row, &finder.highlight),

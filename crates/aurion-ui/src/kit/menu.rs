@@ -4,16 +4,16 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
     MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, point,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, point,
 };
 
 use crate::app::Lights;
+use crate::kit::kbd;
 use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
 use crate::kit::section::divider;
-use crate::palette::pal;
 use crate::selection::Selection;
-use crate::theme::{self, Face};
+use crate::theme;
 
 /// What a menu item does.
 pub(crate) type Action = Box<dyn Fn(&mut Lights, &mut Window, &mut Context<'_, Lights>)>;
@@ -79,15 +79,7 @@ pub(crate) fn menu(
             let key = ElementId::NamedInteger("menu".into(), index);
             index = index.saturating_add(1);
             let states = (Selection::Unselected, Selection::Unselected);
-            let keys = item.keys.map(|keys| {
-                Face::Small
-                    .apply(div(), cx)
-                    .flex_shrink_0()
-                    .pl(theme::SPACE_12)
-                    .text_color(pal(cx).text_3)
-                    .child(keys)
-                    .into_any_element()
-            });
+            let keys = item.keys.map(|keys| kbd::shortcut(keys, cx));
             let run = item.run;
             let row = menu_row(
                 &key,
