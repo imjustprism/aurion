@@ -6,6 +6,8 @@
 //! LED count form when it has the stage to itself, and one Aurion cannot drive says so. Every
 //! block is sized by [`fit`], which arranges them to fit the stage.
 
+use std::rc::Rc;
+
 use aurion_core::Rgb8;
 use aurion_proto::{Device, Status, Topology, Zone};
 use gpui_kit::assets::IconName;
@@ -327,16 +329,40 @@ fn count_form(
         Status::NeedsSetup => ("Needs LED counts", pal(cx).warn),
         Status::Ready | Status::Unsupported => ("LED counts", pal(cx).text),
     };
+    let area = Rc::clone(&screen.form_area);
     let block = div()
+        .relative()
         .flex()
         .flex_col()
         .gap(theme::SPACE_12)
         .map(|element| block(element, cx))
-        .id("count-form")
-        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation()))
+        .child(
+            canvas(move |bounds, _, _| area.set(Some(bounds)), |_, (), _, _| {})
+                .absolute()
+                .inset_0(),
+        )
         .child(Face::Title.apply(div(), cx).text_color(ink).child(heading))
         .child(setup::form((form, screen.model.read(cx)), window, cx));
     Some(block.into_any_element())
+}
+
+/// What a click that reaches the stage does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StageClick {
+    /// Selects All lights, closing an open LED count form.
+    SelectAll,
+    /// Keeps the open LED count form and what was typed in it.
+    KeepForm,
+}
+
+/// Returns what a click at `at` on the stage does, with the open LED count form at `form`:
+/// inside the form it keeps it, anywhere else it selects All lights.
+fn stage_click(at: Point<Pixels>, form: Option<Bounds<Pixels>>) -> StageClick {
+    if form.is_some_and(|form| form.contains(&at)) {
+        StageClick::KeepForm
+    } else {
+        StageClick::SelectAll
+    }
 }
 
 /// Returns one device with the stage of `area` to itself, and whether it fits: its LED count
@@ -442,7 +468,12 @@ pub(crate) fn stage(
         .track_scroll(&screen.stage_scroll)
         .flex()
         .p(px(PADDING))
-        .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.select(Row::All, win, cx)))
+        .on_click(cx.listener(|this, event: &ClickEvent, win, cx| {
+            match stage_click(event.position(), this.form_area.get()) {
+                StageClick::SelectAll => this.select(Row::All, win, cx),
+                StageClick::KeepForm => {}
+            }
+        }))
         .child(div().m_auto().child(content));
     let bar = match room {
         Room::Fits => Scrollbar::new(&screen.stage_scroll),
@@ -472,5 +503,31 @@ pub(crate) fn stage(
                     .border_color(palette.border_strong),
             )
             .into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks a click on the stage with the count form open at 100, 50, 200 by 120: inside the
+    /// form, at its corner too, it keeps the form; outside it, or with no form, it selects All
+    /// lights.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_click_in_the_count_form_keeps_it() {
+        let form = Some(Bounds::new(
+            point(px(100.), px(50.)),
+            size(px(200.), px(120.)),
+        ));
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        assert_eq!(stage_click(at(150., 90.), form), StageClick::KeepForm);
+        assert_eq!(stage_click(at(100., 50.), form), StageClick::KeepForm);
+        assert_eq!(stage_click(at(310., 90.), form), StageClick::SelectAll);
+        assert_eq!(stage_click(at(150., 20.), form), StageClick::SelectAll);
+        assert_eq!(stage_click(at(150., 90.), None), StageClick::SelectAll);
     }
 }

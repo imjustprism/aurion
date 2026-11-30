@@ -56,6 +56,15 @@ pub(crate) fn swatch_step(
     }
 }
 
+/// Returns the hue a drag over the colour ring sets: `hue` while a press that began on the
+/// ring is held, none for a drag that began anywhere else, such as on a menu row above it.
+pub(crate) const fn dragged_hue(ring: Press, hue: f32) -> Option<f32> {
+    match ring {
+        Press::Held => Some(hue),
+        Press::Idle => None,
+    }
+}
+
 /// Returns the step of a slider's parameter in `value`, for placing its thumb.
 pub(crate) fn step_of(value: ParamValue) -> Option<u8> {
     match value {
@@ -211,9 +220,8 @@ impl Lights {
 
     /// Applies the colour at `hue` while a press that began on the colour ring is held.
     pub(crate) fn drag_hue(&mut self, hue: f32, window: &mut Window, cx: &mut Context<'_, Self>) {
-        match self.ring {
-            Press::Held => self.set_hue(hue, window, cx),
-            Press::Idle => {}
+        if let Some(hue) = dragged_hue(self.ring, hue) {
+            self.set_hue(hue, window, cx);
         }
     }
 
@@ -287,6 +295,18 @@ mod tests {
         assert_eq!(swatch_step((1, 2), "up", grid), Some((0, 2)));
         assert_eq!(swatch_step((0, 2), "down", (1, 9)), Some((0, 2)));
         assert_eq!(swatch_step((0, 2), "enter", grid), None);
+    }
+
+    /// Checks the ring's drag gate: a drag sets the hue only while a press that began on the
+    /// ring is held, never for a press that began on a menu row over it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_a_press_on_the_ring_drags_the_hue() {
+        assert_eq!(dragged_hue(Press::Held, 0.5), Some(0.5));
+        assert_eq!(dragged_hue(Press::Idle, 0.5), None);
     }
 
     /// Checks that slider values round down to whole percents and stay in range.

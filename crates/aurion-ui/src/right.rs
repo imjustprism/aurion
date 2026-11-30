@@ -58,6 +58,24 @@ pub(crate) fn hue_at(
     (distance >= inner - 4. && distance <= outer + 4.).then(|| (dx.atan2(-dy) / TAU).rem_euclid(1.))
 }
 
+/// Whether a press over the ring reached the ring itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Over {
+    /// The ring's own hitbox has the pointer.
+    Ring,
+    /// Something drawn above the ring, such as an open menu, has it.
+    Above,
+}
+
+/// Returns the hue a press sets: the hue under the pointer when the press reached the ring,
+/// none when something above it took the press.
+const fn pressed_hue(over: Over, hue: Option<f32>) -> Option<f32> {
+    match over {
+        Over::Ring => hue,
+        Over::Above => None,
+    }
+}
+
 /// Returns the point `radius` from `centre` at `turns` around, clockwise from the top.
 fn on_circle(centre: Point<Pixels>, radius: f32, turns: f32) -> Point<Pixels> {
     let angle = turns * TAU;
@@ -115,8 +133,12 @@ fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElem
             }
             let down = entity.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                let reached = phase.bubble() && hitbox.is_hovered(window);
-                if let (true, Some(hue)) = (reached, hue_at(centre, outer, inner, event.position)) {
+                let over = if phase.bubble() && hitbox.is_hovered(window) {
+                    Over::Ring
+                } else {
+                    Over::Above
+                };
+                if let Some(hue) = pressed_hue(over, hue_at(centre, outer, inner, event.position)) {
                     down.update(cx, |this, cx| {
                         this.ring = Press::Held;
                         this.set_hue(hue, window, cx);
@@ -469,5 +491,18 @@ mod tests {
         assert!(close(at(100., 180.), 0.5));
         assert_eq!(at(100., 100.), None);
         assert_eq!(at(100., 2.), None);
+    }
+
+    /// Checks the ring's press gate: a press on the ring sets the hue under it; one that an
+    /// open menu above the ring took, at the same point, sets nothing.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_press_above_the_ring_sets_nothing() {
+        assert_eq!(pressed_hue(Over::Ring, Some(0.25)), Some(0.25));
+        assert_eq!(pressed_hue(Over::Above, Some(0.25)), None);
+        assert_eq!(pressed_hue(Over::Ring, None), None);
     }
 }

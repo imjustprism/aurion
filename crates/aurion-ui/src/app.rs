@@ -6,8 +6,10 @@
 //! and the layout drag, and shares the in-memory model with the live layer of [`crate::live`],
 //! which paints the LEDs. It is drawn as a cached view: it rebuilds only when its state changes.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aurion_core::{ParamId, Rgb8, RoomPoint};
@@ -18,7 +20,7 @@ use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
     Render, ScrollHandle, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
@@ -111,6 +113,20 @@ pub(crate) struct Selects {
     pub(crate) profile: SelectState,
     /// The direction choice in the Lighting dock.
     pub(crate) direction: SelectState,
+}
+
+impl Selects {
+    /// Returns every select closed, each with its own focus stop.
+    fn new(cx: &Context<'_, Lights>) -> Self {
+        let state = || SelectState::new(cx.focus_handle().tab_stop(true));
+        Self {
+            theme: state(),
+            apply: state(),
+            effect: state(),
+            profile: state(),
+            direction: state(),
+        }
+    }
 }
 
 /// A side of the window with a dock; [`VariantArray::VARIANTS`] lists them left first.
@@ -305,6 +321,9 @@ pub(crate) struct Lights {
     pub(crate) ring: Press,
     /// Where the stage is scrolled to, while its drawing is larger than it.
     pub(crate) stage_scroll: ScrollHandle,
+    /// Where the stage's LED count form was laid out, while it is shown; a click there stays
+    /// with the form.
+    pub(crate) form_area: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The sliders, hex input, window visibility and appearance subscriptions, held for the
     /// app's life.
     _subscriptions: Vec<Subscription>,
@@ -446,16 +465,11 @@ impl Lights {
             left_fade: Fade::settled(End::High),
             page: boot.page,
             apply_to: ApplyTo::ThisDevice,
-            selects: Selects {
-                theme: SelectState::new(cx.focus_handle().tab_stop(true)),
-                apply: SelectState::new(cx.focus_handle().tab_stop(true)),
-                effect: SelectState::new(cx.focus_handle().tab_stop(true)),
-                profile: SelectState::new(cx.focus_handle().tab_stop(true)),
-                direction: SelectState::new(cx.focus_handle().tab_stop(true)),
-            },
+            selects: Selects::new(cx),
             menu: None,
             ring: Press::Idle,
             stage_scroll: ScrollHandle::new(),
+            form_area: Rc::default(),
             refusal: None,
             saver: Saver::new(boot.config.as_deref()),
             shelf: boot.shelf,
@@ -869,6 +883,7 @@ impl Lights {
 impl Render for Lights {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         live::clear(&self.live);
+        self.form_area.set(None);
         self.clock = cx
             .background_executor()
             .now()
