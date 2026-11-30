@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use crate::app::{ApplyTo, Lights, Press, RightTab, Side};
 use crate::colour;
-use crate::kit::badge::{self, Dot, badge};
+use crate::kit::badge::{self, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, Script, text_input};
@@ -294,7 +294,7 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
     if let Some(line) = line {
         let why = status
             .and_then(badge::for_status)
-            .map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
+            .map(|(kind, words)| badge(kind, words, cx));
         return div()
             .flex()
             .flex_col()

@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::{
     app::Lights,
-    kit::badge::{Badge, Dot, badge},
+    kit::badge::{Badge, badge},
     kit::button::{Height, Variant, button},
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
@@ -145,7 +145,7 @@ pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>)
                 .bg(pal(cx).stage)
                 .child(preview(&screen.live, lighting)),
         )
-        .child(badge(Badge::Neutral, use_line, Dot::Hidden, cx))
+        .child(badge(Badge::Neutral, use_line, cx))
         .child(Face::Small.apply(div(), cx).child(effect.hint()))
         .child(
             button(

@@ -23,7 +23,7 @@ use gpui_kit::{
 use crate::app::Lights;
 use crate::colour;
 use crate::kit::{
-    badge::{self, Dot, badge},
+    badge::{self, badge},
     button::{Height, Variant, button},
     empty::empty_state,
 };
@@ -193,8 +193,7 @@ const fn reach(status: Status) -> Reach {
 /// It fills while the pointer is over its block's `group` when a press on it does something
 /// (`reach`); the block, which has an id, is what tells the hover.
 fn placeholder(device: &Device, (reach, group): (Reach, SharedString), cx: &App) -> Div {
-    let why =
-        badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
+    let why = badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, cx));
     let block = Face::Small
         .apply(div(), cx)
         .flex()

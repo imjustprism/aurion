@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::kit::badge::{self, Dot, badge};
+use crate::kit::badge::{self, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::leds::{self, Shown};
@@ -254,8 +254,7 @@ fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -
     let id = device.id();
     let (left, top) = fit.at(device.place().unwrap_or_default());
     let width = px(pixels(device.footprint().width()) * fit.scale) + theme::SPACE_12 * 2.;
-    let why =
-        badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
+    let why = badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, cx));
     div()
         .id(ElementId::NamedInteger(
             "layout-device".into(),

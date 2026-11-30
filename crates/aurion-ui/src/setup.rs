@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::kit::badge::{Badge, Dot, badge};
+use crate::kit::badge::{Badge, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::input::{Entry, NumberError, number_input, parse_count, stepped};
 use crate::kit::tooltip::Tip;
@@ -160,7 +160,7 @@ fn field_row(index: usize, field: &CountField, window: &Window, cx: &Context<'_,
                 u64::try_from(index).unwrap_or(0),
             ))
             .tooltip(Tip::new(LABEL_HINT).build())
-            .child(badge(Badge::Code, label.clone(), Dot::Hidden, cx))
+            .child(badge(Badge::Code, label.clone(), cx))
     });
     let entry = match field.refused {
         Some(_) => Entry::Refused,

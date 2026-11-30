@@ -1,7 +1,6 @@
 //! The badge: a short status or count beside a name, at most one per row.
 
 use aurion_proto::Status;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{App, Div, ParentElement as _, Rgba, SharedString, Styled as _, div};
 
 use crate::palette::pal;
@@ -14,19 +13,8 @@ pub(crate) enum Badge {
     Neutral,
     /// Something the user must do, such as entering LED counts.
     Warn,
-    /// Something worth knowing that needs nothing done.
-    Info,
     /// An id, such as a header's printed name, in mono.
     Code,
-}
-
-/// Whether a badge leads with a dot in its text colour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Dot {
-    /// A 6 px dot before the text.
-    Shown,
-    /// No dot.
-    Hidden,
 }
 
 /// Returns the badge for a device in `status`, with its words, or `None` when it is ready.
@@ -45,30 +33,25 @@ fn colours(badge: Badge, cx: &App) -> (Rgba, Rgba) {
     match badge {
         Badge::Neutral | Badge::Code => (palette.elevated, palette.text_2),
         Badge::Warn => (washed(palette.warn), palette.warn),
-        Badge::Info => (palette.selected, palette.text),
     }
 }
 
-/// Returns a `badge` saying `text`, led by a dot when `dot` says so.
-pub(crate) fn badge(badge: Badge, text: impl Into<SharedString>, dot: Dot, cx: &App) -> Div {
+/// Returns a `badge` saying `text`.
+pub(crate) fn badge(badge: Badge, text: impl Into<SharedString>, cx: &App) -> Div {
     let (fill, ink) = colours(badge, cx);
     let face = match badge {
         Badge::Code => Face::Data,
-        Badge::Neutral | Badge::Warn | Badge::Info => Face::Badge,
+        Badge::Neutral | Badge::Warn => Face::Badge,
     };
     face.apply(div(), cx)
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(theme::SPACE_4)
         .h(theme::BADGE)
         .px(theme::SPACE_6)
         .rounded(theme::RADIUS_SMALL)
         .bg(fill)
         .text_color(ink)
-        .when(dot == Dot::Shown, |tag| {
-            tag.child(div().size(theme::DOT).rounded_full().bg(ink))
-        })
         .child(text.into())
 }
 

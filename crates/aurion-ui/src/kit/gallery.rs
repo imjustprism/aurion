@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::actions::Action;
 use crate::app::Side;
 use crate::app::{Lights, Motion, RightTab};
-use crate::kit::badge::{Badge, Dot, badge};
+use crate::kit::badge::{Badge, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::icon_button::icon_button;
@@ -74,10 +74,9 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         let text = match kind {
             Badge::Neutral => "Rainbow",
             Badge::Warn => "Needs setup",
-            Badge::Info => "Sample",
             Badge::Code => "D_LED1",
         };
-        badge(*kind, text, Dot::Hidden, cx)
+        badge(*kind, text, cx)
     });
     div()
         .flex()
@@ -115,11 +114,6 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 ),
         )
         .child(line().children(badges))
-        .child(
-            line()
-                .child(badge(Badge::Warn, "Needs setup", Dot::Shown, cx))
-                .child(badge(Badge::Info, "Sample", Dot::Shown, cx)),
-        )
 }
 
 /// Returns the choosers: segmented controls, a select, a switch both ways and the slider.
@@ -216,7 +210,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             row_content()
                 .child(row_icon(IconName::Fan, level, cx))
                 .child(row_name(name, level, cx))
-                .child(badge(Badge::Code, "D_LED1", Dot::Hidden, cx))
+                .child(badge(Badge::Code, "D_LED1", cx))
         };
         list_row(
             (&ElementId::Name(key.into()), depth),
