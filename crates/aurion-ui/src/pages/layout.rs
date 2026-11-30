@@ -8,22 +8,25 @@
 
 use aurion_core::layout::{self, Lane, Lanes, ROW_HEIGHT, ROW_WIDTH};
 use aurion_core::{RoomPoint, RunAcross};
-use aurion_proto::{Device, Status, Topology, Zone};
+use aurion_proto::{Command, Device, Status, Topology, Zone};
+use gpui_kit::assets::IconName;
+use gpui_kit::base::Button;
 use gpui_kit::{
-    AnyElement, Bounds, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Pixels, Point, Styled as _, Window, canvas, div, fill,
-    point, px, size,
+    AnyElement, Bounds, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point,
+    Styled as _, Window, canvas, div, fill, point, px, size,
 };
 
 use crate::app::Lights;
-use crate::centre;
-use crate::colour;
 use crate::kit::badge::{self, Dot, badge};
+use crate::kit::button::{Height, Variant, button};
+use crate::kit::empty::empty_state;
 use crate::leds::{self, Shown};
-use crate::live;
 use crate::model::{self, Shared};
 use crate::palette::pal;
+use crate::setup::{self, SetupForm};
 use crate::theme::{self, Face};
+use crate::{centre, colour, live};
 
 /// The least margin between the canvas's edge and the layout space.
 const MARGIN: f32 = 16.;
@@ -226,13 +229,18 @@ fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -
         .p(theme::SPACE_12)
         .rounded(theme::RADIUS_POPOVER)
         .border(theme::HAIRLINE)
-        .border_color(pal(cx).border)
+        .border_color(if screen.top == Some(id) {
+            pal(cx).border_strong
+        } else {
+            pal(cx).border
+        })
         .bg(pal(cx).panel)
         .cursor_grab()
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            cx.listener(move |this, event: &MouseDownEvent, win, cx| {
                 this.start_drag(id, event.position, cx);
+                win.focus(&this.focus.canvas, cx);
                 cx.stop_propagation();
             }),
         )
@@ -275,6 +283,10 @@ fn board(screen: &Lights, fit: Fit, cx: &Context<'_, Lights>) -> impl IntoElemen
     let corner = point(px(fit.origin.0), px(fit.origin.1));
     div()
         .id("layout-canvas")
+        .track_focus(&screen.focus.canvas)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            this.on_canvas_key(event, cx);
+        }))
         .relative()
         .flex_shrink_0()
         .w(px(fit.canvas.0))
@@ -301,37 +313,158 @@ fn caption(screen: &Lights, cx: &Context<'_, Lights>) -> String {
     let all = model::together(screen.model.read(cx));
     let effect = match (all.effect, all.run) {
         (Shared::Same(effect), Shared::Same(RunAcross::WholeLayout)) if effect.spatial() => {
-            format!(
-                " {} runs across the whole layout as placed here.",
-                effect.name()
-            )
+            format!(" {} runs across the whole layout.", effect.name())
         }
-        (Shared::Same(effect), _) if effect.spatial() => format!(
-            " {} runs along each device; choose Whole layout to run it across them.",
-            effect.name()
-        ),
+        (Shared::Same(effect), _) if effect.spatial() => {
+            format!(" {} runs along each device.", effect.name())
+        }
         (Shared::Same(_) | Shared::Mixed | Shared::None, _) => String::new(),
     };
-    format!("Drag each device to where it sits in your case.{effect}")
+    let list = screen.model.read(cx);
+    let crowded: Vec<String> = list
+        .crowded()
+        .iter()
+        .filter_map(|id| list.get(*id).map(model::friendly_name))
+        .collect();
+    let room = if crowded.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " No free room was left for the {}; move it off the device it covers.",
+            crowded.join(" and the ")
+        )
+    };
+    format!("Drag each device to where it sits; the arrows nudge the one picked.{effect}{room}")
 }
 
 /// Returns the Layout tab: the canvas filling the tab with the devices live, and the line
 /// under it.
 pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+    if screen.model.read(cx).devices().is_empty() {
+        return div()
+            .p(theme::SPACE_24)
+            .child(empty_state("No devices to place yet.", None, cx))
+            .into_any_element();
+    }
     let fit = fit(centre::body(screen, window));
+    let form = screen.top.and_then(|id| {
+        let open = screen.setup.as_ref().filter(|form| form.device() == id)?;
+        let block = div()
+            .absolute()
+            .top(theme::SPACE_12)
+            .right(theme::SPACE_12)
+            .flex()
+            .flex_col()
+            .gap(theme::SPACE_12)
+            .p(theme::SPACE_12 + theme::SPACE_4)
+            .rounded(theme::RADIUS_POPOVER)
+            .border(theme::HAIRLINE)
+            .border_color(pal(cx).border)
+            .bg(pal(cx).panel)
+            .occlude()
+            .child(live::cover(&screen.live).absolute().inset_0())
+            .child(setup::form((open, screen.model.read(cx)), window, cx));
+        Some(block)
+    });
     div()
         .flex()
         .flex_col()
         .gap(theme::SPACE_8)
         .p(px(AROUND.0))
-        .child(board(screen, fit, cx))
         .child(
-            Face::Small
-                .apply(div(), cx)
+            div()
+                .relative()
+                .child(board(screen, fit, cx))
+                .children(form),
+        )
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(theme::SPACE_12)
                 .w(px(fit.canvas.0))
-                .child(caption(screen, cx)),
+                .child(
+                    Face::Small
+                        .apply(div(), cx)
+                        .flex_1()
+                        .min_w_0()
+                        .child(caption(screen, cx)),
+                )
+                .children(counts_button(screen, cx))
+                .child(
+                    button(
+                        "reset-layout",
+                        "Reset layout",
+                        (Variant::Ghost, Height::Compact),
+                        Some(IconName::RotateCcw),
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_layout(cx))),
+                ),
         )
         .into_any_element()
+}
+
+/// Returns the button that opens, or closes again, the LED count form of the device picked
+/// on the canvas, while it has strips and Aurion drives it.
+fn counts_button(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Button> {
+    let id = screen.top?;
+    let device = screen.model.read(cx).get(id)?;
+    let drivable = !matches!(device.status(), Status::Unsupported);
+    (drivable && model::has_strips(device)).then(|| {
+        button(
+            "layout-counts",
+            "Set LED counts",
+            (Variant::Secondary, Height::Compact),
+            None,
+            cx,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+            let open = this.setup.as_ref().is_some_and(|form| form.device() == id);
+            this.setup = if open {
+                None
+            } else {
+                Some(SetupForm::new(this, id, win, cx))
+            };
+            cx.notify();
+        }))
+    })
+}
+
+/// Returns how far the arrow `keystroke` presses moves a device, in layout units: one, or ten
+/// with Shift.
+fn nudge(keystroke: &Keystroke) -> Option<(i32, i32)> {
+    let step = if keystroke.modifiers.shift { 10 } else { 1 };
+    match keystroke.key.as_str() {
+        "left" => Some((-step, 0)),
+        "right" => Some((step, 0)),
+        "up" => Some((0, -step)),
+        "down" => Some((0, step)),
+        _ => None,
+    }
+}
+
+impl Lights {
+    /// Moves the device picked on the canvas with the arrow keys.
+    fn on_canvas_key(&mut self, event: &KeyDownEvent, cx: &mut Context<'_, Self>) {
+        let keystroke = &event.keystroke;
+        let (Some(device), Some((dx, dy))) = (self.top, nudge(keystroke)) else {
+            return;
+        };
+        let Some(from) = self.model.read(cx).get(device).and_then(Device::place) else {
+            return;
+        };
+        let at = RoomPoint::new(from.x.saturating_add(dx), from.y.saturating_add(dy));
+        self.refusal = self
+            .apply(&Command::SetLayoutPosition { device, at }, cx)
+            .err();
+        cx.stop_propagation();
+    }
+
+    /// Places every device afresh.
+    fn reset_layout(&mut self, cx: &mut Context<'_, Self>) {
+        self.refusal = self.apply(&Command::ResetLayout, cx).err();
+    }
 }
 
 #[cfg(test)]
@@ -360,6 +493,21 @@ mod tests {
         let tiny = fit((100., 100.));
         assert!(close(tiny.scale, MIN_SCALE));
         assert_eq!(tiny.origin, (MARGIN, MARGIN));
+    }
+
+    /// Checks the arrow keys: each moves one unit its way, ten with Shift, and other keys none.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn arrows_nudge_by_one_or_ten() {
+        let key = |written: &'static str| nudge(&Keystroke::parse(written).unwrap());
+        assert_eq!(key("left"), Some((-1, 0)));
+        assert_eq!(key("down"), Some((0, 1)));
+        assert_eq!(key("shift-up"), Some((0, -10)));
+        assert_eq!(key("shift-right"), Some((10, 0)));
+        assert_eq!(key("a"), None);
     }
 
     /// Checks that a drag distance becomes the nearest whole units, either way.

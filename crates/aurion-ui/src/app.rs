@@ -222,6 +222,8 @@ pub(crate) struct Focus {
     pub(crate) swatches2: [FocusHandle; 9],
     /// The step sliders, in [`LEVELS`] order.
     pub(crate) levels: [FocusHandle; 3],
+    /// The layout canvas: the arrows nudge the device picked on it.
+    pub(crate) canvas: FocusHandle,
 }
 
 /// The app's state.
@@ -266,7 +268,8 @@ pub(crate) struct Lights {
     pub(crate) setup: Option<SetupForm>,
     /// The device being dragged on the layout canvas.
     drag: Option<Drag>,
-    /// The device last dragged, drawn above the others.
+    /// The device last picked on the layout canvas: drawn above the others, outlined, and
+    /// moved by the arrows.
     pub(crate) top: Option<DeviceId>,
     /// How often the previews repaint.
     pub(crate) motion: Motion,
@@ -399,6 +402,7 @@ impl Lights {
             swatches: theme::led_presets().map(|_| handle(cx)),
             swatches2: theme::led_presets().map(|_| handle(cx)),
             levels: LEVELS.map(|_| handle(cx)),
+            canvas: handle(cx),
         };
         window.focus(&focus.tree, cx);
         let lights = cx.weak_entity();

@@ -21,7 +21,8 @@ icon_assets!(
         Gpu,
         Save,
         Pencil,
-        Trash
+        Trash,
+        RotateCcw
     ]
 );
 
