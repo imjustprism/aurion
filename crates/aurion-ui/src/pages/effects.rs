@@ -5,6 +5,7 @@
 //! device that is set up. Every colour comes from `aurion-engine`.
 
 use aurion_core::{EffectKind, Lighting, Rgb8, VariantArray as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, point, px,
@@ -16,14 +17,12 @@ use crate::{
     kit::button::{Height, Variant, button},
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
-    lists::{effect_index, preview_lighting},
+    lists::{check_slot, effect_index, preview_lighting, running},
     live::{self, Board},
     model::{self, Shared},
     palette::pal,
     render,
-    selection::Selection,
     theme::{self, Face},
-    workspace::Doc,
 };
 
 /// The colour the previews use when the devices share none.
@@ -37,9 +36,9 @@ const PREVIEW_HEIGHT: f32 = 220.;
 /// The preview's width.
 const PREVIEW_WIDTH: f32 = 520.;
 /// The LEDs on each strip of the effects list.
-const LIST_LEDS: usize = 20;
+const LIST_LEDS: usize = 16;
 /// The width of each strip of the effects list: [`LIST_LEDS`] dots at the strip pitch.
-const LIST_STRIP: f32 = 196.;
+const LIST_STRIP: f32 = 156.;
 /// The height of each row of the effects list: a name line and a hint line.
 const LIST_ROW: f32 = 48.;
 
@@ -83,34 +82,28 @@ fn strip(live: &Board, lighting: Lighting) -> impl IntoElement {
     .h(px(leds::STRIP_DOT))
 }
 
-/// Returns how many options `effect` takes, as a badge's words.
-fn options(effect: EffectKind) -> String {
-    model::counted(effect.params().len(), "option", "options")
-}
-
-/// Returns the Effects page: one row per effect with its live strip, name, what it looks like
-/// and how many options it takes; clicking a row opens the effect's tab.
+/// Returns the Effects page: one row per effect with its live strip, name and what it looks
+/// like, the one the selected lights run checked and filled; clicking a row sets its effect
+/// on them.
 pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let colour = preview_colour(screen, cx);
+    let shown = screen.shown(cx).effect;
     let rows = EffectKind::VARIANTS.iter().map(|&effect| {
         let key = ElementId::NamedInteger("effects-page".into(), effect_index(effect));
-        let (row, level) = lit(
-            div().id(key.clone()),
-            &key,
-            Selection::Unselected,
-            screen,
-            cx,
-        );
+        let chosen = running(effect, shown);
+        let (row, level) = lit(div().id(key.clone()), &key, chosen, screen, cx);
         row.flex()
             .items_center()
-            .gap(theme::SPACE_24)
-            .h(px(LIST_ROW))
+            .gap(theme::SPACE_12)
+            .min_h(px(LIST_ROW))
+            .py(theme::SPACE_6)
             .px(theme::SPACE_12)
             .rounded(theme::RADIUS)
             .cursor_pointer()
+            .when(chosen.is_selected(), |row| row.bg(pal(cx).elevated))
             .hover(|style| style.bg(pal(cx).elevated))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.open_doc(Doc::Effect(effect), cx);
+            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                this.apply_effect(effect, win, cx);
             }))
             .child(strip(&screen.live, preview_lighting(effect, colour)))
             .child(
@@ -125,9 +118,9 @@ pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
                             .text_color(label_ink(level, cx))
                             .child(effect.name()),
                     )
-                    .child(Face::Small.apply(div(), cx).truncate().child(effect.hint())),
+                    .child(Face::Small.apply(div(), cx).child(effect.hint())),
             )
-            .child(badge(Badge::Count, options(effect), Dot::Hidden, cx))
+            .child(check_slot(chosen, cx))
     });
     div()
         .flex()

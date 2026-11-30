@@ -394,9 +394,13 @@ path, Show details and Reduce LED animation. Bodies:
   badge, empty with the header's range as its placeholder until a count is entered, so saving
   never records a count nobody typed; Up, Down and the wheel step within the header's range).
   A refusal is said under the form, one line per cause.
-- **Effects** (Ctrl+2 or the Effects tab): every effect as one 48 px row: a live 20-LED strip,
-  its name over one line on what it looks like, and a count badge of its options. Clicking a row
-  opens the effect's tab.
+- **Effects** (Ctrl+2 or the Effects tab): a gallery, every effect as one row at least 48 px
+  tall: a live 16-LED strip, its name over one line on what it looks like (wrapping, never cut,
+  on a narrow window), and a check on the effect the selected lights run, whose row is filled
+  (`lists::running`: none while they differ). A row brightens and fills under the pointer;
+  clicking it sets its effect on the selection through the same command as the Lighting dock.
+  The left dock's effects list opens an effect's tab instead; its rows carry no icon and the
+  same check.
 - **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
   use it, one line on what it looks like, and Apply to all devices.
 - **Layout**: the canvas fills the tab body, less its 12 px padding and the line under it; the

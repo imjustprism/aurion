@@ -345,10 +345,32 @@ pub(crate) fn effect_index(effect: EffectKind) -> u64 {
         .unwrap_or(0)
 }
 
-/// Returns the effects list: one row per effect, opening its tab.
+/// Returns whether `effect` is the one the selected lights run, `shown`: chosen only while
+/// they all run it, so no effect is marked while they differ or none is ready.
+pub(crate) fn running(effect: EffectKind, shown: Shared<EffectKind>) -> Selection {
+    Selection::of(&Shared::Same(effect), &shown)
+}
+
+/// Returns the trailing slot of an effect row: a check while it is `chosen`, else empty room
+/// of the same width, so what comes before it lines up.
+pub(crate) fn check_slot(chosen: Selection, cx: &App) -> Div {
+    div()
+        .flex_shrink_0()
+        .w(theme::SMALL_ICON)
+        .text_color(pal(cx).text)
+        .children(
+            chosen
+                .is_selected()
+                .then(|| icon(IconName::Check, theme::SMALL_ICON)),
+        )
+}
+
+/// Returns the effects list: one row per effect, the one the selected lights run checked,
+/// opening its tab.
 pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let colour = strip_ink(screen, cx);
     let active = screen.tabs.active();
+    let shown = screen.shown(cx).effect;
     div()
         .flex()
         .flex_col()
@@ -357,9 +379,9 @@ pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             let doc = Doc::Effect(effect);
             let content = |level| {
                 row_content()
-                    .child(row_icon(IconName::Sun, level, cx))
                     .child(row_name(effect.name(), level, cx))
                     .child(effect_strip(effect, colour))
+                    .child(check_slot(running(effect, shown), cx))
             };
             let id = ElementId::NamedInteger("effect-row".into(), effect_index(effect));
             list_row((&id, 0), Selection::of(&doc, &active), content, screen, cx)
@@ -446,6 +468,27 @@ mod tests {
             Rgb8::new(200, 30, 90)
         );
         assert_eq!(on_chrome(Rgb8::new(26, 0, 0), track), Rgb8::new(26, 0, 0));
+    }
+
+    /// Checks the effect marked as running: the one every selected light runs, and none while
+    /// they differ or none is ready.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_the_shared_effect_is_marked() {
+        let wave = Shared::Same(EffectKind::Wave);
+        assert_eq!(running(EffectKind::Wave, wave), Selection::Selected);
+        assert_eq!(running(EffectKind::Rainbow, wave), Selection::Unselected);
+        assert_eq!(
+            running(EffectKind::Wave, Shared::Mixed),
+            Selection::Unselected
+        );
+        assert_eq!(
+            running(EffectKind::Solid, Shared::None),
+            Selection::Unselected
+        );
     }
 
     /// Checks that zone keys never collide: the 65th zone of device 1 and the first of device 2
