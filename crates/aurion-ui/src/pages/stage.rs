@@ -501,6 +501,36 @@ mod tests {
         assert_eq!(reach(Status::Unsupported), Reach::Inert);
     }
 
+    /// Checks every sample device's block on All lights against its reach.
+    ///
+    /// The drawn hub and the board's setup placeholder open, the card's placeholder is inert;
+    /// a drawn block is always a ready device's, so taking its reach from the status keeps it
+    /// opening.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_sample_block_reaches_as_its_status_says() {
+        let list = crate::sample::devices().unwrap();
+        let blocks: Vec<(bool, Reach)> = list
+            .devices()
+            .iter()
+            .map(|device| {
+                let drawn = matches!(fit::shape(device), Shape::Drawn { .. });
+                (drawn, reach(device.status()))
+            })
+            .collect();
+        assert_eq!(
+            blocks,
+            [
+                (true, Reach::Opens),
+                (false, Reach::Opens),
+                (false, Reach::Inert)
+            ]
+        );
+    }
+
     /// Checks a click on the stage with the count form open at 100, 50, 200 by 120: inside the
     /// form, at its corner too, it keeps the form; outside it, or with no form, it selects All
     /// lights.
