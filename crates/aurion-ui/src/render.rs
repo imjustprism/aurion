@@ -33,14 +33,16 @@ pub(crate) fn span(list: &DeviceList) -> Option<RoomSpan> {
     )
 }
 
-/// Writes `device`'s lighting at time `at` into the LED colours of every zone; a device Aurion
-/// cannot drive keeps its colours.
+/// Writes `device`'s lighting at time `at` into the LED colours of every zone.
+///
+/// A device that is not ready to light (Aurion cannot drive it, or it needs its LED counts)
+/// keeps its colours, off, as the stage and the Layout page draw it unlit.
 ///
 /// Each LED sits along its own ring or strip, is numbered along the whole device, and sits in
 /// the layout at its device's place plus its offset in the device's box; `span` is the box the
 /// whole-layout effects run across.
 pub(crate) fn render(device: &mut DeviceMut<'_>, at: Millis, span: Option<RoomSpan>) {
-    let Some(lighting) = device.lighting() else {
+    let Some(lighting) = device.ready_lighting() else {
         return;
     };
     let origin = device.place();
@@ -148,6 +150,28 @@ mod tests {
             brightness: Brightness::new(percent).unwrap(),
             ..Lighting::of(effect)
         }
+    }
+
+    /// Checks that a device that needs its LED counts is not lit: its single light stays off
+    /// under a solid colour, as the stage and the Layout page draw it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_device_that_needs_setup_stays_off() {
+        let unset = aurion_core::StripLength::unset(LedCount::clamped(20));
+        let board = Device::new(
+            DeviceId::new(2),
+            "Board".to_owned(),
+            "Test".to_owned(),
+            DeviceKind::Motherboard,
+            Control::Driven(lighting(EffectKind::Solid, 100)),
+        )
+        .with_zone(Zone::new("Header".to_owned(), Topology::Strip(unset)))
+        .with_zone(Zone::new("Logo".to_owned(), Topology::Single));
+        let device = rendered(board, None);
+        assert_eq!(device.zones()[1].leds(), &[Rgb8::BLACK]);
     }
 
     /// Checks that a solid effect at half brightness halves each channel in order.

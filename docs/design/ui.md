@@ -388,7 +388,9 @@ path, Show details and Reduce LED animation. Bodies:
   layout space (560 x 400 units) is scaled to the largest that fits it with 16 px round it and
   room for a name under it, keeping its shape, centred, never under half size, and its dot grid
   marks the space. Each device, scaled with it, is drawn live at its place from `aurion_core::layout` (fans as columns, strips and single
-  lights as rows under them), with its name and, when it does not light, its status badge.
+  lights as rows under them), with its name and, when it does not light, its status badge; a
+  device that does not light (one Aurion cannot drive, or one that needs its LED counts) is
+  drawn in outline, still, as the stage draws it unlit, and its LEDs are not rendered.
   Dragging moves the device in whole units; the model keeps the whole box inside the space on
   every move, and a device with no place (a new one, or every device when the list is replaced)
   gets a place: a list given no places is spread over a grid of the space (as many columns as

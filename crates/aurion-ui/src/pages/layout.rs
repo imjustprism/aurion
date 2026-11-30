@@ -193,8 +193,8 @@ fn paint_zone(
 /// each frame.
 fn drawing(screen: &Lights, device: &Device, scale: f32) -> AnyElement {
     let shown = match device.status() {
-        Status::Unsupported => Shown::Outline,
-        Status::Ready | Status::NeedsSetup => Shown::Lit,
+        Status::Ready => Shown::Lit,
+        Status::Unsupported | Status::NeedsSetup => Shown::Outline,
     };
     let footprint = device.footprint();
     leds::painter(&screen.live, device, move |device, bounds, window| {
