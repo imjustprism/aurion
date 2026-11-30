@@ -12,6 +12,8 @@
 use aurion_core::layout::{Lane, Lanes};
 use aurion_proto::{Device, Status, Zone};
 
+use crate::leds::count_f32;
+
 /// The gap between the devices with fans and the others.
 pub(crate) const COLUMN_GAP: f32 = 48.;
 /// The gap between the devices without fans.
@@ -132,11 +134,6 @@ pub(crate) fn port_row(fan: f32, fans: usize) -> (f32, f32) {
     (spaced((0..fans).map(|_| fan), FAN_GAP), fan)
 }
 
-/// Returns the count of `count` as a float, for sizes.
-fn many(count: usize) -> f32 {
-    f32::from(u16::try_from(count).unwrap_or(u16::MAX))
-}
-
 impl Shape {
     /// Returns whether it is drawn with fans.
     pub(crate) fn has_fans(&self) -> bool {
@@ -168,7 +165,10 @@ impl Shape {
                 let rows_width = if *rows > 0 { row } else { 0. };
                 (width.max(rows_width), height + band + rows_height)
             }
-            Self::Unset { rows } => (OTHER_WIDTH, HEADER_PITCH.mul_add(many(*rows), FAULT_ROOM)),
+            Self::Unset { rows } => (
+                OTHER_WIDTH,
+                HEADER_PITCH.mul_add(count_f32(*rows), FAULT_ROOM),
+            ),
             Self::NoDriver => (OTHER_WIDTH, NO_DRIVER_HEIGHT),
         }
     }

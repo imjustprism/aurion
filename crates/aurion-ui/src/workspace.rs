@@ -103,10 +103,12 @@ impl Row {
     }
 }
 
-/// Returns the rows of the devices tree for `list`, top to bottom, with the zones of the
-/// `expanded` devices under them.
+/// Returns the rows of the devices tree for `list`, top to bottom, as the tree draws them.
+///
+/// Each device comes with the zones of the `expanded` ones under it. All lights has no row;
+/// it is what nothing selected shows, and the arrows from it go to the first row.
 pub(crate) fn rows(list: &DeviceList, expanded: &HashSet<DeviceId>) -> Vec<Row> {
-    let mut rows = vec![Row::All];
+    let mut rows = Vec::new();
     for device in list.devices() {
         rows.push(Row::Device(device.id()));
         if expanded.contains(&device.id()) {
@@ -219,11 +221,14 @@ mod tests {
         let list = crate::sample::devices().unwrap();
         let hub = DeviceId::new(1);
         let closed = rows(&list, &HashSet::new());
-        assert_eq!(closed.len(), 4);
+        assert_eq!(closed.len(), 3);
+        assert_eq!(closed[0], Row::Device(hub));
         let open = rows(&list, &HashSet::from([hub]));
-        assert_eq!(open.get(2), Some(&Row::Zone(hub, 0)));
-        assert_eq!(open.len(), 8);
-        assert_eq!(step(&open, Row::All, Direction::Up), Row::All);
+        assert_eq!(open[0], Row::Device(hub));
+        assert_eq!(open.get(1), Some(&Row::Zone(hub, 0)));
+        assert_eq!(open.len(), 7);
+        assert_eq!(step(&open, Row::All, Direction::Up), Row::Device(hub));
+        assert_eq!(step(&open, Row::All, Direction::Down), Row::Zone(hub, 0));
         assert_eq!(
             step(&open, Row::Device(hub), Direction::Down),
             Row::Zone(hub, 0)

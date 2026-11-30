@@ -109,7 +109,7 @@ const fn hex(value: u32) -> Rgba {
 }
 
 /// Returns the 8-bit `value` as a share of full intensity.
-const fn channel(value: u8) -> f32 {
+pub(crate) const fn channel(value: u8) -> f32 {
     let mut whole = 0.;
     let mut step = 0;
     while step < value {

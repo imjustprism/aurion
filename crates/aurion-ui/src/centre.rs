@@ -295,17 +295,37 @@ enum Said {
 const fn header_needed(screen: &Lights) -> Said {
     match (screen.refusal, &screen.chooser.failed, screen.fps) {
         (None, None, Fps::Hidden) => Said::Nothing,
-        _ => Said::Something,
+        (Some(_), _, _) | (_, Some(_), _) | (_, _, Fps::Shown) => Said::Something,
+    }
+}
+
+/// Which header a page has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Header {
+    /// None: the lights' page with nothing to say.
+    Absent,
+    /// One line: the lights' page saying a refusal or the frame rate.
+    Line,
+    /// The full header of every other page.
+    Full,
+}
+
+/// Returns the header of page `doc` while `said` holds.
+const fn header_of(doc: Doc, said: Said) -> Header {
+    match (doc, said) {
+        (Doc::Lights, Said::Nothing) => Header::Absent,
+        (Doc::Lights, Said::Something) => Header::Line,
+        (Doc::Effects | Doc::Effect(_) | Doc::Layout, _) => Header::Full,
     }
 }
 
 /// Returns how tall the header of page `doc` is while `said` holds: none on the lights' page
 /// with nothing to say, a line's room with something, a full header on every other page.
 const fn header_tall(doc: Doc, said: Said) -> Pixels {
-    match (doc, said) {
-        (Doc::Lights, Said::Nothing) => px(0.),
-        (Doc::Lights, Said::Something) => theme::LINE_HEADER,
-        (Doc::Effects | Doc::Effect(_) | Doc::Layout, _) => theme::HEADER,
+    match header_of(doc, said) {
+        Header::Absent => px(0.),
+        Header::Line => theme::LINE_HEADER,
+        Header::Full => theme::HEADER,
     }
 }
 
@@ -347,10 +367,10 @@ fn centre(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> impl In
         .flex_1()
         .min_w_0()
         .h_full()
-        .children(match (screen.doc, header_needed(screen)) {
-            (Doc::Lights, Said::Nothing) => None,
-            (Doc::Lights, Said::Something) => Some(line_header(screen, cx)),
-            (Doc::Effects | Doc::Effect(_) | Doc::Layout, _) => Some(header(screen, cx)),
+        .children(match header_of(screen.doc, header_needed(screen)) {
+            Header::Absent => None,
+            Header::Line => Some(line_header(screen, cx)),
+            Header::Full => Some(header(screen, cx)),
         })
         .child(
             div()

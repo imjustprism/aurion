@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 
 use crate::fade::Transitions;
-use crate::palette::{Active, Base, Palette, pal};
+use crate::palette::{Active, Base, Palette, channel, pal};
 
 /// The window close button under the pointer, the Windows convention, in every theme.
 /// `#C42B1C`.
@@ -38,16 +38,11 @@ pub(crate) const FAN_HUB: Rgba = grey(17);
 
 /// Returns the opaque grey of 8-bit `level`.
 const fn grey(level: u8) -> Rgba {
-    let mut share = 0.;
-    let mut step = 0;
-    while step < level {
-        share += 1.;
-        step += 1;
-    }
+    let share = channel(level);
     Rgba {
-        r: share / 255.,
-        g: share / 255.,
-        b: share / 255.,
+        r: share,
+        g: share,
+        b: share,
         a: 1.,
     }
 }
