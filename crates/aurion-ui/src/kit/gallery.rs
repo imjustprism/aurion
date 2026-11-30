@@ -125,7 +125,7 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 /// Returns the choosers: segmented controls, a select, a switch both ways and the slider.
 fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
     let motion = choices(|motion| match motion {
-        Motion::Full => "Every frame",
+        Motion::Full => "60 fps",
         Motion::Reduced => "30 fps",
     });
     div()

@@ -287,20 +287,6 @@ pub(crate) fn refusal(list: &DeviceList, error: &CommandError) -> String {
     }
 }
 
-/// How much one new frame moves the smoothed frame rate: a tenth.
-const FPS_WEIGHT: f32 = 0.1;
-
-/// Returns the frame rate smoothed over recent frames, given the smoothed rate so far and the
-/// gap since the last frame; `None` until a gap is known.
-pub(crate) fn smoothed_fps(previous: Option<f32>, gap: Option<std::time::Duration>) -> Option<f32> {
-    let seconds = gap?.as_secs_f32();
-    if seconds <= 0. {
-        return previous;
-    }
-    let now = 1. / seconds;
-    Some(previous.map_or(now, |before| (now - before).mul_add(FPS_WEIGHT, before)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,26 +456,5 @@ mod tests {
             "The board has 3 headers but 2 counts were sent"
         );
         assert!(!said(CommandError::NothingReady).contains("DeviceId"));
-    }
-
-    /// Checks the frame rate: the first gap gives its own rate, later gaps move it a tenth of
-    /// the way, and no gap gives nothing.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn frame_rate_is_smoothed() {
-        use std::time::Duration;
-        let close = |got: Option<f32>, want: f32| got.is_some_and(|got| (got - want).abs() < 0.01);
-        assert!(close(
-            smoothed_fps(None, Some(Duration::from_millis(20))),
-            50.
-        ));
-        assert!(close(
-            smoothed_fps(Some(50.), Some(Duration::from_millis(10))),
-            55.
-        ));
-        assert_eq!(smoothed_fps(None, None), None);
     }
 }

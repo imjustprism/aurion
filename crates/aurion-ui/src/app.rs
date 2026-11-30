@@ -177,7 +177,7 @@ impl RightTab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
 #[strum(serialize_all = "snake_case")]
 pub(crate) enum Motion {
-    /// Every frame the display shows.
+    /// At most 60 frames a second.
     Full,
     /// At most 30 frames a second.
     Reduced,
@@ -910,7 +910,7 @@ impl Render for Lights {
             .children(lists::device_menu(self, cx))
             .children(finder::finder(self, window, cx));
         if self.fades.take_moving() || self.left_fade.moving(self.clock, DOCK_FADE) {
-            window.request_animation_frame();
+            live::ask_frame(&self.live, crate::pace::FULL, window);
         }
         self.keep_prefs(window, cx);
         root

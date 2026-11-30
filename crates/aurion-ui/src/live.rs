@@ -20,18 +20,15 @@ use std::time::{Duration, Instant};
 use aurion_core::{EffectKind, Millis};
 use aurion_proto::DeviceList;
 use gpui_kit::{
-    App, AppContext as _, Bounds, Canvas, ContentMask, Context, Entity, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _, Task,
-    TextAlign, Window, canvas, div,
+    App, AppContext as _, Bounds, Canvas, ContentMask, Context, Entity, EntityId, IntoElement,
+    ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _, TextAlign,
+    Window, canvas, div,
 };
 
 use crate::app::{Boot, Lights, Motion};
-use crate::model;
+use crate::pace::{self, Pacer, Rate, Run};
 use crate::render;
 use crate::theme::Face;
-
-/// The gap between frames when LED animation is reduced: 30 frames a second.
-const REDUCED_FRAME: Duration = Duration::from_millis(33);
 
 /// Paints a slot from the device model at a time into its bounds.
 pub(crate) type Paint = Rc<dyn Fn(&DeviceList, Millis, Bounds<Pixels>, &mut Window)>;
@@ -101,8 +98,23 @@ pub(crate) struct Slots {
     /// Whether the layer asked for another frame when it last painted: [`Change::Moving`]
     /// when it did.
     asked: Change,
-    /// The pending frame while animation is reduced.
-    timer: Option<Task<()>>,
+    /// The frames asked for and when the next is due.
+    frames: Frames,
+}
+
+/// The views waiting for an animation frame, and when the next is due.
+#[derive(Debug, Default)]
+struct Frames {
+    /// Decides at each display tick whether a frame is due.
+    pacer: Pacer,
+    /// The views to notify when it is, each once.
+    waiting: Vec<EntityId>,
+    /// The smallest gap any of them asked for since the last frame.
+    gap: Option<Duration>,
+    /// Whether a display tick is already asked for, so one chain of ticks runs at a time.
+    ticking: bool,
+    /// The first tick, which the pacer's times count from.
+    epoch: Option<Instant>,
 }
 
 impl Slots {
@@ -132,7 +144,7 @@ pub(crate) fn board(model: Entity<DeviceList>) -> Board {
         fps: None,
         at: Millis(0),
         asked: Change::Still,
-        timer: None,
+        frames: Frames::default(),
     }))
 }
 
@@ -235,9 +247,8 @@ fn paint_slots(board: &Board, at: Millis, window: &mut Window, cx: &App) -> Chan
     }
 }
 
-/// Paints `fps` frames a second at the right of `anchor`, in the data face.
-fn paint_fps(fps: f32, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    let text = SharedString::from(format!("{fps:.0} fps"));
+/// Paints the frame rate `text` at the right of `anchor`, in the data face.
+fn paint_fps(text: SharedString, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let (run, size) = Face::Data.run(text.len(), cx);
     let line = window.text_system().shape_line(text, size, &[run], None);
     line.paint(
@@ -251,31 +262,62 @@ fn paint_fps(fps: f32, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut App
     .unwrap_or_default();
 }
 
-/// Asks for the next frame of the root view: at once, or after [`REDUCED_FRAME`] when
-/// `motion` is reduced.
-fn ask_frame(board: &Board, motion: Motion, window: &Window, cx: &App) {
-    match motion {
-        Motion::Full => window.request_animation_frame(),
-        Motion::Reduced if board.borrow().timer.is_none() => {
-            let view = window.current_view();
-            let timer = cx.background_executor().timer(REDUCED_FRAME);
-            let pending = Rc::clone(board);
-            let task = cx.spawn(async move |app| {
-                timer.await;
-                pending.borrow_mut().timer = None;
-                app.update(|app| app.notify(view));
-            });
-            board.borrow_mut().timer = Some(task);
+/// Asks for an animation frame of the view being drawn, at most one every `gap`: the views
+/// that asked are notified at the first display tick a frame is due.
+pub(crate) fn ask_frame(board: &Board, gap: Duration, window: &Window) {
+    let view = window.current_view();
+    let start = {
+        let mut slots = board.borrow_mut();
+        let frames = &mut slots.frames;
+        if !frames.waiting.contains(&view) {
+            frames.waiting.push(view);
         }
-        Motion::Reduced => {}
+        frames.gap = Some(frames.gap.map_or(gap, |asked| asked.min(gap)));
+        !std::mem::replace(&mut frames.ticking, true)
+    };
+    if start {
+        tick(Rc::clone(board), window);
     }
+}
+
+/// Waits for the next display tick, then notifies the waiting views when a frame is due, or
+/// waits for the tick after.
+fn tick(board: Board, window: &Window) {
+    window.on_next_frame(move |window, cx| {
+        let due = {
+            let mut slots = board.borrow_mut();
+            let now = cx.background_executor().now();
+            let frames = &mut slots.frames;
+            let gap = frames.gap.unwrap_or(pace::FULL);
+            let since = now.saturating_duration_since(*frames.epoch.get_or_insert(now));
+            frames.pacer.due(since, gap)
+        };
+        if !due {
+            tick(board, window);
+            return;
+        }
+        let waiting = {
+            let mut slots = board.borrow_mut();
+            let frames = &mut slots.frames;
+            frames.ticking = false;
+            frames.gap = None;
+            frames.waiting.len()
+        };
+        for index in 0..waiting {
+            let view = board.borrow().frames.waiting.get(index).copied();
+            if let Some(view) = view {
+                cx.notify(view);
+            }
+        }
+        board.borrow_mut().frames.waiting.clear();
+    });
 }
 
 /// Paints the live layer over the window: the slots at `at`, the frame rate `fps` while they
 /// move, and asks for the next frame while they do and the window can be seen.
 fn paint_layer(
     board: &Board,
-    (at, fps, motion): (Millis, Option<f32>, Motion),
+    (at, fps, motion): (Millis, Option<SharedString>, Motion),
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -295,33 +337,32 @@ fn paint_layer(
         paint_fps(fps, anchor, window, cx);
     }
     if asked == Change::Moving {
-        ask_frame(board, motion, window, cx);
+        let gap = match motion {
+            Motion::Full => pace::FULL,
+            Motion::Reduced => pace::REDUCED,
+        };
+        ask_frame(board, gap, window);
     }
 }
 
-/// The frame rate while the layer animates.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Pace {
-    /// When the last frame was drawn, as time since the effects' clock started.
-    last: Option<Duration>,
-    /// The frames a second, smoothed.
-    fps: Option<f32>,
+/// The frame rate's text in the status bar, rebuilt only when the number changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct RateText {
+    /// The frames a second it says.
+    per_second: u32,
+    /// What it says, such as `60 fps`.
+    text: SharedString,
 }
 
-impl Pace {
-    /// Returns the pace after a frame drawn at `now`; it starts over when the frame before did
-    /// not ask for this one.
-    fn next(self, now: Duration, asked: Change) -> Self {
-        let fps = match asked {
-            Change::Moving => {
-                let gap = self.last.map(|last| now.saturating_sub(last));
-                model::smoothed_fps(self.fps, gap)
-            }
-            Change::Still => None,
-        };
+impl RateText {
+    /// Returns the text for `per_second` frames a second, reusing this one when it says that.
+    fn of(self, per_second: u32) -> Self {
+        if self.per_second == per_second && !self.text.is_empty() {
+            return self;
+        }
         Self {
-            last: Some(now),
-            fps,
+            per_second,
+            text: SharedString::from(format!("{per_second} fps")),
         }
     }
 }
@@ -337,7 +378,9 @@ pub(crate) struct Shell {
     /// When the effects' clock started, read from GPUI's clock.
     epoch: Instant,
     /// The frame rate while animating.
-    pace: Pace,
+    rate: Rate,
+    /// The frame rate's text.
+    rate_text: RateText,
 }
 
 impl Render for Shell {
@@ -349,8 +392,16 @@ impl Render for Shell {
         let at = render::millis(now);
         self.model
             .update(cx, |list, _| render::render_all(list, at));
-        self.pace = self.pace.next(now, self.board.borrow().asked);
-        let shown = (at, self.pace.fps, self.lights.read(cx).motion);
+        let run = match self.board.borrow().asked {
+            Change::Moving => Run::Continues,
+            Change::Still => Run::Starts,
+        };
+        self.rate = self.rate.next(now, run);
+        let fps = self.rate.per_second().map(|per_second| {
+            self.rate_text = std::mem::take(&mut self.rate_text).of(per_second);
+            self.rate_text.text.clone()
+        });
+        let shown = (at, fps, self.lights.read(cx).motion);
         let board = Rc::clone(&self.board);
         let layer = canvas(
             |_, _, _| {},
@@ -387,7 +438,8 @@ pub(crate) fn root(
         model,
         board,
         epoch: cx.background_executor().now(),
-        pace: Pace::default(),
+        rate: Rate::default(),
+        rate_text: RateText::default(),
     })
 }
 
@@ -442,19 +494,19 @@ mod tests {
         assert!(moving(&[at(1, 50., Change::Moving)], &[below]));
     }
 
-    /// Checks the frame rate: it is measured only between frames the layer asked for, and
-    /// starts over after a still frame.
+    /// Checks the frame rate's text: written for a number, kept as it is while the number
+    /// stays, rewritten when it changes.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_frame_rate_counts_only_asked_frames() {
-        let ms = Duration::from_millis;
-        let first = Pace::default().next(ms(1000), Change::Moving);
-        assert_eq!(first.fps, None);
-        let second = first.next(ms(1020), Change::Moving);
-        assert!(second.fps.is_some_and(|fps| (fps - 50.).abs() < 0.01));
-        assert_eq!(second.next(ms(1040), Change::Still).fps, None);
+    fn the_rate_text_changes_only_with_the_number() {
+        let sixty = RateText::default().of(60);
+        assert_eq!(sixty.text, SharedString::from("60 fps"));
+        let again = sixty.clone().of(60);
+        assert_eq!(again, sixty);
+        assert_eq!(again.of(59).text, SharedString::from("59 fps"));
+        assert_eq!(RateText::default().of(0).text, SharedString::from("0 fps"));
     }
 }

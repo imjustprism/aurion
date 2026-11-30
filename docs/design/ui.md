@@ -321,7 +321,15 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
   the layer asks for frames only while a slot in view moves: a still effect, a device scrolled
   out of view or a page with nothing moving asks for none. A block drawn over a slot (a device
   dragged onto another on the Layout page) leaves that slot painted still under it. The frame
-  rate in the status bar is painted by the layer too.
+  rate in the status bar is painted by the layer too, from the gap between frames averaged
+  (a tenth of each new gap), its text rebuilt only when the number changes.
+- **Frame cap.** GPUI offers a frame at every display tick and caps no window in use, so
+  every animation (the live layer, the fades, the dock) asks through one helper
+  (`live::ask_frame`): at each tick it asks `pace::Pacer::due` whether a frame is due, 1/60 s
+  after the last on a fixed schedule with half a tick of slack, and only then notifies the
+  views that asked; a skipped tick costs a callback and no draw. A 60 Hz display draws every
+  tick, a 240 Hz one every fourth, a 144 Hz one every second or third tick (60 on average);
+  reduced LED animation keeps 1/30 s.
 
 ---
 
@@ -563,8 +571,8 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   on All lights took about 25% of one 4.7 GHz core with the whole window rebuilt every frame
   (about 1.3 ms a frame at 190 frames a second) and about 15% with the live layer (0.5 to
   0.9 ms a frame at 170 to 280 frames a second); Solid idles at 0.6% both ways, asking for no
-  frames. The frame rate is not capped to the display's, and what is left per frame is mostly
-  GPUI drawing and presenting the window. The process times Windows reports by clock tick
+  frames. What is left per frame is mostly GPUI drawing and presenting the window; the frame
+  cap of 4.3 now holds animation to 60 frames a second (see "Frame cap cost" below). The process times Windows reports by clock tick
   read 40% and 2% for the same runs and are not to be trusted at these loads.
 - **Hardware-control apps.** G HUB, NZXT CAM, Wave Link, Stream Deck, Hue and Nanoleaf were not
   examined; Ableton, Bitwig, Things and Raycast are cited from general knowledge only.
@@ -577,7 +585,13 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 - **Round two cost.** Measured on 2026-11-30 as above, release build, 10 s samples: Rainbow on
   All lights 13.9 to 14.8% of one core (the earlier build 13.9 to 15.6% in the same session),
   Solid 0.6%. Reduced LED animation showed 22 fps, not 30, at 3.5 to 3.8%: the 33 ms timer
-  waits for the next display tick, so the frame cap the review proposes is still to come.
+  waited for the next display tick.
+- **Frame cap cost.** Measured on 2026-11-30 the same way (release build, focused, 1180 x
+  760, two 10 s samples each, on a 144 Hz display), the round-two build against the capped
+  one: Rainbow on All lights 16.7 to 18.2% of one core at 144 fps before, 8.6% at 59 to 60
+  fps after; reduced LED animation 4.1 to 4.2% at 22 fps before, 4.5 to 4.6% at 30 fps after
+  (more frames, as asked); Solid 0.6% both, asking for no frames. A 240 Hz display was not
+  available; the pacer's tests cover it.
 - **Click-through.** That a press on a menu row no longer reaches a control under it was checked
   in the app (picking Wave over the Direction control left it at Forward); there is no
   automated test, since one needs GPUI's test-support build.

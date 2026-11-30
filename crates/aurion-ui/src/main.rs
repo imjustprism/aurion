@@ -22,6 +22,7 @@ mod live;
 mod model;
 mod names;
 mod nav;
+mod pace;
 mod pages;
 mod palette;
 mod params;
