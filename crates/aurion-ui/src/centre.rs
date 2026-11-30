@@ -8,7 +8,7 @@ use gpui_kit::{
 
 use std::path::Path;
 
-use aurion_proto::DeviceList;
+use aurion_proto::{DeviceList, Status, Target};
 
 use crate::app::{Fps, Lights, Motion, RightTab, Shown};
 use crate::kit::icon_button::icon_button;
@@ -43,15 +43,48 @@ fn leds(count: Option<usize>) -> String {
     )
 }
 
-/// Returns what the header says under the title of `doc`, with tree row `row` selected.
+/// Returns the Effects page's line: whom a click on an effect sets, the lights the Lighting
+/// dock's `target` names, or why the click would be refused.
+fn effects_line(target: Target, list: &DeviceList) -> String {
+    let set_on = |whom: String| format!("Click an effect to set it on {whom}");
+    match target {
+        Target::AllDevices => match model::driven(list).count() {
+            0 => "No device is ready to light yet".to_owned(),
+            ready => set_on(model::counted(ready, "ready device", "ready devices")),
+        },
+        Target::Device(id) => list.get(id).map_or_else(
+            || "The selected device is gone".to_owned(),
+            |device| {
+                let name = model::friendly_name(device);
+                match device.status() {
+                    Status::Ready => set_on(name),
+                    Status::NeedsSetup => format!("{name} needs its LED counts before an effect"),
+                    Status::Unsupported => format!("Aurion can't set the {name}'s lights yet"),
+                }
+            },
+        ),
+    }
+}
+
+/// Returns what the header says under the title of `doc`, with tree row `row` selected and
+/// the Lighting dock's changes going to `target`.
 ///
 /// It says what the title does not, such as how many devices and LEDs it shows, a device's
-/// model, or where the preferences are `saved`.
-fn crumb(doc: Doc, row: Row, list: &DeviceList, saved: Option<&Path>) -> String {
-    let devices = model::counted(list.devices().len(), "device", "devices");
+/// model, whom a click on the Effects page sets, or where the preferences are `saved`.
+fn crumb(
+    doc: Doc,
+    (row, target): (Row, Target),
+    list: &DeviceList,
+    saved: Option<&Path>,
+) -> String {
+    let devices = || model::counted(list.devices().len(), "device", "devices");
     match doc {
         Doc::Lights(Pick::All) => {
-            format!("{devices} \u{b7} {}", leds(Some(model::known_leds(list))))
+            format!(
+                "{} \u{b7} {}",
+                devices(),
+                leds(Some(model::known_leds(list)))
+            )
         }
         Doc::Lights(Pick::Device(id)) => list.get(id).map_or_else(String::new, |device| {
             let zone = match row {
@@ -73,20 +106,19 @@ fn crumb(doc: Doc, row: Row, list: &DeviceList, saved: Option<&Path>) -> String 
                 ),
             }
         }),
-        Doc::Effects => {
-            let target = match row.pick() {
-                Pick::All => "All lights".to_owned(),
-                Pick::Device(id) => list
-                    .get(id)
-                    .map_or_else(|| "the selected device".to_owned(), model::friendly_name),
-            };
-            format!("Click an effect to set it on {target}")
-        }
+        Doc::Effects => effects_line(target, list),
         Doc::Effect(effect) => {
-            let options: Vec<&str> = effect.params().iter().map(|spec| spec.label).collect();
-            format!("Effects \u{203a} sets {}", options.join(", "))
+            let mut line = "Effects \u{203a} ".to_owned();
+            for (index, spec) in effect.params().iter().enumerate() {
+                line.push_str(if index == 0 { "sets " } else { ", " });
+                line.push_str(spec.label);
+            }
+            if effect.params().is_empty() {
+                line.push_str("no options");
+            }
+            line
         }
-        Doc::Layout => format!("{devices} on the layout"),
+        Doc::Layout => format!("{} on the layout", devices()),
         Doc::Settings => saved.map_or_else(
             || "Not saved: no config folder".to_owned(),
             |path| format!("Saved to {}", path.display()),
@@ -143,7 +175,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             .truncate()
             .child(crumb(
                 screen.doc,
-                screen.row,
+                (screen.row, screen.target()),
                 screen.model.read(cx),
                 screen.saver.path(),
             ))
@@ -265,6 +297,43 @@ mod tests {
 
     use super::*;
 
+    /// Checks the Effects page's line against where a click really goes.
+    ///
+    /// That is every ready device while "Apply to" says all devices though the hub is
+    /// selected, and the refusal a device that is not ready or a list with none ready gives.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_effects_line_names_the_real_target() {
+        let list = crate::sample::devices().unwrap();
+        let ids: Vec<_> = list
+            .devices()
+            .iter()
+            .map(aurion_proto::Device::id)
+            .collect();
+        let (hub, board, card) = (ids[0], ids[1], ids[2]);
+        let line = |row, target| crumb(Doc::Effects, (row, target), &list, None);
+        assert_eq!(
+            line(Row::Device(hub), Target::AllDevices),
+            "Click an effect to set it on 1 ready device"
+        );
+        assert_eq!(
+            line(Row::Device(board), Target::Device(board)),
+            "Gigabyte motherboard needs its LED counts before an effect"
+        );
+        assert_eq!(
+            line(Row::Device(card), Target::Device(card)),
+            "Aurion can't set the Sapphire graphics card's lights yet"
+        );
+        let none = DeviceList::default();
+        assert_eq!(
+            crumb(Doc::Effects, (Row::All, Target::AllDevices), &none, None),
+            "No device is ready to light yet"
+        );
+    }
+
     /// Checks the breadcrumb on the sample devices: it says counts and models, never the tab's
     /// own title, for every kind of tab.
     ///
@@ -276,7 +345,13 @@ mod tests {
         let list = crate::sample::devices().unwrap();
         let hub = list.devices().first().unwrap().id();
         let saved = Path::new("C:/aurion/preferences.toml");
-        let at = |doc, row| crumb(doc, row, &list, Some(saved));
+        let at = |doc, row: Row| {
+            let target = match row.pick() {
+                Pick::All => Target::AllDevices,
+                Pick::Device(id) => Target::Device(id),
+            };
+            crumb(doc, (row, target), &list, Some(saved))
+        };
         assert_eq!(
             at(Doc::Lights(Pick::All), Row::All),
             "3 devices \u{b7} 241 LEDs"
@@ -298,7 +373,7 @@ mod tests {
             "Effects \u{203a} sets Speed, Direction, Spread"
         );
         assert_eq!(
-            crumb(Doc::Settings, Row::All, &list, None),
+            crumb(Doc::Settings, (Row::All, Target::AllDevices), &list, None),
             "Not saved: no config folder"
         );
         let mut docs = vec![
