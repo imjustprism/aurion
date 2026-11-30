@@ -27,7 +27,7 @@ use crate::kit::select::SelectState;
 use crate::lighting::{LEVELS, level, percent};
 use crate::live::{self, Board};
 use crate::model::{self, Accent, Pick};
-use crate::pages::layout::units;
+use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, Theme, pal};
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
@@ -594,7 +594,10 @@ impl Lights {
                 self.right.width = px(width.clamp(least, most).round());
                 cx.notify();
             }
-            None => self.move_drag(event.position, cx),
+            None => {
+                let scale = layout::fit(centre::body(self, window)).scale;
+                self.move_drag(event.position, scale, cx);
+            }
         }
     }
 
@@ -697,16 +700,16 @@ impl Lights {
         cx.notify();
     }
 
-    /// Moves the dragged device with the pointer, now at `pointer`; the model keeps it inside
-    /// the layout space.
-    fn move_drag(&mut self, pointer: Point<Pixels>, cx: &mut Context<'_, Self>) {
+    /// Moves the dragged device with the pointer, now at `pointer`, on a canvas drawn at
+    /// `scale` pixels a unit; the model keeps it inside the layout space.
+    fn move_drag(&mut self, pointer: Point<Pixels>, scale: f32, cx: &mut Context<'_, Self>) {
         let Some(drag) = self.drag else {
             return;
         };
         let moved = pointer - drag.from_pointer;
         let at = RoomPoint::new(
-            drag.from_place.x.saturating_add(units(moved.x)),
-            drag.from_place.y.saturating_add(units(moved.y)),
+            drag.from_place.x.saturating_add(units(moved.x / scale)),
+            drag.from_place.y.saturating_add(units(moved.y / scale)),
         );
         let device = drag.id;
         if let Err(refusal) = self.apply(&Command::SetLayoutPosition { device, at }, cx) {

@@ -353,8 +353,10 @@ path, Show details and Reduce LED animation. Bodies:
   opens the effect's tab.
 - **Effect**: a live preview on a fan and a strip, its name with a badge saying how many devices
   use it, one line on what it looks like, and Apply to all devices.
-- **Layout**: the layout space (560 x 400 units, one unit a pixel) on the dot-grid canvas, each
-  device drawn live at its place from `aurion_core::layout` (fans as columns, strips and single
+- **Layout**: the canvas fills the tab body, less its 12 px padding and the line under it; the
+  layout space (560 x 400 units) is scaled to the largest that fits it with 16 px round it and
+  room for a name under it, keeping its shape, centred, never under half size, and its dot grid
+  marks the space. Each device, scaled with it, is drawn live at its place from `aurion_core::layout` (fans as columns, strips and single
   lights as rows under them), with its name and, when it does not light, its status badge.
   Dragging moves the device in whole units; the model keeps the whole box inside the space on
   every move, and a device with no place (a new one, or every device when the list is replaced)

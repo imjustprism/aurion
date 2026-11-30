@@ -15,11 +15,11 @@ use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::kind_icon;
 use crate::model::{self, Pick};
-use crate::pages;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Direction, Doc, Row};
+use crate::{left, pages};
 
 /// The narrowest a tab shrinks to when the bar is full.
 const TAB_MIN: f32 = 96.;
@@ -255,6 +255,22 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         )
 }
 
+/// Returns the size of the active tab's body in `window`: the window less the docks and their
+/// edges, the titlebar, the tab bar, the breadcrumb row and the status bar.
+pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
+    let viewport = window.viewport_size();
+    let right = match screen.right.shown {
+        Shown::Open => f32::from(screen.right.width) + 1.,
+        Shown::Closed => 0.,
+    };
+    let left = f32::from(left::width(screen)) + 1.;
+    let chrome = theme::TITLEBAR + theme::TAB_BAR + theme::TOOLBAR + theme::STATUS_BAR;
+    (
+        f32::from(viewport.width) - left - right,
+        f32::from(viewport.height - chrome),
+    )
+}
+
 /// Returns the centre: tab bar, breadcrumb row and the active tab's body.
 pub(crate) fn centre(
     screen: &Lights,
@@ -265,7 +281,7 @@ pub(crate) fn centre(
         Doc::Lights(pick) => pages::stage::stage(screen, pick, window, cx),
         Doc::Effects => pages::effects::list(screen, cx),
         Doc::Effect(effect) => pages::effects::doc(screen, effect, cx),
-        Doc::Layout => pages::layout::doc(screen, cx),
+        Doc::Layout => pages::layout::doc(screen, window, cx),
         Doc::Settings => pages::settings::doc(screen, cx),
     };
     div()

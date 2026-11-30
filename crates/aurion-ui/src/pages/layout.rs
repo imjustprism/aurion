@@ -3,7 +3,8 @@
 //!
 //! Each device is drawn from `aurion_core::layout`, the same geometry the whole-layout effects
 //! read, so what the page shows is what the effect runs across. The model keeps every place
-//! inside the space.
+//! inside the space. The canvas fills the tab; the space is scaled to fit it, keeping its
+//! shape, and centred, and the devices scale with it.
 
 use aurion_core::layout::{self, Lane, Lanes, ROW_HEIGHT, ROW_WIDTH};
 use aurion_core::{RoomPoint, RunAcross};
@@ -15,6 +16,7 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
+use crate::centre;
 use crate::colour;
 use crate::kit::badge::{self, Dot, badge};
 use crate::leds::{self, Shown};
@@ -23,17 +25,72 @@ use crate::model::{self, Shared};
 use crate::palette::pal;
 use crate::theme::{self, Face};
 
-/// The canvas's margin around the layout space.
+/// The least margin between the canvas's edge and the layout space.
 const MARGIN: f32 = 16.;
 /// The room under the layout space for the name of a device at its bottom edge.
 const NAME_ROOM: f32 = 36.;
-/// The spacing of the canvas's dots, from the "Canvas" mockup's 22 px grid.
+/// The spacing of the canvas's dots, from the "Canvas" mockup's 22 px grid, at scale 1.
 const GRID: f32 = 22.;
-/// The largest strip dot on the canvas.
+/// The largest strip dot on the canvas, at scale 1.
 const DOT: f32 = 6.;
+/// The height of a bar standing for a single light or an uncounted strip, at scale 1.
+const BAR: f32 = 6.;
+/// The padding around the canvas, and the room under it for the line saying what to do: an
+/// 8 px gap and up to two 16 px lines.
+const AROUND: (f32, f32) = (12., 8. + 2. * 16.);
+/// The smallest the layout space is drawn, so a device never shrinks past reading.
+const MIN_SCALE: f32 = 0.5;
 
-/// Returns the whole layout units nearest `distance` pixels; the canvas draws one unit per
-/// pixel.
+/// How the layout space sits on the canvas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fit {
+    /// The canvas's width and height, in pixels.
+    pub(crate) canvas: (f32, f32),
+    /// Pixels per layout unit.
+    pub(crate) scale: f32,
+    /// Where the space's top-left corner sits on the canvas, in pixels.
+    pub(crate) origin: (f32, f32),
+}
+
+impl Fit {
+    /// Returns layout units `value` as pixels at this scale.
+    fn px(self, value: i32) -> f32 {
+        pixels(value) * self.scale
+    }
+
+    /// Returns where layout point `at` sits on the canvas, in pixels.
+    fn at(self, at: RoomPoint) -> (f32, f32) {
+        (self.origin.0 + self.px(at.x), self.origin.1 + self.px(at.y))
+    }
+}
+
+/// Returns how the layout space sits on a tab body `body` pixels in size.
+///
+/// The canvas fills the body less its padding and the line under it; the space is scaled,
+/// keeping its shape, to the largest that leaves [`MARGIN`] round it and [`NAME_ROOM`] under
+/// it, never under [`MIN_SCALE`], and centred.
+pub(crate) fn fit(body: (f32, f32)) -> Fit {
+    let (pad, under) = AROUND;
+    let canvas = (
+        pad.mul_add(-2., body.0).max(0.),
+        pad.mul_add(-2., body.1 - under).max(0.),
+    );
+    let (width, height) = (pixels(layout::SPACE_WIDTH), pixels(layout::SPACE_HEIGHT));
+    let scale = (MARGIN.mul_add(-2., canvas.0) / width)
+        .min((MARGIN.mul_add(-2., canvas.1) - NAME_ROOM) / height)
+        .max(MIN_SCALE);
+    let origin = (
+        (width.mul_add(-scale, canvas.0) / 2.).max(MARGIN),
+        ((canvas.1 - height.mul_add(scale, NAME_ROOM)) / 2.).max(MARGIN),
+    );
+    Fit {
+        canvas,
+        scale,
+        origin,
+    }
+}
+
+/// Returns the whole layout units nearest `distance` pixels at scale 1.
 pub(crate) fn units(distance: Pixels) -> i32 {
     let target = f64::from(f32::from(distance));
     let (mut low, mut high) = (-65_536_i32, 65_536_i32);
@@ -53,17 +110,17 @@ fn pixels(value: i32) -> f32 {
     f32::from(i16::try_from(value).unwrap_or(i16::MAX))
 }
 
-/// Paints a 2 px dot every [`GRID`] pixels across `bounds`.
-fn paint_dots(bounds: Bounds<Pixels>, window: &mut Window) {
+/// Paints a 2 px dot every `grid` pixels across `bounds`, the layout space, corners included.
+fn paint_dots(bounds: Bounds<Pixels>, grid: f32, window: &mut Window) {
     let dot = colour::to_hsla(theme::LED_OFF);
-    let columns = leds::whole(f32::from(bounds.size.width) / GRID);
-    let rows = leds::whole(f32::from(bounds.size.height) / GRID);
-    for row in 1..=rows {
-        for column in 1..=columns {
+    let columns = leds::whole(f32::from(bounds.size.width) / grid);
+    let rows = leds::whole(f32::from(bounds.size.height) / grid);
+    for row in 0..=rows {
+        for column in 0..=columns {
             let at = bounds.origin
                 + point(
-                    px(GRID * leds::count_f32(column)),
-                    px(GRID * leds::count_f32(row)),
+                    px(grid * leds::count_f32(column)),
+                    px(grid * leds::count_f32(row)),
                 );
             window.paint_quad(
                 fill(Bounds::centered_at(at, size(px(2.), px(2.))), dot).corner_radii(px(1.)),
@@ -72,29 +129,31 @@ fn paint_dots(bounds: Bounds<Pixels>, window: &mut Window) {
     }
 }
 
-/// Paints zone `zone` in lane `lane` of a box whose top-left is `origin`.
+/// Paints zone `zone` in lane `lane` of a box whose top-left is `origin`, at `scale` pixels a
+/// unit.
 ///
 /// Fans are drawn as fans, a strip's LEDs where they sit, a single light as a bar, and a
 /// strip whose count is not set, or a light Aurion cannot show, as an outlined bar.
 fn paint_zone(
-    origin: Point<Pixels>,
+    (origin, scale): (Point<Pixels>, f32),
     (zone, lane): (&Zone, Lane),
     shown: Shown,
     window: &mut Window,
 ) {
-    let at = |offset: RoomPoint| origin + point(px(pixels(offset.x)), px(pixels(offset.y)));
+    let scaled = |value: i32| pixels(value) * scale;
+    let at = |offset: RoomPoint| origin + point(px(scaled(offset.x)), px(scaled(offset.y)));
     match (zone.topology(), lane) {
         (Topology::Fans { .. }, Lane::Column(left)) => {
-            let fan = pixels(layout::FAN);
+            let fan = scaled(layout::FAN);
             for (slot, rings) in zone.topology().fan_rings(zone.leds()).enumerate() {
-                let top = (fan + pixels(layout::FAN_GAP)) * leds::count_f32(slot);
+                let top = (fan + scaled(layout::FAN_GAP)) * leds::count_f32(slot);
                 let centre = at(RoomPoint::new(left, 0)) + point(px(fan / 2.), px(top + fan / 2.));
                 leds::paint_fan(centre, fan, rings, shown, window);
             }
         }
         (Topology::Strip(_), Lane::Row(top)) if !zone.leds().is_empty() => {
             let count = leds::count_f32(zone.leds().len());
-            let dot = (pixels(ROW_WIDTH) / count).min(DOT);
+            let dot = (scaled(ROW_WIDTH) / count).min(DOT * scale);
             for (place, led) in zone.topology().places().zip(zone.leds()) {
                 let lit = match shown {
                     Shown::Lit => Some(*led),
@@ -112,9 +171,10 @@ fn paint_zone(
             Topology::Fans { .. } | Topology::Strip(_) | Topology::Single,
             Lane::Row(top) | Lane::Column(top),
         ) => {
+            let middle = at(RoomPoint::new(0, top + ROW_HEIGHT / 2));
             let bar = Bounds::new(
-                at(RoomPoint::new(0, top + ROW_HEIGHT / 2 - 3)),
-                size(px(pixels(ROW_WIDTH)), px(6.)),
+                middle - point(px(0.), px(BAR * scale / 2.)),
+                size(px(scaled(ROW_WIDTH)), px(BAR * scale)),
             );
             let led = match (zone.topology(), shown) {
                 (Topology::Single, Shown::Lit) => zone.leds().first().copied(),
@@ -125,8 +185,9 @@ fn paint_zone(
     }
 }
 
-/// Returns the live drawing of `device`, its box's size, reading the newest colours each frame.
-fn drawing(screen: &Lights, device: &Device) -> AnyElement {
+/// Returns the live drawing of `device`, its box's size at `scale`, reading the newest colours
+/// each frame.
+fn drawing(screen: &Lights, device: &Device, scale: f32) -> AnyElement {
     let shown = match device.status() {
         Status::Unsupported => Shown::Outline,
         Status::Ready | Status::NeedsSetup => Shown::Lit,
@@ -136,19 +197,19 @@ fn drawing(screen: &Lights, device: &Device) -> AnyElement {
         let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
         for zone in device.zones() {
             let lane = lanes.next_lane(zone.topology());
-            paint_zone(bounds.origin, (zone, lane), shown, window);
+            paint_zone((bounds.origin, scale), (zone, lane), shown, window);
         }
     })
-    .w(px(pixels(footprint.width)))
-    .h(px(pixels(footprint.height)))
+    .w(px(pixels(footprint.width) * scale))
+    .h(px(pixels(footprint.height) * scale))
     .into_any_element()
 }
 
-/// Returns the block of `device` at its place on the canvas: its drawing over its name, and
-/// why it does not light when it does not.
-fn block(screen: &Lights, device: &Device, cx: &Context<'_, Lights>) -> AnyElement {
+/// Returns the block of `device` at its place on the canvas as `fit` places the space: its
+/// drawing over its name, and why it does not light when it does not.
+fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -> AnyElement {
     let id = device.id();
-    let at = device.place().unwrap_or_default();
+    let (left, top) = fit.at(device.place().unwrap_or_default());
     let why =
         badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
     div()
@@ -157,8 +218,8 @@ fn block(screen: &Lights, device: &Device, cx: &Context<'_, Lights>) -> AnyEleme
             u64::from(id.get()),
         ))
         .absolute()
-        .left(px(MARGIN + pixels(at.x)) - theme::SPACE_12)
-        .top(px(MARGIN + pixels(at.y)) - theme::SPACE_12)
+        .left(px(left) - theme::SPACE_12)
+        .top(px(top) - theme::SPACE_12)
         .flex()
         .flex_col()
         .gap(theme::SPACE_8)
@@ -176,7 +237,7 @@ fn block(screen: &Lights, device: &Device, cx: &Context<'_, Lights>) -> AnyEleme
             }),
         )
         .child(live::cover(&screen.live).absolute().inset_0())
-        .child(drawing(screen, device))
+        .child(drawing(screen, device, fit.scale))
         .child(
             div()
                 .flex()
@@ -192,8 +253,9 @@ fn block(screen: &Lights, device: &Device, cx: &Context<'_, Lights>) -> AnyEleme
         .into_any_element()
 }
 
-/// Returns the canvas: the dot grid, then each device at its place, the last dragged on top.
-fn board(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+/// Returns the canvas as `fit` sizes it: the dot grid over the layout space, then each device
+/// at its place, the last dragged on top.
+fn board(screen: &Lights, fit: Fit, cx: &Context<'_, Lights>) -> impl IntoElement {
     let list = screen.model.read(cx);
     let below = list
         .devices()
@@ -203,22 +265,30 @@ fn board(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
         .devices()
         .iter()
         .filter(|device| Some(device.id()) == screen.top);
-    let blocks = below.chain(above).map(|device| block(screen, device, cx));
+    let blocks = below
+        .chain(above)
+        .map(|device| block(screen, device, fit, cx));
+    let space = size(
+        px(fit.px(layout::SPACE_WIDTH)),
+        px(fit.px(layout::SPACE_HEIGHT)),
+    );
+    let corner = point(px(fit.origin.0), px(fit.origin.1));
     div()
         .id("layout-canvas")
         .relative()
         .flex_shrink_0()
-        .w(px(2_f32.mul_add(MARGIN, pixels(layout::SPACE_WIDTH))))
-        .h(px(
-            2_f32.mul_add(MARGIN, pixels(layout::SPACE_HEIGHT)) + NAME_ROOM
-        ))
+        .w(px(fit.canvas.0))
+        .h(px(fit.canvas.1))
         .overflow_hidden()
         .rounded(theme::RADIUS_POPOVER)
         .bg(pal(cx).stage)
         .child(
             canvas(
                 |_, _, _| {},
-                |bounds, (), window, _| paint_dots(bounds, window),
+                move |bounds, (), window, _| {
+                    let area = Bounds::new(bounds.origin + corner, space);
+                    paint_dots(area, GRID * fit.scale, window);
+                },
             )
             .absolute()
             .size_full(),
@@ -245,21 +315,52 @@ fn caption(screen: &Lights, cx: &Context<'_, Lights>) -> String {
     format!("Drag each device to where it sits in your case.{effect}")
 }
 
-/// Returns the Layout tab: the canvas with the devices live, and the line under it.
-pub(crate) fn doc(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+/// Returns the Layout tab: the canvas filling the tab with the devices live, and the line
+/// under it.
+pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+    let fit = fit(centre::body(screen, window));
     div()
         .flex()
         .flex_col()
         .gap(theme::SPACE_8)
-        .p(theme::SPACE_12)
-        .child(board(screen, cx))
-        .child(Face::Small.apply(div(), cx).child(caption(screen, cx)))
+        .p(px(AROUND.0))
+        .child(board(screen, fit, cx))
+        .child(
+            Face::Small
+                .apply(div(), cx)
+                .w(px(fit.canvas.0))
+                .child(caption(screen, cx)),
+        )
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks how the space fits the tab: the 1180 x 760 window's 642 x 646 tab body fits by
+    /// width, centred down; a wide body fits by height, centred across; a tiny one stops at
+    /// the smallest scale.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_space_fills_the_tab_keeping_its_shape() {
+        let close = |got: f32, want: f32| (got - want).abs() < 1e-3;
+        let window = fit((642., 646.));
+        assert_eq!(window.canvas, (618., 582.));
+        assert!(close(window.scale, 586. / 560.));
+        assert!(close(window.origin.0, 16.));
+        assert!(close(window.origin.1, 63.714_29));
+        let wide = fit((1400., 646.));
+        assert!(close(wide.scale, 1.285));
+        assert!(close(wide.origin.0, 328.2));
+        assert!(close(wide.origin.1, 16.));
+        let tiny = fit((100., 100.));
+        assert!(close(tiny.scale, MIN_SCALE));
+        assert_eq!(tiny.origin, (MARGIN, MARGIN));
+    }
 
     /// Checks that a drag distance becomes the nearest whole units, either way.
     ///

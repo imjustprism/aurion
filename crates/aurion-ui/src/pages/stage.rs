@@ -14,7 +14,7 @@ use gpui_kit::{
     Window, canvas, div, point, px, size,
 };
 
-use crate::app::{Lights, Shown as DockShown};
+use crate::app::Lights;
 use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
@@ -26,7 +26,7 @@ use crate::setup;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
 use crate::{
-    left,
+    centre,
     pages::fit::{BOARD, CARD, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, Others, PADDING, fit},
 };
 
@@ -39,24 +39,15 @@ const STAGE_INSET: f32 = 12.;
 /// The width a motherboard's strips are drawn in when it has the stage to itself.
 const STRIPS_WIDTH: f32 = 420.;
 
-/// Returns the stage's size in `window`: the centre less the docks, the bars and rows around
-/// it, and the frame's inset on each side when the theme insets the stage.
+/// Returns the stage's size in `window`: the tab body less the frame's inset on each side when
+/// the theme insets the stage.
 fn area(screen: &Lights, window: &Window, frame: StageFrame) -> (f32, f32) {
-    let viewport = window.viewport_size();
-    let right = match screen.right.shown {
-        DockShown::Open => f32::from(screen.right.width) + 1.,
-        DockShown::Closed => 0.,
-    };
-    let left = f32::from(left::width(screen)) + 1.;
     let inset = match frame {
         StageFrame::Edge => 0.,
         StageFrame::Inset => 2. * STAGE_INSET,
     };
-    let chrome = theme::TITLEBAR + theme::TAB_BAR + theme::TOOLBAR + theme::STATUS_BAR;
-    (
-        f32::from(viewport.width) - left - right - inset,
-        f32::from(viewport.height - chrome) - inset,
-    )
+    let (width, height) = centre::body(screen, window);
+    (width - inset, height - inset)
 }
 
 /// Returns one port column: three fans of zone `index` of `device`, its label under it, an
