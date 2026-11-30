@@ -185,12 +185,7 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
             .child(chevron)
             .child(device_dot(device, theme::DOT, screen, cx))
             .child(row_name(model::friendly_name(device), level, cx))
-            .children(
-                device
-                    .ready_lighting()
-                    .and_then(|_| device.led_count())
-                    .map(|count| row_count(count.to_string(), cx)),
-            )
+            .children(model::lit_count(device).map(|count| row_count(count.to_string(), cx)))
     };
     tree_row(Row::Device(id), content, screen, cx)
 }

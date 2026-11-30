@@ -174,9 +174,14 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
 pub(crate) fn lit_leds(list: &DeviceList) -> usize {
     list.devices()
         .iter()
-        .filter(|device| device.ready_lighting().is_some())
-        .filter_map(Device::led_count)
+        .filter_map(lit_count)
         .fold(0, usize::saturating_add)
+}
+
+/// Returns the LEDs of `device` that can light: its count while it is ready to light, else
+/// none.
+pub(crate) fn lit_count(device: &Device) -> Option<usize> {
+    device.ready_lighting().and_then(|_| device.led_count())
 }
 
 /// Returns how many devices of `list` wait for their LED counts.

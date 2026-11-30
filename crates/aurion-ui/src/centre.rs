@@ -134,8 +134,13 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
 /// line is the page title's: the title and facts lines centred in the header, the control
 /// centred on the title line.
 pub(crate) fn on_title_line(tall: Pixels) -> Pixels {
-    let (title, facts) = (Face::Page.line(), Face::Small.line());
-    (theme::HEADER - title - facts) / 2. + (title - tall) / 2.
+    text_top() + (Face::Page.line() - tall) / 2.
+}
+
+/// Returns how far below the top of a [`theme::HEADER`] row the title sits: the title and
+/// facts lines centred in it.
+fn text_top() -> Pixels {
+    (theme::HEADER - Face::Page.line() - Face::Small.line()) / 2.
 }
 
 /// The room the frame rate takes, painted by the live layer while something moves: "999 fps".
@@ -184,7 +189,6 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 screen.saver.saving(),
             ))
     });
-    let text = Face::Page.line() + Face::Small.line();
     div()
         .flex()
         .flex_shrink_0()
@@ -198,7 +202,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .pt((theme::HEADER - text) / 2.)
+                .pt(text_top())
                 .child(Face::Page.apply(div(), cx).truncate().child(title(
                     (screen.doc, screen.row.pick()),
                     screen.model.read(cx),
