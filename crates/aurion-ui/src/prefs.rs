@@ -191,7 +191,6 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
         right: dock(table.get("right"), theme::RIGHT_DOCK, defaults.right),
         right_tab: word_of(&table, "right_tab").unwrap_or(defaults.right_tab),
         page: text_of(&table, "page")
-            .or_else(|| text_of(&table, "active_tab"))
             .and_then(doc_of)
             .unwrap_or(defaults.page),
         window: table.get("window").and_then(window_place),
@@ -291,7 +290,7 @@ fn doc_word(spot: Spot) -> String {
 }
 
 /// Returns where the user is as the file's word `text` names it, or `None` when it names
-/// nowhere; a page written before the tab bar went (`active_tab`) uses the same words.
+/// nowhere.
 fn doc_of(text: &str) -> Option<Spot> {
     let page = |doc| Spot {
         doc,
@@ -777,10 +776,9 @@ mod tests {
         );
     }
 
-    /// Checks a file written before the tab bar went, which still loads.
-    ///
-    /// Its tab list and navigation entry are passed over without an error, its active tab gives
-    /// the page (the navigation's highlight follows from it), and the rest is still read.
+    /// Checks a file written before the tab bar went: its tab list, navigation entry and
+    /// active tab are passed over like any unknown key, the page is the default, and the
+    /// rest is still read.
     ///
     /// # Panics
     ///
@@ -794,11 +792,11 @@ mod tests {
         assert_eq!(
             prefs.page,
             Spot {
-                doc: Doc::Effect(EffectKind::Wave),
+                doc: Doc::Lights,
                 pick: Pick::All,
             }
         );
-        let both = parse(b"page = \"layout\"\nactive_tab = \"settings\"\n").unwrap();
+        let both = parse(b"page = \"layout\"\nactive_tab = \"effects\"\n").unwrap();
         assert_eq!(both.page.doc, Doc::Layout);
     }
 

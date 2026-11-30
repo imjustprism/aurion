@@ -7,9 +7,8 @@ use strum::VariantArray as _;
 /// A navigation entry of the sidebar.
 ///
 /// [`strum::VariantArray::VARIANTS`] gives them in the order the dock shows them and their
-/// shortcuts number them; its `&'static str` is the word the preference file writes for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+/// shortcuts number them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
 pub(crate) enum Nav {
     /// The devices tree.
     Devices,

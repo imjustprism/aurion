@@ -134,12 +134,6 @@ fn text_top() -> Pixels {
 /// The room the frame rate takes, painted by the live layer while something moves: "999 fps".
 const FPS_WIDTH: Pixels = px(56.);
 
-/// Returns the one refusal the header says: the model's when it refused the last change, else
-/// the profile chooser's, so the header never needs a second line.
-fn refusal_line(model: Option<String>, chooser: Option<String>) -> Option<String> {
-    model.or(chooser)
-}
-
 /// Returns the last change the model or the profile chooser refused, in red, while one is
 /// unanswered: the user would not otherwise see that nothing changed.
 fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
@@ -148,7 +142,7 @@ fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
         format!("Not changed: {said}.")
     });
     let chooser = screen.chooser.failed.as_ref().map(ToString::to_string);
-    refusal_line(model, chooser).map(|text| {
+    model.or(chooser).map(|text| {
         Face::Small
             .apply(div(), cx)
             .min_w_0()
@@ -311,20 +305,6 @@ mod tests {
     fn the_body_is_the_window_less_the_chrome() {
         assert_eq!(body_in((1180., 760.), (248., 289.)), (642., 664.));
         assert_eq!(body_in((1040., 680.), (48., 0.)), (991., 584.));
-    }
-
-    /// Checks that the header says one refusal: the model's over the chooser's, either alone,
-    /// or none.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn one_refusal_is_said() {
-        let said = |text: &str| Some(text.to_owned());
-        assert_eq!(refusal_line(said("model"), said("chooser")), said("model"));
-        assert_eq!(refusal_line(None, said("chooser")), said("chooser"));
-        assert_eq!(refusal_line(None, None), None);
     }
 
     /// Checks the inspector's control against the title line: a 28 px control 10 px down,
