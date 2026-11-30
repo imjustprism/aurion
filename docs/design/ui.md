@@ -276,7 +276,10 @@ nothing else.
   and reported once on stderr with its cause (not a plain file, too large, not UTF-8, not TOML,
   unknown field, bad colour, duplicate name, bad name), as is a folder that cannot be listed;
   quoted file text and paths are escaped. `crates/aurion-ui/themes/slate.toml` is the
-  example.
+  example, on purpose not bundled, so the list shows only what a user installed: to install a
+  theme, copy its file into a `themes` folder beside `aurion.exe` (for a release build,
+  `target/release/themes/`) and start the app; it is listed after the built-ins and can be
+  chosen by name in the preferences (checked on 2026-11-30 with Slate).
 - **Contrast.** A test iterates the built-in themes, the bundled files included: text and
   text 2 at least 4.5:1 on every fill, text 3, warn and red at least 4.5:1 on the centre, panel
   and elevated fills, and the control colour and accent at least 3:1 on the centre, panel and
