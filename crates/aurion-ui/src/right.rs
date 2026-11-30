@@ -434,7 +434,7 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 pub(crate) fn room(screen: &Lights) -> Pixels {
     match screen.doc.inspector() {
         Inspector::Offered => {
-            let open = screen.right.open(screen.clock, screen.dock_length());
+            let open = screen.right.open(screen.clock);
             (screen.right.width() + theme::HAIRLINE) * open
         }
         Inspector::Hidden => px(0.),

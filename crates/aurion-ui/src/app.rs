@@ -473,8 +473,8 @@ impl Lights {
             doc: Doc::Lights,
             fps: boot.fps,
             row: Row::All,
-            left: Panel::settled(defaults.left),
-            right: Panel::settled(defaults.right),
+            left: Panel::settled(defaults.left, boot.transitions.length(DOCK_FADE)),
+            right: Panel::settled(defaults.right, boot.transitions.length(DOCK_FADE)),
             right_tab: defaults.right_tab,
             resizing: None,
             accent: colour::from_rgba(palette::DARK.accent),
@@ -639,17 +639,16 @@ impl Lights {
         self.fades.transitions().length(DOCK_FADE)
     }
 
-    /// Shows or hides the dock on `side`, fading it over [`Self::dock_length`]; the left dock
+    /// Shows or hides the dock on `side`, fading it over its length; the left dock
     /// closes to its rail.
     fn show_dock(&mut self, side: Side, shown: Shown, cx: &mut Context<'_, Self>) {
         let now = cx.background_executor().now();
         let clock = now.saturating_duration_since(self.epoch);
-        let length = self.dock_length();
         let panel = match side {
             Side::Left => &mut self.left,
             Side::Right => &mut self.right,
         };
-        panel.show(shown, clock, length);
+        panel.show(shown, clock);
         cx.notify();
     }
 
@@ -950,7 +949,7 @@ impl Render for Lights {
         let moving = docks
             .iter()
             .any(|(side, panel)| match self.doc.offers(*side) {
-                Inspector::Offered => panel.moving(self.clock, self.dock_length()),
+                Inspector::Offered => panel.moving(self.clock),
                 Inspector::Hidden => false,
             });
         if self.fades.take_moving() || moving {

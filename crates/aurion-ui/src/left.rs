@@ -31,7 +31,7 @@ use crate::workspace::Row;
 /// Returns the left dock's width this frame, between its rail and its full width as its fade
 /// says.
 pub(crate) fn width(screen: &Lights) -> Pixels {
-    let open = screen.left.open(screen.clock, screen.dock_length());
+    let open = screen.left.open(screen.clock);
     px((f32::from(screen.left.width()) - theme::RAIL)
         .mul_add(open, theme::RAIL)
         .round())
@@ -220,7 +220,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 /// rail's device buttons, and Settings at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
-    let open = screen.left.open(screen.clock, screen.dock_length());
+    let open = screen.left.open(screen.clock);
     let placed = |place| {
         Nav::VARIANTS
             .iter()

@@ -525,8 +525,9 @@ impl Lights {
             self.choice
         };
         self.motion = prefs.motion;
-        self.left = Panel::settled(prefs.left);
-        self.right = Panel::settled(prefs.right);
+        let length = self.dock_length();
+        self.left = Panel::settled(prefs.left, length);
+        self.right = Panel::settled(prefs.right, length);
         self.right_tab = prefs.right_tab;
 
         if let Some(id) = prefs
