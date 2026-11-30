@@ -32,8 +32,43 @@ use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row};
 
-/// The LEDs on an effect row's strip, its dot and its pitch.
-const STRIP: (usize, f32, f32) = (8, 5., 7.);
+/// The size of an effect strip on the chrome: how many LEDs, each dot's size and the distance
+/// from one dot to the next, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StripSize {
+    /// The LEDs, at most [`MOST_STRIP_LEDS`].
+    count: usize,
+    /// Each dot's size.
+    dot: f32,
+    /// From one dot to the next.
+    pitch: f32,
+}
+
+impl StripSize {
+    /// Returns the strip's width: its last dot's far edge.
+    pub(crate) fn width(self) -> f32 {
+        f32::mul_add(
+            self.pitch,
+            leds::count_f32(self.count.saturating_sub(1)),
+            self.dot,
+        )
+    }
+}
+
+/// The most LEDs an effect strip on the chrome shows.
+const MOST_STRIP_LEDS: usize = 16;
+/// The strip of an effect row in a list or a select: eight small dots.
+pub(crate) const LIST_STRIP: StripSize = StripSize {
+    count: 8,
+    dot: 5.,
+    pitch: 7.,
+};
+/// The strip of an effect in the Effects page's gallery: sixteen of the stage's strip dots.
+pub(crate) const GALLERY_STRIP: StripSize = StripSize {
+    count: MOST_STRIP_LEDS,
+    dot: leds::STRIP_DOT,
+    pitch: leds::STRIP_PITCH,
+};
 /// The moment of an effect the static strips in the list show.
 const SNAPSHOT: Duration = Duration::from_millis(1200);
 /// The colour the effect strips use when the selected lights share none.
@@ -286,62 +321,72 @@ pub(crate) fn on_chrome(led: Rgb8, track: Rgb8) -> Rgb8 {
     }
 }
 
-/// Paints [`STRIP`] dots of `lighting` at time `at`, from the left middle of `bounds`.
+/// Fills `out` with `lighting` at time `at`, each LED too dark to show on the chrome given
+/// `track`'s colour, so an off LED never reads as a broken one.
+fn strip_colours((lighting, track): (&Lighting, Rgb8), at: Millis, out: &mut [Rgb8]) {
+    render::preview(out, lighting, at, 0);
+    for led in out.iter_mut() {
+        *led = on_chrome(*led, track);
+    }
+}
+
+/// Paints the dots of a `size` strip of `lighting` at time `at`, from the left middle of
+/// `bounds`.
 fn paint_effect_strip(
     (lighting, track): (&Lighting, Rgb8),
-    at: Millis,
+    (size, at): (StripSize, Millis),
     bounds: Bounds<Pixels>,
     window: &mut Window,
 ) {
-    let (_, dot, pitch) = STRIP;
-    let mut leds = [Rgb8::BLACK; STRIP.0];
-    render::preview(&mut leds, lighting, at, 0);
+    let mut room = [Rgb8::BLACK; MOST_STRIP_LEDS];
+    let leds = room
+        .get_mut(..size.count.min(MOST_STRIP_LEDS))
+        .unwrap_or_default();
+    strip_colours((lighting, track), at, leds);
     for (index, led) in leds.iter().enumerate() {
-        let x = f32::mul_add(pitch, leds::count_f32(index), dot / 2.);
+        let x = f32::mul_add(size.pitch, leds::count_f32(index), size.dot / 2.);
         leds::paint_led(
             point(bounds.origin.x + px(x), bounds.center().y),
-            dot,
-            Some(on_chrome(*led, track)),
+            size.dot,
+            Some(*led),
             window,
         );
     }
 }
 
-/// Returns `strip` sized for [`STRIP`] dots.
-fn strip_sized<E: Styled>(strip: E) -> E {
-    let (count, dot, pitch) = STRIP;
-    strip
-        .flex_shrink_0()
-        .w(px(f32::mul_add(pitch, leds::count_f32(count - 1), dot)))
-        .h(px(dot))
+/// Returns `strip` sized for a `size` strip.
+fn strip_sized<E: Styled>(strip: E, size: StripSize) -> E {
+    strip.flex_shrink_0().w(px(size.width())).h(px(size.dot))
 }
 
-/// Returns a strip of [`STRIP`] dots showing `effect` in `ink` at a fixed moment.
+/// Returns a [`LIST_STRIP`] showing `effect` in `ink` at a fixed moment.
 pub(crate) fn effect_strip(effect: EffectKind, ink: StripInk) -> impl IntoElement {
     let lighting = preview_lighting(effect, ink.colour);
-    strip_sized(canvas(
-        |_, _, _| {},
-        move |bounds, (), window, _| {
-            let at = render::millis(SNAPSHOT);
-            paint_effect_strip((&lighting, ink.track), at, bounds, window);
-        },
-    ))
+    strip_sized(
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                let at = render::millis(SNAPSHOT);
+                paint_effect_strip((&lighting, ink.track), (LIST_STRIP, at), bounds, window);
+            },
+        ),
+        LIST_STRIP,
+    )
 }
 
-/// Returns a strip of [`STRIP`] dots showing `effect` in `ink` as it runs, a slot on `live`.
+/// Returns a `size` strip showing `effect` in `ink` as it runs, a slot on `live`.
 pub(crate) fn live_effect_strip(
     live: &Board,
-    effect: EffectKind,
+    (effect, size): (EffectKind, StripSize),
     ink: StripInk,
 ) -> impl IntoElement {
     let lighting = preview_lighting(effect, ink.colour);
-    strip_sized(live::preview_slot(
-        live,
-        lighting,
-        move |lighting, at, bounds, window| {
-            paint_effect_strip((lighting, ink.track), at, bounds, window);
-        },
-    ))
+    strip_sized(
+        live::preview_slot(live, lighting, move |lighting, at, bounds, window| {
+            paint_effect_strip((lighting, ink.track), (size, at), bounds, window);
+        }),
+        size,
+    )
 }
 
 /// Returns the position of `effect` in the effects' list, keying its row.
@@ -507,6 +552,35 @@ mod tests {
             running(EffectKind::Solid, Shared::None),
             Selection::Unselected
         );
+    }
+
+    /// Checks the strips' sizes, written out: the list's eight dots and the gallery's sixteen.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn strips_are_as_wide_as_their_dots() {
+        assert!((LIST_STRIP.width() - 54.).abs() < f32::EPSILON);
+        assert!((GALLERY_STRIP.width() - 156.).abs() < f32::EPSILON);
+    }
+
+    /// Checks a strip's colours on the chrome: every LED of a black solid takes the track, and
+    /// a lit one keeps its colour.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_strip_shows_dark_leds_on_the_track() {
+        let track = Rgb8::new(212, 212, 212);
+        let mut out = [Rgb8::new(1, 2, 3); 4];
+        let dark = preview_lighting(EffectKind::Solid, Rgb8::BLACK);
+        strip_colours((&dark, track), render::millis(SNAPSHOT), &mut out);
+        assert_eq!(out, [track; 4]);
+        let lit = preview_lighting(EffectKind::Solid, Rgb8::new(200, 30, 90));
+        strip_colours((&lit, track), render::millis(SNAPSHOT), &mut out);
+        assert_eq!(out, [Rgb8::new(200, 30, 90); 4]);
     }
 
     /// Checks that zone keys never collide: the 65th zone of device 1 and the first of device 2

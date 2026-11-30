@@ -25,7 +25,7 @@ use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::left::resizer;
-use crate::lists::{effect_strip, live_effect_strip, strip_ink};
+use crate::lists::{LIST_STRIP, effect_strip, live_effect_strip, strip_ink};
 use crate::model::{self, Pick, Readiness, Shared};
 use crate::palette::pal;
 use crate::params;
@@ -181,7 +181,8 @@ pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         trails: Some((
             |effect, lights, app| effect_strip(effect, strip_ink(lights, app)).into_any_element(),
             |effect, lights, app| {
-                live_effect_strip(&lights.live, effect, strip_ink(lights, app)).into_any_element()
+                live_effect_strip(&lights.live, (effect, LIST_STRIP), strip_ink(lights, app))
+                    .into_any_element()
             },
         )),
         none: MIXED,

@@ -1,8 +1,8 @@
 //! The effects pages: the list of every effect, and one effect's tab.
 //!
-//! The list shows each effect with a live strip, what it looks like and how many options it
-//! takes; an effect's tab draws it live on a fan and a strip with a way to set it on every
-//! device that is set up. Every colour comes from `aurion-engine`.
+//! The gallery shows each effect with a live strip and what it looks like, checking the one
+//! the selected lights run, and sets an effect on them when clicked; an effect's page draws it
+//! live on a fan and a strip with a way to set it on every device that is set up. Every colour comes from `aurion-engine`.
 
 use aurion_core::{EffectKind, Lighting, Rgb8, VariantArray as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -17,7 +17,10 @@ use crate::{
     kit::button::{Height, Variant, button},
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
-    lists::{check_slot, effect_index, on_chrome, preview_lighting, running, strip_ink},
+    lists::{
+        GALLERY_STRIP, check_slot, effect_index, live_effect_strip, preview_lighting, running,
+        strip_ink,
+    },
     live::{self, Board},
     model::{self, Shared},
     palette::pal,
@@ -35,10 +38,6 @@ const RINGS: (usize, usize, usize) = (8, 12, 24);
 const PREVIEW_HEIGHT: f32 = 220.;
 /// The preview's width.
 const PREVIEW_WIDTH: f32 = 520.;
-/// The LEDs on each strip of the effects list.
-const LIST_LEDS: usize = 16;
-/// The width of each strip of the effects list: [`LIST_LEDS`] dots at the strip pitch.
-const LIST_STRIP: f32 = 156.;
 /// The height of each row of the effects list: a name line and a hint line.
 const LIST_ROW: f32 = 48.;
 
@@ -69,23 +68,6 @@ fn preview(live: &Board, lighting: Lighting) -> impl IntoElement {
     .h(px(PREVIEW_HEIGHT))
 }
 
-/// Returns a live strip of [`LIST_LEDS`] showing `lighting`, a slot on `live`, its dark LEDs
-/// in `track` as the effect strips on the chrome draw them.
-fn strip(live: &Board, lighting: Lighting, track: Rgb8) -> impl IntoElement {
-    live::preview_slot(live, lighting, move |lighting, at, bounds, window| {
-        let mut leds = [Rgb8::BLACK; LIST_LEDS];
-        render::preview(&mut leds, lighting, at, 0);
-        for led in &mut leds {
-            *led = on_chrome(*led, track);
-        }
-        let left = point(bounds.origin.x, bounds.center().y);
-        leds::paint_strip(&leds, left, LIST_STRIP, Shown::Lit, window);
-    })
-    .flex_shrink_0()
-    .w(px(LIST_STRIP))
-    .h(px(leds::STRIP_DOT))
-}
-
 /// Returns the Effects page: one row per effect with its live strip, name and what it looks
 /// like, the one the selected lights run checked and filled; clicking a row sets its effect
 /// on them.
@@ -109,10 +91,10 @@ pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
             .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
                 this.apply_effect(effect, win, cx);
             }))
-            .child(strip(
+            .child(live_effect_strip(
                 &screen.live,
-                preview_lighting(effect, ink.colour),
-                ink.track,
+                (effect, GALLERY_STRIP),
+                ink,
             ))
             .child(
                 div()
