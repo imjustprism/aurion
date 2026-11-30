@@ -44,8 +44,6 @@ const MESSAGE_WIDTH: f32 = 380.;
 const STAGE_INSET: f32 = 12.;
 /// The height of a single light's bar.
 const BAR_HEIGHT: f32 = 8.;
-/// The fans the empty stage outlines.
-const EMPTY_FANS: usize = 3;
 
 /// Returns the stage's size in `window`: the tab body less the frame's inset on each side when
 /// the theme insets the stage.
@@ -287,31 +285,11 @@ pub(crate) fn look_again(id: &'static str, cx: &Context<'_, Lights>) -> Button {
     .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.look_again(win, cx)))
 }
 
-/// Returns the stage of `area` with no devices: three empty fan outlines and what to check.
-fn empty(area: (f32, f32), cx: &Context<'_, Lights>) -> Div {
-    let outline = [Shape::Drawn {
-        columns: vec![EMPTY_FANS],
-        rows: 0,
-    }];
-    let fan = fit::fit(area, &outline).fan;
-    let slots = canvas(
-        |_, _, _| {},
-        move |bounds, (), window, _| {
-            let none: (&[Rgb8], &[Rgb8]) = (&[], &[]);
-            let rings = std::iter::repeat_n(none, EMPTY_FANS);
-            paint_column(bounds.origin, fan, (rings, Shown::Outline), window);
-        },
-    )
-    .w(px(fan))
-    .h(px(FAN_GAP.mul_add(2., fan * 3.)));
+/// Returns the stage with no devices: what to check, alone in the middle.
+fn empty(cx: &Context<'_, Lights>) -> Div {
     let again = look_again("look-again", cx);
     let sentence = "Check that the hub's USB cable reaches the motherboard.".to_owned();
-    div()
-        .flex()
-        .items_center()
-        .gap(px(40.))
-        .child(slots)
-        .child(message("No lights found", sentence, Some(again), cx))
+    message("No lights found", sentence, Some(again), cx)
 }
 
 /// Returns `device`'s LED count form in a block that keeps its clicks from the stage.
@@ -454,7 +432,7 @@ pub(crate) fn stage(
     let palette = pal(cx);
     let area = area(screen, window, palette.frame);
     let (content, room) = on_stage(cx, || match pick {
-        _ if list.devices().is_empty() => (empty(area, cx).into_any_element(), Room::Fits),
+        _ if list.devices().is_empty() => (empty(cx).into_any_element(), Room::Fits),
         Pick::Device(id) => match list.get(id) {
             Some(device) => alone(screen, device, area, window, cx),
             None => (div().into_any_element(), Room::Fits),
