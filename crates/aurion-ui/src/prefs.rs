@@ -402,21 +402,30 @@ pub(crate) enum Saving<'a> {
     Failed(&'a str),
 }
 
-/// The environment variables whose folder a shown path names by the variable, so a path never
-/// shows the Windows account's name, each with how it is written.
+/// The environment variables whose folder a shown path names by the variable.
+///
+/// A path under the account's folders then does not show the Windows account's name; each
+/// comes with how it is written. A path elsewhere, such as one given with `--config-dir`, is
+/// shown as given.
 const SHOWN_AS: [(&str, &str); 3] = [
     ("APPDATA", "%APPDATA%"),
     ("USERPROFILE", "%USERPROFILE%"),
     ("HOME", "~"),
 ];
 
-/// Returns `path` as the user is shown it: under a folder [`SHOWN_AS`] names, by that name,
-/// as the environment variables `var` reads say; else as it is.
+/// Returns `path` as the user is shown it.
+///
+/// Under a folder [`SHOWN_AS`] names, it is written by that name, as the environment
+/// variables `var` reads say; else as it is. A variable that is empty, relative or a drive's
+/// or the file system's root names no folder, since every path would be under it.
 pub(crate) fn shown_path(path: &Path, var: impl Fn(&str) -> Option<OsString>) -> String {
     SHOWN_AS
         .iter()
         .find_map(|(name, written)| {
             let base = PathBuf::from(var(name)?);
+            if !base.is_absolute() || base.parent().is_none() {
+                return None;
+            }
             let rest = path.strip_prefix(&base).ok()?;
             Some(format!(
                 "{written}{}{}",
@@ -831,6 +840,29 @@ mod tests {
         assert_eq!(saver.saving(), Saving::Saved);
         assert_eq!(saver.unsaved, None);
         assert_eq!(Saver::new(None).saving(), Saving::Off);
+    }
+
+    /// Checks the folders a shown path will not name: an empty, a relative and a root
+    /// `APPDATA` each leave the path as it is, which they would otherwise all prefix.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn empty_relative_and_root_folders_name_nothing() {
+        let file = std::env::temp_dir().join("alice").join(FILE);
+        let as_is = file.display().to_string();
+        let with =
+            |value: OsString| shown_path(&file, |name| (name == "APPDATA").then(|| value.clone()));
+        assert_eq!(with(OsString::new()), as_is);
+        assert_eq!(with(OsString::from("Roaming")), as_is);
+        let root = file
+            .ancestors()
+            .last()
+            .unwrap_or(&file)
+            .as_os_str()
+            .to_owned();
+        assert_eq!(with(root), as_is);
     }
 
     /// Checks the config folder: `APPDATA` first, then `XDG_CONFIG_HOME`, then `HOME`, a
