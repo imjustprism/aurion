@@ -9,5 +9,13 @@ publish.workspace = true
 [dependencies]
 aurion-core.workspace = true
 
+[dev-dependencies]
+# The benches read the clock through aurion-hal's pacing module, the one place that may.
+aurion-hal.workspace = true
+
+[[bench]]
+name = "frame"
+harness = false
+
 [lints]
 workspace = true
