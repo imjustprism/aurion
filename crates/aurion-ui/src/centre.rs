@@ -307,7 +307,7 @@ pub(crate) fn sheet(
         .border_t(theme::HAIRLINE)
         .border_l(theme::HAIRLINE)
         .border_color(pal(cx).border)
-        .rounded_tl(theme::RADIUS_SHEET)
+        .rounded_tl(theme::RADIUS_CARD)
         .child(centre(screen, window, cx))
         .children(crate::right::dock(screen, window, cx).into_iter().flatten())
 }

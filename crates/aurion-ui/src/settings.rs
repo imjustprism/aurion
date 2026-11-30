@@ -495,7 +495,7 @@ fn sheet(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoEle
         .border_t(theme::HAIRLINE)
         .border_l(theme::HAIRLINE)
         .border_color(pal(cx).border)
-        .rounded_tl(theme::RADIUS_SHEET)
+        .rounded_tl(theme::RADIUS_CARD)
         .px(theme::SPACE_24)
         .py(theme::SPACE_12)
         .children(none)
