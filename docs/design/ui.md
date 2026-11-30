@@ -467,14 +467,16 @@ states: run with `--kit`.
 Effects are data in `aurion-core` (`EffectKind`, `EffectParams`, `ParamSpec`) and pure
 functions in `aurion-engine`; every preview in the app (the stage, the effect strips in the
 lists, the Effects page and an effect's tab) is evaluated by the engine, never by maths of the
-UI's own. Each effect lists its parameters as descriptors: which parameter, its label in this
-effect (a comet's size is its Tail), and its default. The parameter decides the control:
+UI's own. Each effect lists its parameters as descriptors: its label in this effect (a comet's
+size is its Tail) and its default, a `Param` that carries both which parameter it is and its
+value, so a value can never be given to a parameter of another type. The parameter's range
+(`ParamId::range`, each step type with its own `MIN` and `MAX`) decides the control:
 
 | Parameter | Control |
 | --- | --- |
 | Colour | the hue ring, the presets and the hex input |
-| Colour 2 | a second row of presets under its label (To, Gap, Second) |
-| Speed, Size, Density | a slider of steps 1 to 10 with the step at the right |
+| Any other colour (Colour 2) | a row of presets under its label (To, Gap, Second) |
+| Any step parameter (Speed, Size, Density) | a slider over its own range (1 to 10 today) with the step at the right |
 | Direction | a select: Forward and Reverse along each device; across the whole layout also Down, Up, Diagonal down and Diagonal up (a direction across the layout runs along a device as `Direction::along_device` says) |
 
 **Run across.** Each lighting runs along each device (each ring and strip from its own first
@@ -503,8 +505,8 @@ device it changed with what that device held before (`Change` and `Was`: its lig
 place or its strip lengths), so "modified", undo and tool results can be built on it. A
 refused command changes nothing and names why (`CommandError`: unknown device, not drivable,
 counts not set, no device ready for an all-devices command, a parameter the targeted effect
-does not take, a value of the wrong type, or the model's own refusal such as a count over a
-named header's limit); the UI says a refusal in plain words that name the device and header
+does not take, or the model's own refusal such as a count over a named header's limit; a value
+of the wrong type cannot be written, since `SetParam` carries a `Param`); the UI says a refusal in plain words that name the device and header
 (`model::refusal`), never an id, once in the status bar until a command is taken. No view
 writes the model any other way. A service and an assistant will send the same commands.
 
@@ -650,6 +652,11 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 - **An effect.** Add the `EffectKind` variant with its descriptors in
   `crates/aurion-core/src/effect.rs` and its function in `crates/aurion-engine/src/effects.rs`;
   the dock, the effect pages, the palette and profile files need no change.
+- **A parameter.** Add the `ParamId` and `Param` variants (and for a step, its `steps!` type
+  with its range) and its field in `EffectParams` in `crates/aurion-core/src/effect.rs`; the
+  compiler lists every match. The dock gives a step parameter a slider and a colour one a
+  swatch row from its range alone (`lighting::step_params`, `lighting::colour_params`); a
+  profile file needs its key in `crates/aurion-ui/src/profiles.rs`.
 - **A page.** Add the `Nav` variant in `crates/aurion-ui/src/nav.rs` (name, icon, place), its
   shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` and its body
   function, matched in `centre.rs`; its list in `left.rs` if it has one.

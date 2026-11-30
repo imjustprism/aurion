@@ -229,11 +229,13 @@ fn colours(
             .text_color(pal(cx).red)
             .child("Six hex digits, such as #FF7A1A.")
     });
-    let second = effect
+    let others: Vec<Div> = effect
         .params()
         .iter()
-        .find(|spec| spec.id == ParamId::Colour2)
-        .map(|spec| params::second_colour((screen, spec, params), cx).w_full());
+        .filter(|spec| spec.id() != ParamId::Colour)
+        .filter_map(|spec| params::colour_row((screen, spec, params), cx))
+        .map(gpui_kit::Styled::w_full)
+        .collect();
     body.child(
         div()
             .flex()
@@ -256,7 +258,7 @@ fn colours(
             )),
     )
     .children(error)
-    .children(second)
+    .children(others)
 }
 
 /// Returns the brightness value shown beside its header.

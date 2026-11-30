@@ -33,7 +33,7 @@ use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::select::SelectState;
-use crate::lighting::{LEVELS, level, percent, swatch_step};
+use crate::lighting::{colour_params, level, percent, step_params, swatch_step};
 use crate::live::{self, Board};
 use crate::model::{self, Accent, Pick, Shared};
 use crate::nav::Nav;
@@ -234,14 +234,22 @@ pub(crate) struct Focus {
     pub(crate) tree: FocusHandle,
     /// The brightness slider.
     pub(crate) brightness: FocusHandle,
-    /// The preset swatches, in [`theme::led_presets`] order.
+    /// The main colour's preset swatches, in [`theme::led_presets`] order.
     pub(crate) swatches: [FocusHandle; 9],
-    /// The second colour's swatches, in [`theme::led_presets`] order.
-    pub(crate) swatches2: [FocusHandle; 9],
-    /// The step sliders, in [`LEVELS`] order.
-    pub(crate) levels: [FocusHandle; 3],
+    /// Every other colour parameter's swatches, each row in [`theme::led_presets`] order.
+    pub(crate) colour_rows: Vec<(ParamId, [FocusHandle; 9])>,
     /// The layout canvas: the arrows nudge the device picked on it.
     pub(crate) canvas: FocusHandle,
+}
+
+/// The slider of one step parameter.
+pub(crate) struct StepSlider {
+    /// The parameter it sets.
+    pub(crate) id: ParamId,
+    /// Its state.
+    pub(crate) state: Entity<SliderState>,
+    /// Its focus handle.
+    pub(crate) focus: FocusHandle,
 }
 
 /// The app's state.
@@ -276,8 +284,8 @@ pub(crate) struct Lights {
     pub(crate) focus: Focus,
     /// The brightness slider's state.
     pub(crate) brightness: Entity<SliderState>,
-    /// The step sliders' states, in [`LEVELS`] order.
-    pub(crate) levels: [Entity<SliderState>; 3],
+    /// A slider for every step parameter, in [`ParamId`] order.
+    pub(crate) steps: Vec<StepSlider>,
     /// The hex colour input's state.
     pub(crate) hex: Entity<InputState>,
     /// Whether the hex input's last entry was taken.
@@ -364,7 +372,7 @@ const fn slid(event: &SliderEvent) -> Option<f32> {
 /// hex input, and the window's visibility, bounds and appearance.
 fn subscriptions(
     brightness: &Entity<SliderState>,
-    levels: &[Entity<SliderState>; 3],
+    steps: &[StepSlider],
     hex: &Entity<InputState>,
     window: &mut Window,
     cx: &mut Context<'_, Lights>,
@@ -384,13 +392,14 @@ fn subscriptions(
         cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
         cx.observe_window_appearance(window, |this, win, cx| this.apply_theme(win, cx)),
     ];
-    for (id, slider) in LEVELS.into_iter().zip(levels) {
+    for step in steps {
+        let id = step.id;
         held.push(cx.subscribe_in(
-            slider,
+            &step.state,
             window,
             move |this, _, event: &SliderEvent, _, cx| {
                 if let Some(value) = slid(event).and_then(|value| level(id, value)) {
-                    this.set_param(id, value, cx);
+                    this.set_param(value, cx);
                 }
             },
         ));
@@ -408,23 +417,27 @@ impl Lights {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let brightness = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.));
-        let levels = LEVELS.map(|_| {
-            cx.new(|_| {
-                SliderState::new()
-                    .min(f32::from(aurion_core::Speed::MIN))
-                    .max(f32::from(aurion_core::Speed::MAX))
-                    .step(1.)
-            })
-        });
-        let hex = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
-        let subscriptions = subscriptions(&brightness, &levels, &hex, window, cx);
         let handle = |app: &mut Context<'_, Self>| app.focus_handle().tab_stop(true);
+        let steps: Vec<StepSlider> = step_params()
+            .map(|(id, min, max)| StepSlider {
+                id,
+                state: cx.new(|_| {
+                    let range = (f32::from(min), f32::from(max));
+                    SliderState::new().min(range.0).max(range.1).step(1.)
+                }),
+                focus: handle(cx),
+            })
+            .collect();
+        let hex = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
+        let subscriptions = subscriptions(&brightness, &steps, &hex, window, cx);
         let focus = Focus {
             tree: handle(cx),
             brightness: handle(cx),
             swatches: theme::led_presets().map(|_| handle(cx)),
-            swatches2: theme::led_presets().map(|_| handle(cx)),
-            levels: LEVELS.map(|_| handle(cx)),
+            colour_rows: colour_params()
+                .filter(|id| *id != ParamId::Colour)
+                .map(|id| (id, theme::led_presets().map(|_| handle(cx))))
+                .collect(),
             canvas: handle(cx),
         };
         window.focus(&focus.tree, cx);
@@ -452,7 +465,7 @@ impl Lights {
             choice: Choice::Theme(ThemeId::DEFAULT),
             focus,
             brightness,
-            levels,
+            steps,
             hex,
             hex_entry: Entry::Fine,
             setup: None,
@@ -847,15 +860,25 @@ impl Lights {
     }
 
     /// Handles the swatches' keys: the arrows move focus over the presets of the main colour
-    /// and, under them while the effect takes one, the second colour's, as [`swatch_step`]
-    /// says.
+    /// and, under them, those of each other colour the effect takes, as [`swatch_step`] says.
     pub(crate) fn on_swatch_key(
         &self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let grid = [&self.focus.swatches, &self.focus.swatches2];
+        let Shared::Same(effect) = self.shown(cx).effect else {
+            return;
+        };
+        let others = self
+            .focus
+            .colour_rows
+            .iter()
+            .filter(|(id, _)| effect.uses(*id))
+            .map(|(_, handles)| handles);
+        let grid: Vec<&[FocusHandle; 9]> = std::iter::once(&self.focus.swatches)
+            .chain(others)
+            .collect();
         let Some(at) = grid.iter().enumerate().find_map(|(row, handles)| {
             let index = handles
                 .iter()
@@ -864,11 +887,7 @@ impl Lights {
         }) else {
             return;
         };
-        let second = matches!(
-            self.shown(cx).effect,
-            Shared::Same(effect) if effect.uses(ParamId::Colour2)
-        );
-        let rows = if second { 2 } else { 1 };
+        let rows = grid.len();
         let count = self.focus.swatches.len();
         let Some((row, index)) = swatch_step(at, &event.keystroke.key, (rows, count)) else {
             return;

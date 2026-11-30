@@ -1,7 +1,7 @@
 //! The Lighting dock's state changes: what the selected row shows, and setting its effect,
 //! parameters and brightness on the selection or on every device.
 
-use aurion_core::{Density, EffectKind, ParamId, ParamValue, Rgb8, RunAcross, Size, Speed};
+use aurion_core::{EffectKind, Param, ParamId, ParamRange, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{Brightness, Command, Lighting, Target};
 use gpui_kit::{App, Context, KeyDownEvent, Window};
 
@@ -10,8 +10,22 @@ use crate::colour;
 use crate::kit::input::Entry;
 use crate::model::{Pick, Shared, Together, together};
 
-/// The parameters set with a slider, in the order of [`Lights::levels`].
-pub(crate) const LEVELS: [ParamId; 3] = [ParamId::Speed, ParamId::Size, ParamId::Density];
+/// Returns every parameter set with a slider, with its lowest and highest step, in
+/// [`ParamId`] order; a new step parameter gets its slider from here.
+pub(crate) fn step_params() -> impl Iterator<Item = (ParamId, u8, u8)> {
+    ParamId::VARIANTS.iter().filter_map(|id| match id.range() {
+        ParamRange::Steps { min, max } => Some((*id, min, max)),
+        ParamRange::Colour | ParamRange::Direction => None,
+    })
+}
+
+/// Returns every colour parameter, in [`ParamId`] order; a new one gets its swatches from here.
+pub(crate) fn colour_params() -> impl Iterator<Item = ParamId> {
+    ParamId::VARIANTS
+        .iter()
+        .copied()
+        .filter(|id| matches!(id.range(), ParamRange::Colour))
+}
 
 /// Returns the brightness at slider value `value`: the largest whole percent not above it,
 /// held to `0..=100`.
@@ -24,18 +38,16 @@ pub(crate) fn percent(value: f32) -> Brightness {
 }
 
 /// Returns the step a slider at `value` gives parameter `id`: the largest whole step not above
-/// it, held to `1..=10`; `None` for a parameter not set with a slider.
-pub(crate) fn level(id: ParamId, value: f32) -> Option<ParamValue> {
-    let step = (Speed::MIN..=Speed::MAX)
+/// it, held to the parameter's range; `None` for a parameter not set with a slider.
+pub(crate) fn level(id: ParamId, value: f32) -> Option<Param> {
+    let ParamRange::Steps { min, max } = id.range() else {
+        return None;
+    };
+    let step = (min..=max)
         .rev()
         .find(|step| f32::from(*step) <= value)
-        .unwrap_or(Speed::MIN);
-    match id {
-        ParamId::Speed => Speed::new(step).ok().map(ParamValue::Speed),
-        ParamId::Size => Size::new(step).ok().map(ParamValue::Size),
-        ParamId::Density => Density::new(step).ok().map(ParamValue::Density),
-        ParamId::Colour | ParamId::Colour2 | ParamId::Direction => None,
-    }
+        .unwrap_or(min);
+    id.at_step(step).ok().flatten()
 }
 
 /// Returns the swatch the arrow `key` moves to from `at`, as (row, index), in a grid of
@@ -62,16 +74,6 @@ pub(crate) const fn dragged_hue(ring: Press, hue: f32) -> Option<f32> {
     match ring {
         Press::Held => Some(hue),
         Press::Idle => None,
-    }
-}
-
-/// Returns the step of a slider's parameter in `value`, for placing its thumb.
-pub(crate) fn step_of(value: ParamValue) -> Option<u8> {
-    match value {
-        ParamValue::Speed(speed) => Some(speed.get()),
-        ParamValue::Size(size) => Some(size.get()),
-        ParamValue::Density(density) => Some(density.get()),
-        ParamValue::Colour(_) | ParamValue::Direction(_) => None,
     }
 }
 
@@ -129,17 +131,15 @@ impl Lights {
         let level = f32::from(shown.mean.map_or(100, Brightness::percent));
         self.brightness
             .update(cx, |slider, cx| slider.set_value(level, window, cx));
-        let steps = match shown.params {
-            Shared::Same(params) => LEVELS.map(|id| step_of(params.get(id))),
-            Shared::None | Shared::Mixed => [None; 3],
-        };
-        for (slider, step) in self.levels.iter().zip(steps) {
-            let Some(step) = step else {
-                continue;
-            };
-            slider.update(cx, |slider, cx| {
-                slider.set_value(f32::from(step), window, cx);
-            });
+        if let Shared::Same(params) = shown.params {
+            for slider in &self.steps {
+                let Some(step) = params.get(slider.id).step() else {
+                    continue;
+                };
+                slider.state.update(cx, |slider, cx| {
+                    slider.set_value(f32::from(step), window, cx);
+                });
+            }
         }
         let text = match shown.colour {
             Shared::Same(colour) => colour::to_hex(colour),
@@ -181,22 +181,10 @@ impl Lights {
         }
     }
 
-    /// Sets parameter `param` of the selected row to `value`.
-    pub(crate) fn set_param(
-        &mut self,
-        param: ParamId,
-        value: ParamValue,
-        cx: &mut Context<'_, Self>,
-    ) {
+    /// Sets `param` on the selected row.
+    pub(crate) fn set_param(&mut self, param: Param, cx: &mut Context<'_, Self>) {
         let target = self.target();
-        self.send(
-            &Command::SetParam {
-                target,
-                param,
-                value,
-            },
-            cx,
-        );
+        self.send(&Command::SetParam { target, param }, cx);
     }
 
     /// Applies `colour` to the selected row and shows it in the hex input.
@@ -206,7 +194,7 @@ impl Lights {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.set_param(ParamId::Colour, ParamValue::Colour(colour), cx);
+        self.set_param(Param::Colour(colour), cx);
         self.hex.update(cx, |input, cx| {
             input.set_value(colour::to_hex(colour), window, cx);
         });
@@ -330,18 +318,37 @@ mod tests {
     /// When the check fails.
     #[test]
     fn slider_values_become_steps() {
+        use aurion_core::{Density, Size, Speed};
         assert_eq!(
             level(ParamId::Speed, 7.6),
-            Some(ParamValue::Speed(Speed::new(7).unwrap()))
+            Some(Param::Speed(Speed::new(7).unwrap()))
         );
         assert_eq!(
             level(ParamId::Size, 0.),
-            Some(ParamValue::Size(Size::new(1).unwrap()))
+            Some(Param::Size(Size::new(1).unwrap()))
         );
         assert_eq!(
             level(ParamId::Density, 99.),
-            Some(ParamValue::Density(Density::new(10).unwrap()))
+            Some(Param::Density(Density::new(10).unwrap()))
         );
         assert_eq!(level(ParamId::Colour, 5.), None);
+    }
+
+    /// Checks that every parameter gets a control from its range alone: the step parameters
+    /// a slider, the colours swatches, none both.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_parameter_gets_a_control_from_its_range() {
+        let steps: Vec<ParamId> = step_params().map(|(id, _, _)| id).collect();
+        assert_eq!(steps, [ParamId::Speed, ParamId::Size, ParamId::Density]);
+        let colours: Vec<ParamId> = colour_params().collect();
+        assert_eq!(colours, [ParamId::Colour, ParamId::Colour2]);
+        for (id, min, max) in step_params() {
+            assert_eq!(level(id, f32::from(max)).and_then(Param::step), Some(max));
+            assert_eq!(level(id, -1.).and_then(Param::step), Some(min));
+        }
     }
 }

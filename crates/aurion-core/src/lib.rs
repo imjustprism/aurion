@@ -12,8 +12,8 @@ pub mod place;
 
 pub use device::{CountError, DeviceId, FanCount, FanIndex, Place, Ring, StripLength, Topology};
 pub use effect::{
-    Brightness, Density, Direction, EffectKind, EffectParams, Lighting, ParamError, ParamId,
-    ParamRange, ParamSpec, ParamValue, RunAcross, Size, Speed,
+    Brightness, Density, Direction, EffectKind, EffectParams, Lighting, Param, ParamError, ParamId,
+    ParamRange, ParamSpec, RunAcross, Size, Speed,
 };
 pub use place::{Along, LedCount, LedIndex, LedPos, Millis, RoomPoint};
 /// Lists an enum's variants in declaration order, derived so no list is written by hand.

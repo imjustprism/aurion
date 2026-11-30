@@ -255,7 +255,6 @@ pub(crate) fn refusal(list: &DeviceList, error: &CommandError) -> String {
             device(id),
             param_word(param)
         ),
-        CommandError::Param(_) => "That value does not fit this setting".to_owned(),
         CommandError::Model(model) => match model {
             ProtoError::TooManyLeds {
                 device: id,

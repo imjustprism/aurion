@@ -7,8 +7,8 @@
 //! nothing; taken, it returns what each device held before, so a client can tell what changed.
 
 use aurion_core::{
-    Brightness, DeviceId, EffectKind, EffectParams, LedCount, Lighting, ParamError, ParamId,
-    ParamValue, RoomPoint, RunAcross, StripLength, Topology,
+    Brightness, DeviceId, EffectKind, LedCount, Lighting, Param, ParamId, RoomPoint, RunAcross,
+    StripLength, Topology,
 };
 
 use crate::{Device, DeviceList, ProtoError, Status};
@@ -36,10 +36,8 @@ pub enum Command {
     SetParam {
         /// The devices.
         target: Target,
-        /// The parameter.
-        param: ParamId,
-        /// Its new value, of the type the parameter takes.
-        value: ParamValue,
+        /// The parameter with its new value.
+        param: Param,
     },
     /// Sets how bright the LEDs are.
     SetBrightness {
@@ -130,9 +128,6 @@ pub enum CommandError {
         /// The parameter.
         param: ParamId,
     },
-    /// A parameter value of the wrong type for the parameter.
-    #[error(transparent)]
-    Param(#[from] ParamError),
     /// The device model's own refusal, such as a strip count above what its header drives.
     #[error(transparent)]
     Model(ProtoError),
@@ -307,29 +302,19 @@ impl DeviceList {
     /// [`CommandError::UnknownDevice`] for an id the list does not have,
     /// [`CommandError::NotDrivable`] and [`CommandError::CountsNotSet`] for a lighting command on
     /// one device that cannot light yet, [`CommandError::NothingReady`] for one on every
-    /// device while none can, [`CommandError::Param`] for a value of the wrong type,
-    /// [`CommandError::ParamNotTaken`] for a parameter no targeted effect takes, and
-    /// [`CommandError::Model`] for strip counts the
-    /// device cannot take.
+    /// device while none can, [`CommandError::ParamNotTaken`] for a parameter no targeted
+    /// effect takes, and [`CommandError::Model`] for strip counts the device cannot take.
     pub fn apply(&mut self, command: &Command) -> Result<Vec<Change>, CommandError> {
         match command {
             Command::SetEffect { target, effect } => self.edit(*target, |lighting| {
                 lighting.params = lighting.params.switched(lighting.effect, *effect);
                 lighting.effect = *effect;
             }),
-            Command::SetParam {
-                target,
-                param,
-                value,
-            } => {
-                EffectParams::BASE.with(*param, *value)?;
-                self.takes(*target, *param)?;
+            Command::SetParam { target, param } => {
+                self.takes(*target, param.id())?;
                 self.edit(*target, |lighting| {
-                    if lighting.effect.uses(*param) {
-                        lighting.params = lighting
-                            .params
-                            .with(*param, *value)
-                            .unwrap_or(lighting.params);
+                    if lighting.effect.uses(param.id()) {
+                        lighting.params = lighting.params.with(*param);
                     }
                 })
             }
@@ -380,7 +365,7 @@ impl DeviceList {
 
 #[cfg(test)]
 mod tests {
-    use aurion_core::{Direction, Rgb8, Speed, StripLength, Topology};
+    use aurion_core::{Direction, EffectParams, Rgb8, Speed, StripLength, Topology};
 
     use super::*;
     use crate::{Control, DeviceKind, Zone};
@@ -491,11 +476,9 @@ mod tests {
     #[test]
     fn set_param_reaches_every_ready_device() {
         let mut list = list();
-        let speed = ParamValue::Speed(Speed::new(9).unwrap());
         list.apply(&Command::SetParam {
             target: Target::AllDevices,
-            param: ParamId::Speed,
-            value: speed,
+            param: Param::Speed(Speed::new(9).unwrap()),
         })
         .unwrap();
         assert_eq!(lighting(&list, STRIP).params.speed, Speed::new(9).unwrap());
@@ -599,8 +582,7 @@ mod tests {
         let mut list = list();
         list.apply(&Command::SetParam {
             target: Target::Device(STRIP),
-            param: ParamId::Direction,
-            value: ParamValue::Direction(Direction::Backward),
+            param: Param::Direction(Direction::Backward),
         })
         .unwrap();
         list.apply(&Command::ApplyToAll { from: STRIP }).unwrap();
@@ -669,31 +651,6 @@ mod tests {
         assert_eq!(refused, Err(CommandError::CountsNotSet(UNSET)));
         let copied = list.apply(&Command::ApplyToAll { from: UNSET });
         assert_eq!(copied, Err(CommandError::CountsNotSet(UNSET)));
-        assert_eq!(list, before);
-    }
-
-    /// Checks that a parameter value of the wrong type is refused and changes nothing.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn a_value_of_the_wrong_kind_is_refused() {
-        let mut list = list();
-        let before = list.clone();
-        let colour = ParamValue::Colour(Rgb8::new(1, 2, 3));
-        let refused = list.apply(&Command::SetParam {
-            target: Target::AllDevices,
-            param: ParamId::Speed,
-            value: colour,
-        });
-        assert_eq!(
-            refused,
-            Err(CommandError::Param(ParamError::WrongKind {
-                param: ParamId::Speed,
-                value: colour
-            }))
-        );
         assert_eq!(list, before);
     }
 
@@ -849,8 +806,7 @@ mod tests {
             let before = rainbow.clone();
             let refused = rainbow.apply(&Command::SetParam {
                 target,
-                param: ParamId::Colour,
-                value: ParamValue::Colour(Rgb8::new(1, 2, 3)),
+                param: Param::Colour(Rgb8::new(1, 2, 3)),
             });
             assert_eq!(
                 refused,
@@ -869,11 +825,9 @@ mod tests {
                 effect: EffectKind::Rainbow,
             })
             .unwrap();
-        let colour = ParamValue::Colour(Rgb8::new(7, 8, 9));
         let changes = mixed.apply(&Command::SetParam {
             target: Target::AllDevices,
-            param: ParamId::Colour,
-            value: colour,
+            param: Param::Colour(Rgb8::new(7, 8, 9)),
         });
         assert_eq!(changes.map(|all| all.len()), Ok(1));
         assert_eq!(lighting(&mixed, OTHER).params.colour, Rgb8::new(7, 8, 9));

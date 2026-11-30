@@ -4,8 +4,7 @@
 //! direction a segmented control. The main colour has the ring, in [`crate::right`].
 
 use aurion_core::{
-    Direction, EffectKind, EffectParams, ParamId, ParamRange, ParamSpec, ParamValue, RunAcross,
-    VariantArray as _,
+    Direction, EffectKind, EffectParams, Param, ParamSpec, RunAcross, VariantArray as _,
 };
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
@@ -17,7 +16,6 @@ use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{labelled, wired};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
-use crate::lighting::LEVELS;
 use crate::model::Shared;
 use crate::palette::pal;
 use crate::selection::Selection;
@@ -45,25 +43,33 @@ fn row(label: &'static str, control: impl IntoElement, cx: &Context<'_, Lights>)
         .child(div().flex_1().min_w_0().child(control))
 }
 
-/// Returns the swatches that set the second colour, under its label from `spec`.
-pub(crate) fn second_colour(
+/// Returns the swatches that set a colour other than the main one, under its label from
+/// `spec`; `None` when the screen has no swatch row for it.
+pub(crate) fn colour_row(
     (screen, spec, params): (&Lights, &ParamSpec, &EffectParams),
     cx: &Context<'_, Lights>,
-) -> Div {
+) -> Option<Div> {
+    let id = spec.id();
+    let (_, handles) = screen
+        .focus
+        .colour_rows
+        .iter()
+        .find(|(row, _)| *row == id)?;
+    let current = params.get(id).colour()?;
+    let key: &'static str = id.into();
     let swatches = theme::led_presets()
         .into_iter()
-        .zip(&screen.focus.swatches2)
+        .zip(handles)
         .zip(0_u64..)
-        .map(|(((name, colour), focus), index)| {
-            let chosen = Selection::of(&params.colour2, &colour);
-            let id = ElementId::NamedInteger("second-colour".into(), index);
-            swatch((id, name, colour), focus, chosen, cx).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    this.set_param(ParamId::Colour2, ParamValue::Colour(colour), cx);
-                },
+        .filter_map(|(((name, colour), focus), index)| {
+            let param = Param::of_colour(id, colour)?;
+            let chosen = Selection::of(&current, &colour);
+            let element = ElementId::NamedInteger(key.into(), index);
+            Some(swatch((element, name, colour), focus, chosen, cx).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.set_param(param, cx)),
             ))
         });
-    div()
+    let row = div()
         .flex()
         .flex_col()
         .gap(theme::SPACE_6)
@@ -75,7 +81,8 @@ pub(crate) fn second_colour(
                 .justify_center()
                 .gap(theme::SPACE_2)
                 .children(swatches),
-        )
+        );
+    Some(row)
 }
 
 /// Returns the slider row of step parameter `spec`, showing its value at the right.
@@ -84,9 +91,8 @@ fn steps(
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Option<Div> {
-    let at = LEVELS.iter().position(|id| *id == spec.id)?;
-    let state = screen.levels.get(at)?;
-    let focus = screen.focus.levels.get(at)?;
+    let found = screen.steps.iter().find(|step| step.id == spec.id())?;
+    let (state, focus) = (&found.state, &found.focus);
     let control = div()
         .flex()
         .items_center()
@@ -144,7 +150,7 @@ fn direction(
     let wiring = wired(
         |this| &mut this.selects.direction,
         |this, direction, _, app| {
-            this.set_param(ParamId::Direction, ParamValue::Direction(direction), app);
+            this.set_param(Param::Direction(direction), app);
         },
     );
     let control = labelled(
@@ -189,15 +195,13 @@ pub(crate) fn options(
     let mut rows: Vec<Div> = effect
         .params()
         .iter()
-        .filter_map(|spec| match (spec.id.range(), params.get(spec.id)) {
-            (ParamRange::Steps { .. }, value) => {
-                let step = crate::lighting::step_of(value)?;
+        .filter_map(|spec| match params.get(spec.id()) {
+            Param::Speed(_) | Param::Size(_) | Param::Density(_) => {
+                let step = params.get(spec.id()).step()?;
                 steps((screen, spec, step), window, cx)
             }
-            (ParamRange::Direction, ParamValue::Direction(chosen)) => {
-                Some(direction(spec, chosen, screen, cx))
-            }
-            (ParamRange::Colour | ParamRange::Direction, _) => None,
+            Param::Direction(chosen) => Some(direction(spec, chosen, screen, cx)),
+            Param::Colour(_) | Param::Colour2(_) => None,
         })
         .collect();
     if effect.spatial() {

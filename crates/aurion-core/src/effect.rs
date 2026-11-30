@@ -34,20 +34,21 @@ impl Brightness {
     }
 }
 
-/// Declares a parameter that is a whole number of steps from `MIN` to `MAX`.
+/// Declares a parameter that is a whole number of steps from `MIN` to `MAX`, each type with
+/// its own range.
 macro_rules! steps {
-    ($(#[$doc:meta])* $name:ident, $id:expr) => {
+    ($(#[$doc:meta])* $name:ident, $id:expr, $min:literal..=$max:literal, $middle:literal) => {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $name(u8);
 
         impl $name {
             /// The lowest step.
-            pub const MIN: u8 = 1;
+            pub const MIN: u8 = $min;
             /// The highest step.
-            pub const MAX: u8 = 10;
+            pub const MAX: u8 = $max;
             /// The middle step, where most effects start.
-            pub const MIDDLE: Self = Self(5);
+            pub const MIDDLE: Self = Self($middle);
 
             /// Returns the parameter at `step`.
             ///
@@ -80,17 +81,23 @@ macro_rules! steps {
 steps!(
     /// How fast an effect moves: 1 is a fifth of its base pace, 5 its base pace, 10 twice it.
     Speed,
-    ParamId::Speed
+    ParamId::Speed,
+    1..=10,
+    5
 );
 steps!(
     /// How large an effect's feature is: a band, a tail, a block, how much of the wheel shows.
     Size,
-    ParamId::Size
+    ParamId::Size,
+    1..=10,
+    5
 );
 steps!(
     /// How many LEDs an effect lights at once, such as how many twinkle.
     Density,
-    ParamId::Density
+    ParamId::Density,
+    1..=10,
+    5
 );
 
 /// Which way an effect travels along the LEDs; [`VariantArray::VARIANTS`] lists them in the
@@ -161,8 +168,9 @@ impl RunAcross {
     }
 }
 
-/// One parameter an effect can take.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
+/// One parameter an effect can take; its `&'static str` is its word, such as `colour2`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum ParamId {
     /// The main colour.
     Colour,
@@ -185,11 +193,43 @@ impl ParamId {
         match self {
             Self::Colour | Self::Colour2 => ParamRange::Colour,
             Self::Direction => ParamRange::Direction,
-            Self::Speed | Self::Size | Self::Density => ParamRange::Steps {
+            Self::Speed => ParamRange::Steps {
                 min: Speed::MIN,
                 max: Speed::MAX,
             },
+            Self::Size => ParamRange::Steps {
+                min: Size::MIN,
+                max: Size::MAX,
+            },
+            Self::Density => ParamRange::Steps {
+                min: Density::MIN,
+                max: Density::MAX,
+            },
         }
+    }
+
+    /// Returns this step parameter at `step`, or `None` when it is not a step parameter.
+    ///
+    /// # Errors
+    ///
+    /// [`ParamError::OutOfRange`] when `step` is outside the parameter's range.
+    pub const fn at_step(self, step: u8) -> Result<Option<Param>, ParamError> {
+        let param = match self {
+            Self::Speed => match Speed::new(step) {
+                Ok(speed) => Param::Speed(speed),
+                Err(error) => return Err(error),
+            },
+            Self::Size => match Size::new(step) {
+                Ok(size) => Param::Size(size),
+                Err(error) => return Err(error),
+            },
+            Self::Density => match Density::new(step) {
+                Ok(density) => Param::Density(density),
+                Err(error) => return Err(error),
+            },
+            Self::Colour | Self::Colour2 | Self::Direction => return Ok(None),
+        };
+        Ok(Some(param))
     }
 }
 
@@ -209,19 +249,66 @@ pub enum ParamRange {
     },
 }
 
-/// A parameter's value, of the type its [`ParamId`] takes.
+/// One parameter with its value, so a value can never be given to a parameter of another type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ParamValue {
-    /// A colour, for [`ParamId::Colour`] and [`ParamId::Colour2`].
+pub enum Param {
+    /// The main colour.
     Colour(Rgb8),
-    /// A speed, for [`ParamId::Speed`].
+    /// The second colour.
+    Colour2(Rgb8),
+    /// How fast it moves.
     Speed(Speed),
-    /// A direction, for [`ParamId::Direction`].
+    /// Which way it travels.
     Direction(Direction),
-    /// A size, for [`ParamId::Size`].
+    /// How large its feature is.
     Size(Size),
-    /// A density, for [`ParamId::Density`].
+    /// How many LEDs it lights at once.
     Density(Density),
+}
+
+impl Param {
+    /// Returns which parameter this is.
+    #[must_use]
+    pub const fn id(self) -> ParamId {
+        match self {
+            Self::Colour(_) => ParamId::Colour,
+            Self::Colour2(_) => ParamId::Colour2,
+            Self::Speed(_) => ParamId::Speed,
+            Self::Direction(_) => ParamId::Direction,
+            Self::Size(_) => ParamId::Size,
+            Self::Density(_) => ParamId::Density,
+        }
+    }
+
+    /// Returns the step of a step parameter, or `None` for a colour or a direction.
+    #[must_use]
+    pub const fn step(self) -> Option<u8> {
+        match self {
+            Self::Speed(speed) => Some(speed.get()),
+            Self::Size(size) => Some(size.get()),
+            Self::Density(density) => Some(density.get()),
+            Self::Colour(_) | Self::Colour2(_) | Self::Direction(_) => None,
+        }
+    }
+
+    /// Returns the colour of a colour parameter, or `None` for any other.
+    #[must_use]
+    pub const fn colour(self) -> Option<Rgb8> {
+        match self {
+            Self::Colour(colour) | Self::Colour2(colour) => Some(colour),
+            Self::Speed(_) | Self::Direction(_) | Self::Size(_) | Self::Density(_) => None,
+        }
+    }
+
+    /// Returns colour parameter `id` set to `colour`, or `None` when `id` takes no colour.
+    #[must_use]
+    pub const fn of_colour(id: ParamId, colour: Rgb8) -> Option<Self> {
+        match id {
+            ParamId::Colour => Some(Self::Colour(colour)),
+            ParamId::Colour2 => Some(Self::Colour2(colour)),
+            ParamId::Speed | ParamId::Direction | ParamId::Size | ParamId::Density => None,
+        }
+    }
 }
 
 /// Why a parameter value was refused.
@@ -239,25 +326,24 @@ pub enum ParamError {
         /// The highest step.
         max: u8,
     },
-    /// A value of another type than the parameter takes, such as a colour for the speed.
-    #[error("{param:?} does not take {value:?}")]
-    WrongKind {
-        /// The parameter.
-        param: ParamId,
-        /// The value given.
-        value: ParamValue,
-    },
 }
 
-/// One parameter of one effect: which it is, what the effect calls it, and where it starts.
+/// One parameter of one effect: what the effect calls it, and the parameter with the value it
+/// starts at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ParamSpec {
-    /// The parameter.
-    pub id: ParamId,
     /// Its name in this effect, such as `Tail` for a comet's size.
     pub label: &'static str,
-    /// The value the effect starts with; of the type `id` takes.
-    pub default: ParamValue,
+    /// The parameter, at the value the effect starts with.
+    pub default: Param,
+}
+
+impl ParamSpec {
+    /// Returns which parameter it describes.
+    #[must_use]
+    pub const fn id(&self) -> ParamId {
+        self.default.id()
+    }
 }
 
 /// The orange most effects start in: `#FF7A1A`.
@@ -267,25 +353,21 @@ const VIOLET: Rgb8 = Rgb8::new(110, 60, 255);
 /// The green an aurora starts in: `#28FFA0`.
 const AURORA_GREEN: Rgb8 = Rgb8::new(40, 255, 160);
 
-/// Returns the descriptor of parameter `id` labelled `label`, starting at `default`.
-const fn spec(id: ParamId, label: &'static str, default: ParamValue) -> ParamSpec {
-    ParamSpec { id, label, default }
+/// Returns the descriptor labelled `label` of the parameter starting at `default`.
+const fn spec(label: &'static str, default: Param) -> ParamSpec {
+    ParamSpec { label, default }
 }
 
 /// The main colour, starting orange.
-const COLOUR: ParamSpec = spec(ParamId::Colour, "Colour", ParamValue::Colour(ORANGE));
+const COLOUR: ParamSpec = spec("Colour", Param::Colour(ORANGE));
 /// The speed, starting at the base pace.
-const SPEED: ParamSpec = spec(ParamId::Speed, "Speed", ParamValue::Speed(Speed::MIDDLE));
+const SPEED: ParamSpec = spec("Speed", Param::Speed(Speed::MIDDLE));
 /// The direction, starting forward.
-const DIRECTION: ParamSpec = spec(
-    ParamId::Direction,
-    "Direction",
-    ParamValue::Direction(Direction::Forward),
-);
+const DIRECTION: ParamSpec = spec("Direction", Param::Direction(Direction::Forward));
 
 /// Returns the size parameter labelled `label`, starting at `step`.
 const fn size(label: &'static str, step: u8) -> ParamSpec {
-    spec(ParamId::Size, label, ParamValue::Size(Size(step)))
+    spec(label, Param::Size(Size(step)))
 }
 
 /// [`EffectKind::Solid`]'s parameters.
@@ -300,8 +382,8 @@ const WAVE: &[ParamSpec] = &[COLOUR, SPEED, DIRECTION, size("Band", 5)];
 const COLOUR_CYCLE: &[ParamSpec] = &[SPEED];
 /// [`EffectKind::Gradient`]'s parameters.
 const GRADIENT: &[ParamSpec] = &[
-    spec(ParamId::Colour, "From", ParamValue::Colour(ORANGE)),
-    spec(ParamId::Colour2, "To", ParamValue::Colour(VIOLET)),
+    spec("From", Param::Colour(ORANGE)),
+    spec("To", Param::Colour2(VIOLET)),
     DIRECTION,
 ];
 /// [`EffectKind::Comet`]'s parameters.
@@ -310,24 +392,20 @@ const COMET: &[ParamSpec] = &[COLOUR, SPEED, DIRECTION, size("Tail", 3)];
 const TWINKLE: &[ParamSpec] = &[
     COLOUR,
     SPEED,
-    spec(
-        ParamId::Density,
-        "Density",
-        ParamValue::Density(Density::MIDDLE),
-    ),
+    spec("Density", Param::Density(Density::MIDDLE)),
 ];
 /// [`EffectKind::Chase`]'s parameters.
 const CHASE: &[ParamSpec] = &[
     COLOUR,
-    spec(ParamId::Colour2, "Gap", ParamValue::Colour(Rgb8::BLACK)),
+    spec("Gap", Param::Colour2(Rgb8::BLACK)),
     SPEED,
     DIRECTION,
     size("Block", 5),
 ];
 /// [`EffectKind::Aurora`]'s parameters.
 const AURORA: &[ParamSpec] = &[
-    spec(ParamId::Colour, "Colour", ParamValue::Colour(AURORA_GREEN)),
-    spec(ParamId::Colour2, "Second", ParamValue::Colour(VIOLET)),
+    spec("Colour", Param::Colour(AURORA_GREEN)),
+    spec("Second", Param::Colour2(VIOLET)),
     SPEED,
     size("Bands", 5),
 ];
@@ -415,7 +493,7 @@ impl EffectKind {
     /// Returns whether the effect takes parameter `id`.
     #[must_use]
     pub fn uses(self, id: ParamId) -> bool {
-        self.params().iter().any(|spec| spec.id == id)
+        self.params().iter().any(|spec| spec.id() == id)
     }
 
     /// Returns whether the LEDs change over time under this effect.
@@ -480,14 +558,11 @@ impl EffectParams {
     };
 
     /// Returns the values `kind` starts with: its descriptors' defaults over [`Self::BASE`].
-    ///
-    /// Each descriptor's default has the type its parameter takes, which a test checks, so
-    /// none is refused.
     #[must_use]
     pub fn for_effect(kind: EffectKind) -> Self {
-        kind.params().iter().fold(Self::BASE, |params, spec| {
-            params.with(spec.id, spec.default).unwrap_or(params)
-        })
+        kind.params()
+            .iter()
+            .fold(Self::BASE, |params, spec| params.with(spec.default))
     }
 
     /// Returns these values moved from effect `from` to effect `to`: what both take is kept,
@@ -496,53 +571,35 @@ impl EffectParams {
     pub fn switched(self, from: EffectKind, to: EffectKind) -> Self {
         to.params()
             .iter()
-            .filter(|spec| !from.uses(spec.id))
-            .fold(self, |params, spec| {
-                params.with(spec.id, spec.default).unwrap_or(params)
-            })
+            .filter(|spec| !from.uses(spec.id()))
+            .fold(self, |params, spec| params.with(spec.default))
     }
 
-    /// Returns the value of parameter `id`.
+    /// Returns parameter `id` with its value.
     #[must_use]
-    pub const fn get(&self, id: ParamId) -> ParamValue {
+    pub const fn get(&self, id: ParamId) -> Param {
         match id {
-            ParamId::Colour => ParamValue::Colour(self.colour),
-            ParamId::Colour2 => ParamValue::Colour(self.colour2),
-            ParamId::Speed => ParamValue::Speed(self.speed),
-            ParamId::Direction => ParamValue::Direction(self.direction),
-            ParamId::Size => ParamValue::Size(self.size),
-            ParamId::Density => ParamValue::Density(self.density),
+            ParamId::Colour => Param::Colour(self.colour),
+            ParamId::Colour2 => Param::Colour2(self.colour2),
+            ParamId::Speed => Param::Speed(self.speed),
+            ParamId::Direction => Param::Direction(self.direction),
+            ParamId::Size => Param::Size(self.size),
+            ParamId::Density => Param::Density(self.density),
         }
     }
 
-    /// Returns these values with parameter `id` set to `value`.
-    ///
-    /// # Errors
-    ///
-    /// [`ParamError::WrongKind`] when `value` is not of the type `id` takes.
-    pub const fn with(mut self, id: ParamId, value: ParamValue) -> Result<Self, ParamError> {
-        match (id, value) {
-            (ParamId::Colour, ParamValue::Colour(colour)) => self.colour = colour,
-            (ParamId::Colour2, ParamValue::Colour(colour)) => self.colour2 = colour,
-            (ParamId::Speed, ParamValue::Speed(speed)) => self.speed = speed,
-            (ParamId::Direction, ParamValue::Direction(direction)) => self.direction = direction,
-            (ParamId::Size, ParamValue::Size(size)) => self.size = size,
-            (ParamId::Density, ParamValue::Density(density)) => self.density = density,
-            (
-                ParamId::Colour
-                | ParamId::Colour2
-                | ParamId::Speed
-                | ParamId::Direction
-                | ParamId::Size
-                | ParamId::Density,
-                ParamValue::Colour(_)
-                | ParamValue::Speed(_)
-                | ParamValue::Direction(_)
-                | ParamValue::Size(_)
-                | ParamValue::Density(_),
-            ) => return Err(ParamError::WrongKind { param: id, value }),
+    /// Returns these values with `param` set.
+    #[must_use]
+    pub const fn with(mut self, param: Param) -> Self {
+        match param {
+            Param::Colour(colour) => self.colour = colour,
+            Param::Colour2(colour) => self.colour2 = colour,
+            Param::Speed(speed) => self.speed = speed,
+            Param::Direction(direction) => self.direction = direction,
+            Param::Size(size) => self.size = size,
+            Param::Density(density) => self.density = density,
         }
-        Ok(self)
+        self
     }
 }
 
@@ -588,8 +645,8 @@ mod tests {
         assert_eq!(Brightness::new(0).map(Brightness::percent), Some(0));
     }
 
-    /// Checks every descriptor: its default has the type its parameter takes, no effect lists
-    /// a parameter twice, and its label is set.
+    /// Checks every descriptor: no effect lists a parameter twice, its label is set, and a
+    /// step default is inside its parameter's range.
     ///
     /// # Panics
     ///
@@ -599,19 +656,15 @@ mod tests {
         for effect in EffectKind::VARIANTS.iter().copied() {
             let specs = effect.params();
             for (index, spec) in specs.iter().enumerate() {
-                assert!(
-                    EffectParams::BASE.with(spec.id, spec.default).is_ok(),
-                    "{effect:?} {spec:?}"
-                );
                 assert_ne!(spec.label, "");
-                if let ParamValue::Size(size) = spec.default {
-                    assert_eq!(Size::new(size.get()), Ok(size));
+                if let Some(step) = spec.default.step() {
+                    assert_eq!(spec.id().at_step(step), Ok(Some(spec.default)));
                 }
                 assert!(
                     specs
                         .iter()
                         .skip(index + 1)
-                        .all(|later| later.id != spec.id)
+                        .all(|later| later.id() != spec.id())
                 );
             }
         }
@@ -735,24 +788,56 @@ mod tests {
         assert_eq!(Density::new(10).map(Density::get), Ok(10));
     }
 
-    /// Checks that a value of the wrong type for its parameter is refused and changes nothing.
+    /// Checks that a parameter sets only its own field and reads back as itself.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn a_value_of_the_wrong_kind_is_refused() {
-        let colour = ParamValue::Colour(Rgb8::new(1, 2, 3));
-        assert_eq!(
-            EffectParams::BASE.with(ParamId::Speed, colour),
-            Err(ParamError::WrongKind {
-                param: ParamId::Speed,
-                value: colour
-            })
-        );
-        let set = EffectParams::BASE.with(ParamId::Colour2, colour).unwrap();
+    fn a_parameter_sets_only_its_own_field() {
+        let second = Param::Colour2(Rgb8::new(1, 2, 3));
+        let set = EffectParams::BASE.with(second);
         assert_eq!(set.colour2, Rgb8::new(1, 2, 3));
         assert_eq!(set.colour, EffectParams::BASE.colour);
-        assert_eq!(set.get(ParamId::Colour2), colour);
+        assert_eq!(set.get(ParamId::Colour2), second);
+        assert_eq!(second.id(), ParamId::Colour2);
+        assert_eq!(Param::of_colour(ParamId::Speed, Rgb8::BLACK), None);
+    }
+
+    /// Checks steps by parameter: each step parameter takes a step in its own range, and
+    /// refuses one outside it; a colour or a direction takes no step.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn step_parameters_take_steps_in_their_range() {
+        assert_eq!(
+            ParamId::Size.at_step(7),
+            Ok(Some(Param::Size(Size::new(7).unwrap())))
+        );
+        assert_eq!(
+            ParamId::Density
+                .at_step(10)
+                .map(|param| param.and_then(Param::step)),
+            Ok(Some(10))
+        );
+        assert_eq!(
+            ParamId::Speed.at_step(11),
+            Err(ParamError::OutOfRange {
+                param: ParamId::Speed,
+                value: 11,
+                min: 1,
+                max: 10
+            })
+        );
+        assert_eq!(ParamId::Colour.at_step(3), Ok(None));
+        assert_eq!(
+            ParamId::Density.range(),
+            ParamRange::Steps {
+                min: Density::MIN,
+                max: Density::MAX
+            }
+        );
     }
 }
