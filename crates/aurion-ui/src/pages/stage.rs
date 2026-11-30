@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use aurion_proto::{Device, Status, Topology, Zone};
+use aurion_proto::{Device, DeviceKind, Status, Topology, Zone};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
@@ -311,8 +311,27 @@ fn unset(device: &Device, cx: &Context<'_, Lights>) -> Div {
     div().flex().flex_col().children(headers).child(fault)
 }
 
-/// Returns `device`, which Aurion has no driver for, as a card: its outline dimmed, three fans
-/// in it, and the line that says so in the device's own short word.
+/// How a device Aurion has no driver for is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Silhouette {
+    /// A graphics card: a bar and three fans in its outline.
+    Card,
+    /// Only its outline, for a kind whose look the app does not know.
+    Outline,
+}
+
+/// Returns how a device of `kind` with no driver is drawn: as a card when it is a graphics
+/// card, and as a bare outline otherwise, so no hardware the app does not know is drawn.
+const fn silhouette(kind: DeviceKind) -> Silhouette {
+    match kind {
+        DeviceKind::Graphics => Silhouette::Card,
+        DeviceKind::FanHub | DeviceKind::Motherboard => Silhouette::Outline,
+    }
+}
+
+/// Returns `device`, which Aurion has no driver for, dimmed: a graphics card with its three
+/// fans, any other kind as its outline alone, and the line that says so in the device's own
+/// short word.
 fn no_driver(device: &Device, cx: &App) -> Div {
     let fan = || {
         div()
@@ -340,21 +359,23 @@ fn no_driver(device: &Device, cx: &App) -> Div {
         .rounded(theme::RADIUS)
         .border(theme::HAIRLINE)
         .border_color(theme::FAN_EDGE)
-        .child(
-            div()
-                .w(px(CARD_BAR))
-                .h(theme::SPACE_4)
-                .rounded(theme::SPACE_2)
-                .bg(theme::FAN_EDGE),
-        )
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .child(fan())
-                .child(fan())
-                .child(fan()),
-        );
+        .when(silhouette(device.kind) == Silhouette::Card, |card| {
+            card.child(
+                div()
+                    .w(px(CARD_BAR))
+                    .h(theme::SPACE_4)
+                    .rounded(theme::SPACE_2)
+                    .bg(theme::FAN_EDGE),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(fan())
+                    .child(fan())
+                    .child(fan()),
+            )
+        });
     div()
         .flex()
         .flex_col()
@@ -715,6 +736,19 @@ mod tests {
             .find(|theme| theme.name == "Contrast")
             .unwrap();
         assert_eq!(label_ink(&contrast.palette), grey(200.));
+    }
+
+    /// Checks which unsupported devices are drawn as hardware: only a graphics card, whose
+    /// look the app knows; a hub or a board is its outline alone.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_a_card_is_drawn_as_a_card() {
+        assert_eq!(silhouette(DeviceKind::Graphics), Silhouette::Card);
+        assert_eq!(silhouette(DeviceKind::FanHub), Silhouette::Outline);
+        assert_eq!(silhouette(DeviceKind::Motherboard), Silhouette::Outline);
     }
 
     /// Checks what a press on a device's block does: a device that needs setup opens like a
