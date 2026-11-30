@@ -1,6 +1,6 @@
 //! The settings window, its own window beside the main one.
 //!
-//! A search field and the categories sit at the left and, on a sheet at the right, each
+//! A search field and the categories sit at the left and, at the right, each
 //! setting is a row of its title, a muted line on what it does and its control.
 //!
 //! The rows are one table ([`Setting`]), each in one [`Category`]. The window is a view over the
@@ -475,9 +475,9 @@ fn row(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(div().flex_shrink_0().child(control(setting, screen, cx)))
 }
 
-/// Returns the sheet of the settings shown: each group's name, then its rows; or a line
+/// Returns the column of the settings shown: each group's name, then its rows; or a line
 /// saying nothing matches.
-fn sheet(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoElement {
+fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoElement {
     let groups = shown(screen.settings.category, query);
     let none = groups.is_empty().then(|| {
         Face::Small
@@ -486,16 +486,11 @@ fn sheet(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoEle
             .child("No setting matches the search.")
     });
     div()
-        .id("settings-sheet")
+        .id("settings-rows")
         .flex_1()
         .min_w_0()
         .h_full()
         .overflow_y_scroll()
-        .bg(pal(cx).center)
-        .border_t(theme::HAIRLINE)
-        .border_l(theme::HAIRLINE)
-        .border_color(pal(cx).border)
-        .rounded_tl(theme::RADIUS_CARD)
         .px(theme::SPACE_24)
         .py(theme::SPACE_12)
         .children(none)
@@ -543,7 +538,7 @@ fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEl
                 .flex_1()
                 .min_h_0()
                 .child(side(screen, search, window, cx))
-                .child(sheet(screen, &query, cx)),
+                .child(settings_column(screen, &query, cx)),
         )
         .into_any_element();
     if screen.fades.moving() {

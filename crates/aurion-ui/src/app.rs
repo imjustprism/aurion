@@ -945,7 +945,7 @@ impl Render for Lights {
                     .flex_1()
                     .min_h_0()
                     .children(left::dock(self, cx))
-                    .child(centre::sheet(self, window, cx)),
+                    .child(centre::content(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),
             })
             .children(lists::device_menu(self, cx))

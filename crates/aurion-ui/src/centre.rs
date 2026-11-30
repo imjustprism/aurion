@@ -278,21 +278,17 @@ pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
 /// Returns the size of the page's body in a window `viewport` wide and tall, with the sidebar
 /// `left` wide and the inspector taking `right` (its edge included).
 ///
-/// The body runs from the sheet's left edge to the inspector and from the header to the
-/// window's bottom; the sidebar's edge and the sheet's own hairlines on its top and left are
-/// not in it.
+/// The body runs from the sidebar's 1 px edge to the inspector and from the header to the
+/// window's bottom.
 fn body_in((width, height): (f32, f32), (left, right): (f32, f32)) -> (f32, f32) {
-    let edges = 2. * f32::from(theme::HAIRLINE);
-    let chrome = theme::TITLEBAR + theme::HAIRLINE + theme::HEADER;
-    (width - left - right - edges, height - f32::from(chrome))
+    let edge = f32::from(theme::HAIRLINE);
+    let chrome = theme::TITLEBAR + theme::HEADER;
+    (width - left - right - edge, height - f32::from(chrome))
 }
 
-/// Returns the sheet the page and the inspector sit on, in the centre colour.
-///
-/// It lies on the window's tone with its top-left corner rounded where it meets the titlebar
-/// and the sidebar and a hairline on its top and left; its other sides run to the window's
-/// edges.
-pub(crate) fn sheet(
+/// Returns the page and the inspector beside it, on the window's one surface: no edge, no
+/// corner and no tone of their own, so the app reads as one shape.
+pub(crate) fn content(
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
@@ -303,17 +299,12 @@ pub(crate) fn sheet(
         .min_w_0()
         .h_full()
         .overflow_hidden()
-        .bg(pal(cx).center)
-        .border_t(theme::HAIRLINE)
-        .border_l(theme::HAIRLINE)
-        .border_color(pal(cx).border)
-        .rounded_tl(theme::RADIUS_CARD)
         .child(centre(screen, window, cx))
         .children(crate::right::dock(screen, window, cx).into_iter().flatten())
 }
 
-/// Returns the centre: the page's header, and under it the page's body on the sheet, the
-/// lights and the layout canvas on the stage colour from edge to edge.
+/// Returns the centre: the page's header, and under it the page's body, the lights and the
+/// layout canvas on the stage colour from edge to edge.
 fn centre(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> impl IntoElement {
     let body: AnyElement = match screen.doc {
         Doc::Lights => pages::stage::stage(screen, screen.row.pick(), window, cx),
@@ -351,7 +342,7 @@ mod tests {
     use super::*;
 
     /// Checks the page body's size: the window less the panels, the titlebar, the header and
-    /// the two hairline edges.
+    /// the sidebar's hairline edge.
     ///
     /// That is at the opening size with both panels open, and at the smallest with the
     /// sidebar on its rail and the inspector hidden.
@@ -360,9 +351,9 @@ mod tests {
     ///
     /// When the check fails.
     #[test]
-    fn the_body_is_the_sheet_less_its_edges() {
-        assert_eq!(body_in((1180., 760.), (248., 289.)), (641., 663.));
-        assert_eq!(body_in((1040., 680.), (48., 0.)), (990., 583.));
+    fn the_body_is_the_window_less_the_chrome() {
+        assert_eq!(body_in((1180., 760.), (248., 289.)), (642., 664.));
+        assert_eq!(body_in((1040., 680.), (48., 0.)), (991., 584.));
     }
 
     /// Checks that the header says one refusal: the model's over the chooser's, either alone,
