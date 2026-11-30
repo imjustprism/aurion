@@ -384,7 +384,7 @@ enum Outcome {
     Failed(String),
 }
 
-/// Whether the preferences are kept, as the Settings page says.
+/// Whether the preferences are kept, as the settings window says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Saving<'a> {
     /// There is no config folder, so nothing is kept.
@@ -609,7 +609,7 @@ impl Saver {
         self.wrote(written, text);
     }
 
-    /// Records how the write of `text` went, so the Settings page says it: saved, or failed
+    /// Records how the write of `text` went, so the settings window says it: saved, or failed
     /// with `text` kept to write again on the next change or on close; and reports the first
     /// write that failed, once.
     fn wrote(&mut self, written: std::io::Result<Written>, text: String) {
@@ -773,12 +773,7 @@ mod tests {
         let prefs = parse(old).unwrap();
         assert_eq!(prefs.theme, "Light");
         assert_eq!(prefs.page, Spot::new(Doc::Lights, Pick::All));
-        let old_page = parse(
-            b"theme = \"Paper\"
-page = \"settings\"
-",
-        )
-        .unwrap();
+        let old_page = parse(b"theme = \"Paper\"\npage = \"settings\"\n").unwrap();
         assert_eq!(old_page.page, Spot::new(Doc::Lights, Pick::All));
         assert_eq!(old_page.theme, "Paper");
         let both = parse(b"page = \"layout\"\nactive_tab = \"effects\"\n").unwrap();
@@ -817,7 +812,7 @@ page = \"settings\"
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Checks what the Settings page is told: the file under `%APPDATA%` without the account's
+    /// Checks what the settings window is told: the file under `%APPDATA%` without the account's
     /// name, a failed write's cause until a write succeeds again, and off with no folder.
     ///
     /// # Panics

@@ -95,7 +95,7 @@ fn inset(row: Button) -> Div {
 /// Returns the navigation row for `nav`: on the rail an icon, opened an icon and its name.
 ///
 /// Clicking it shows its list, opening the dock from the rail for the devices and effects
-/// lists, and shows the layout and settings pages.
+/// lists, and shows the layout page.
 fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let key = ElementId::NamedInteger("nav".into(), nav.index());
     let tip = Tip::new(nav.name()).keys(Action::Go(nav).shortcut());

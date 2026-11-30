@@ -23,7 +23,7 @@ control to sit where its scope is. Aurion takes the structure, not their assets 
   page body edge to edge on the stage colour (`centre::body_in` gives its size).
 - **Where a control lives: its scope.** Window-level things sit in the titlebar: the app
   menu's button at the left; at the right, before the window buttons, the page shortcuts
-  (Devices, Effects, Layout), the panel toggles, the command palette (`titlebar::TOP`).
+  (Devices, Effects, Layout), the panel toggles, the command palette (`titlebar::top`).
   App-level preferences sit in the sidebar's footer: Settings and About, the theme switch
   and reduced LED animation, the profile menu (`left::footer_actions`). What acts on the
   page shown sits in its header (today only the frame rate with `--fps`); what acts on the
@@ -452,8 +452,9 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
 A 32 px titlebar (the app menu's button, the mark in the accent, "Aurion", the profile
 chooser of section 10, the quiet "Sample devices" label while there are devices, the drag
 area, the palette and the two panel toggles, the window buttons), then the sidebar on the
-window's tone and the sheet holding the centre and the right "Lighting" inspector. Panels resize by dragging their inner edge (left 200 to 420, right
-260 to 460), the handle seen only under the pointer.
+window's tone and, on the same surface, the centre and the right "Lighting" inspector.
+Panels resize by dragging their inner edge (left 200 to 420, right 260 to 460), the handle
+seen only under the pointer.
 
 ### 5.2 Left dock
 
@@ -482,12 +483,15 @@ One page at a time, under its header: the title, then what the title does not sa
 (`centre::crumb`): on All lights the devices, the LEDs that can light (`model::lit_leds`: only
 ready devices count) and how many devices wait for their counts; a device's model, zones and
 LEDs or the zone picked; on Effects whom a click sets, from the Lighting dock's real target and
-each device's readiness (`centre::effects_line`); an effect's options; on Settings whether
-the last write succeeded ("Preferences saved", "Preferences not written yet", or the cause; a
-failed write is tried again on the next change and when the window closes)
-or the last failed write's cause, the file itself a row of About, the account's folders shown
-as `%APPDATA%` or `%USERPROFILE%` (`prefs::shown_path`). Since round five the header holds
-no buttons (see the top of this file), and the Settings line moved to the settings window.
+each device's readiness (`centre::effects_line`); an effect's options. Since round five the
+header holds no buttons (see the top of this file). Whether the preferences are kept is
+said in the settings window's preferences row: the file, the account's folders shown as
+`%APPDATA%` or `%USERPROFILE%` (`prefs::shown_path`), and under it "Saved", "Not written
+yet" (also while a change waits to be written) or "Not saved:" and the cause; with no
+config folder one line says so. A failed write is tried again on the next change and when
+the app closes, which also writes any change no render has queued yet. Each write goes
+to a file of its own beside the target, and a write overtaken by a newer one is dropped
+(`files::write_newest`).
 Bodies, on the window's one surface since round five:
 
 - **Stage** (All lights or one device): the selected lights drawn flat. A device that lights is
@@ -813,9 +817,9 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   replaces it, which every screenshot and test run uses.
 - **Preferences.** `preferences.toml`: the theme by name, LED animation, each dock's width and
   open or closed state, the right dock's tab, where the user is (`page`: `all`,
-  `device:<id>`, `effects`, `effect:<word>`, `layout`, `settings`; the navigation's highlight
-  follows from it and is not kept; a file from the tab bar's days still loads, its `tabs` and
-  `nav` passed over and its `active_tab` read when `page` is missing), the profile
+  `device:<id>`, `effects`, `effect:<word>`, `layout`; the navigation's highlight follows
+  from it and is not kept; any other word, `settings` from before round five included, and
+  the tab bar's old keys are passed over and give All lights), the profile
   shown, and the window's bounds and whether it was maximised. The file is read capped at
   64 KiB; every value is checked and held to its range (dock widths to the dock's range, the
   window to 1040 x 680 up to 16384), a value that is not one keeps its
@@ -835,12 +839,15 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   `SetLayoutPosition` per device that is here (a device that needs its counts is only moved); a
   device it names that is gone is kept in the file and reported. The chooser in the titlebar is
   a select ("No profile" while none is shown) with a dot while the lights differ from the
-  profile shown, and a menu (Save as new profile, Save, Rename, Duplicate, Delete) whose naming
-  and delete popovers sit under it; a failed change is said in the page header.
+  profile shown; its menu (Save as new profile; Save, Rename, Duplicate; Delete) opens from
+  the sidebar footer's profile button, its naming and delete popovers under the chooser;
+  a failed change is said in the page header.
 - **The action table.** `actions.rs` holds every action: go to a page, toggle a dock, open the
-  palette, select All lights or a device, set an effect, choose a theme, show a profile. Its
-  shortcuts are matched by `Action::of_keystroke`; the navigation rows, dock toggles and their
-  tooltips read their words and key caps from it; the command palette lists it. The palette
+  palette or the settings window, About, reduce LED animation, the profile menu, select All
+  lights or a device, set an effect, choose a theme, show a profile, quit. The actions with
+  shortcuts are those whose `Action::keys` name any (`Action::bound`), matched by
+  `Action::of_keystroke`; the strips, the app menu, the navigation rows and their tooltips
+  read their icons, words and key caps from it; the command palette lists it. The palette
   (`finder.rs`) opens 72 px under the window's top, 520 px wide: a query, then the actions it
   matches (letters in order, word starts and runs scoring more; at most 64 query characters and
   50 rows), each with its icon and key cap. Up, Down, Enter and Escape drive it.
@@ -866,12 +873,13 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   compiler lists every match. The dock gives a step parameter a slider and a colour one a
   swatch row from its range alone (`lighting::step_params`, `lighting::colour_params`); a
   profile file needs its key in `crates/aurion-ui/src/profiles.rs`.
-- **A page.** Add the `Nav` variant in `crates/aurion-ui/src/nav.rs` (name, icon, place), its
-  shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` and its body
-  function, matched in `centre.rs` with its title, facts line and card colour; its word in
-  `prefs::doc_word` and in the plain-word list of `prefs::doc_of` (a page left out of it is
-  never restored); its entry in `Doc::nav` and its `Action::Go` in the titlebar strip (`titlebar::TOP`); its list in
-  `left.rs` if it has one.
+- **A page.** Add the `Nav` variant in `crates/aurion-ui/src/nav.rs` (name, icon), its
+  shortcut in `Action::keys` in `actions.rs`, a `Doc` variant in `workspace.rs` with its
+  entry's page in `workspace::page_of` and its body function, matched in `centre.rs` with its
+  title, facts line and ground; its word in `prefs::doc_word` (`prefs::doc_of` reads the
+  words of every entry's page; a page whose word is missing is
+  never restored); its entry in `Doc::nav`; its list in `left.rs` if it has one. The
+  titlebar's strip (`titlebar::top`) and the palette list every entry by themselves.
 - **A theme field.** Add the field to the `palette!` list in `crates/aurion-ui/src/palette.rs`
   and its value in `DARK` and `LIGHT`; theme files can set it at once.
 - **A command.** Add the `Command` variant in `crates/aurion-proto/src/command.rs` and its arm

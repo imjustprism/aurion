@@ -394,7 +394,7 @@ pub(crate) const SYSTEM: &str = "System";
 /// A theme: its name and palette.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Theme {
-    /// The name the Settings page lists.
+    /// The name the settings window's theme select lists.
     pub(crate) name: SharedString,
     /// The colours.
     pub(crate) palette: Palette,

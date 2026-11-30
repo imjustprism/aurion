@@ -1,4 +1,5 @@
-//! The centre of the workspace: the page's header with its toggles, and the page's body.
+//! The centre of the workspace: the page's header, the page's body and, beside them, the
+//! inspector.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -66,7 +67,7 @@ fn effects_line(target: Target, list: &DeviceList) -> String {
 /// the Lighting dock's changes going to `target`.
 ///
 /// It says what the title does not, such as how many devices and LEDs it shows, a device's
-/// model, whom a click on the Effects page sets, or where the preferences are `saved`.
+/// model or whom a click on the Effects page sets.
 fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList) -> String {
     let devices = || model::counted(list.devices().len(), "device", "devices");
     match (doc, row.pick()) {
@@ -155,8 +156,7 @@ fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
 /// Returns the page's header, with no line under it.
 ///
 /// Its title sits over what the title does not say (or a refusal, in red, while one is
-/// unanswered) at the left; the frame rate when asked for and the details and animation
-/// toggles sit at the right.
+/// unanswered) at the left; the frame rate, when asked for, sits at the right.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let refused = refusal(screen, cx);
     let facts = refused.is_none().then(|| {
