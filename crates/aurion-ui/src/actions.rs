@@ -154,7 +154,7 @@ impl Action {
             Self::CopyUsb(_) => IconName::Copy,
             Self::Effect(_) => Nav::Effects.icon(),
             Self::Theme(_) => IconName::Contrast,
-            Self::Profile(_) | Self::ProfileMenu => IconName::Save,
+            Self::Profile(_) | Self::ProfileMenu => IconName::Layers,
             Self::Quit => IconName::Close,
         }
     }

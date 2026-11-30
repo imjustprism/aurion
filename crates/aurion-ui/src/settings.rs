@@ -399,7 +399,7 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
         Setting::Version => value(env!("CARGO_PKG_VERSION").into()),
         Setting::Interface => value("GPUI through gpui-kit 0.11.0".into()),
         Setting::Fonts => value("IBM Plex, SIL OFL 1.1".into()),
-        Setting::Icons => value("Lucide, ISC; the most seen redrawn for Aurion".into()),
+        Setting::Icons => value("Drawn for Aurion; the toolkit's own: Lucide, ISC".into()),
         Setting::Devices => value("Samples".into()),
     }
 }

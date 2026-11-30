@@ -1,7 +1,8 @@
 //! The icons the app draws, and the asset source that serves them.
 //!
-//! Every icon the app shows is drawn for Aurion on a 16 unit grid ([`DRAWN`]), after Lucide's
-//! shapes (ISC) with fewer details: shown at 16 px a unit is a pixel, straight lines sit on
+//! Every icon the app shows is drawn for Aurion on a 16 unit grid ([`DRAWN`]) in one style,
+//! "B1": a thin rounded line with few details, the main ones by the designer agent and the rest
+//! after them, each an original drawing for Aurion: shown at 16 px a unit is a pixel, straight lines sit on
 //! pixel centres, and the 1.2 px stroke with round caps and joins stays crisp. Each is served
 //! under the name of the Lucide icon it stands for, so [`IconName`] stays the one table of
 //! icons. An icon a component draws by itself comes from the component bundle, its 2 unit
@@ -40,13 +41,13 @@ const DRAWN: [(IconName, &[u8]); 30] = [
         include_bytes!("../assets/icons/contrast.svg"),
     ),
     (IconName::Copy, include_bytes!("../assets/icons/copy.svg")),
-    (
-        IconName::Ellipsis,
-        include_bytes!("../assets/icons/ellipsis.svg"),
-    ),
     (IconName::Fan, include_bytes!("../assets/icons/fan.svg")),
     (IconName::Gpu, include_bytes!("../assets/icons/gpu.svg")),
     (IconName::Info, include_bytes!("../assets/icons/info.svg")),
+    (
+        IconName::Layers,
+        include_bytes!("../assets/icons/layers.svg"),
+    ),
     (
         IconName::LayoutGrid,
         include_bytes!("../assets/icons/layout-grid.svg"),
