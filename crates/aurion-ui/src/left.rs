@@ -1,7 +1,7 @@
 //! The left dock, which opens to its lists and closes to an icon rail.
 //!
-//! A fold button and the navigation sit at its top, Settings at its bottom, and between them
-//! the shown tab's list from [`crate::lists`]. Closed, it folds to an icon rail with one
+//! The navigation sits at its top, Settings at its bottom, and between them the shown tab's
+//! list from [`crate::lists`]; the status bar's toggle and Ctrl+B fold it. Closed, it folds to an icon rail with one
 //! button per device; the icons keep their places while it opens and closes.
 
 use aurion_proto::Device;
@@ -30,15 +30,6 @@ use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
 
-/// Where a dock row's name shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Caption {
-    /// Beside the icon while the dock is open, in a tooltip on the rail.
-    Beside,
-    /// Only in a tooltip, the dock open or not.
-    Tooltip,
-}
-
 /// Returns the left dock's width this frame, between its rail and its full width as its fade
 /// says.
 pub(crate) fn width(screen: &Lights) -> Pixels {
@@ -50,11 +41,11 @@ pub(crate) fn width(screen: &Lights) -> Pixels {
 
 /// Returns a row of the dock's icon column, `key` keying its fade.
 ///
-/// It holds `glyph` in a 32 px icon box that never moves, then the tip's text where `caption`
-/// says: beside the icon, clipped by the rail and fading with the dock's opening `open`, or in
-/// a tooltip. The caller adds what it does.
+/// It holds `glyph` in a 32 px icon box that never moves, then the tip's text beside it,
+/// clipped by the rail and fading with the dock's opening `open`, and in a tooltip on the
+/// rail. The caller adds what it does.
 fn rail_row(
-    (key, glyph, tip, caption): (&ElementId, IconName, Tip, Caption),
+    (key, glyph, tip): (&ElementId, IconName, Tip),
     (chosen, open): (Selection, f32),
     screen: &Lights,
     cx: &Context<'_, Lights>,
@@ -74,10 +65,9 @@ fn rail_row(
         .border_color(gpui_kit::transparent_black())
         .focus_visible(|style| style.border_color(pal(cx).border_strong))
         .cursor_pointer()
-        .when(
-            caption == Caption::Tooltip || screen.left.shown == Shown::Closed,
-            |row| row.tooltip(tip.build()),
-        )
+        .when(screen.left.shown == Shown::Closed, |row| {
+            row.tooltip(tip.build())
+        })
         .child(
             div()
                 .flex()
@@ -92,10 +82,7 @@ fn rail_row(
             div()
                 .whitespace_nowrap()
                 .text_color(label_ink(level, cx))
-                .opacity(match caption {
-                    Caption::Beside => open,
-                    Caption::Tooltip => 0.,
-                })
+                .opacity(open)
                 .child(name),
         )
 }
@@ -113,33 +100,12 @@ fn nav_row(nav: Nav, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Di
     let key = ElementId::NamedInteger("nav".into(), nav.index());
     let tip = Tip::new(nav.name()).keys(Action::Go(nav).shortcut());
     let row = rail_row(
-        (&key, nav.icon(), tip, Caption::Beside),
+        (&key, nav.icon(), tip),
         (Selection::of(&nav, &screen.nav), open),
         screen,
         cx,
     );
     inset(row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_to(nav, cx))))
-}
-
-/// Returns the button at the dock's top that opens it from the rail or closes it to the rail.
-fn fold_row(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let (glyph, name) = match screen.left.shown {
-        Shown::Open => (IconName::PanelLeft, "Collapse sidebar"),
-        Shown::Closed => (IconName::PanelLeftOpen, "Expand sidebar"),
-    };
-    let key = ElementId::Name("fold".into());
-    let row = rail_row(
-        (
-            &key,
-            glyph,
-            Tip::new(name).keys(Action::Toggle(Side::Left).shortcut()),
-            Caption::Tooltip,
-        ),
-        (Selection::Unselected, open),
-        screen,
-        cx,
-    );
-    inset(row.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_dock(Side::Left, cx))))
 }
 
 /// Returns the rail's button for `device`: its type icon with its live colour as a dot at the
@@ -149,7 +115,7 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     let key = ElementId::NamedInteger("rail-device".into(), u64::from(device.id().get()));
     let tip = Tip::new(model::friendly_name(device));
     let button = rail_row(
-        (&key, kind_icon(device.kind), tip, Caption::Beside),
+        (&key, kind_icon(device.kind), tip),
         (Selection::of(&row, &screen.row), open),
         screen,
         cx,
@@ -225,7 +191,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 
 /// Returns the left dock and its edge.
 ///
-/// The fold button and the navigation sit at the top, then a divider, the shown list or the
+/// The navigation sits at the top, then a divider, the shown list or the
 /// rail's device buttons, and Settings at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
@@ -251,7 +217,6 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .flex_col()
                 .gap(theme::SPACE_4)
                 .py(theme::SPACE_8)
-                .child(fold_row(open, screen, cx))
                 .children(placed(Place::Top)),
         )
         .child(div().px(theme::SPACE_8).child(divider(cx)))

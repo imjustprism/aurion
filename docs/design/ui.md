@@ -357,14 +357,14 @@ dragging their inner edge (left 200 to 420, right 260 to 460).
 
 ### 5.2 Left dock
 
-- **Open (248 px).** A fold button, then Devices, Effects and Layout, a divider, the shown list,
+- **Open (248 px).** Devices, Effects and Layout, a divider, the shown list,
   and Settings pinned at the bottom. The Devices list is the tree: `Devices` header, All lights,
   each device (chevron, type icon, name, its effect as a badge when ready, its live colour as a
   dot) and, when open, its zones (name, header label, LED count badge, `—` while unset).
 - **Closed (48 px rail).** The same icons in the same places, 32 x 32 hit areas, names in
   tooltips with their shortcuts; under the divider one button per device with its live colour
   as a dot at the corner.
-- **Toggling.** The fold button, the status-bar toggle and Ctrl+B; the width fades over 160 ms
+- **Toggling.** The status-bar toggle and Ctrl+B (no row of its own in the dock); the width fades over 160 ms
   and the labels fade with it. Dragging the edge stays instant.
 - **States.** Icons and labels are dim by default (text 3, text 2) and fade to the text colour
   while hovered, focused or selected; nothing else changes on navigation rows. A selected tree
