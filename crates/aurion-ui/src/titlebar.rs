@@ -29,17 +29,18 @@ use crate::selection::Selection;
 use crate::theme::{self, Face};
 use gpui_kit::component::Icon;
 
-/// The titlebar's strip, left to right in its groups: the pages, the panel toggles, the
-/// command palette.
-const TOP: [&[Action]; 3] = [
-    &[
-        Action::Go(Nav::Devices),
-        Action::Go(Nav::Effects),
-        Action::Go(Nav::Layout),
-    ],
-    &[Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
-    &[Action::Palette],
-];
+/// Returns the titlebar's strip, left to right in its groups: every page, every panel's
+/// toggle, the command palette.
+fn top() -> [Vec<Action>; 3] {
+    [
+        Nav::VARIANTS.iter().map(|nav| Action::Go(*nav)).collect(),
+        Side::VARIANTS
+            .iter()
+            .map(|side| Action::Toggle(*side))
+            .collect(),
+        vec![Action::Palette],
+    ]
+}
 
 /// Returns the app menu's actions while the theme shown is of `base`, in groups.
 ///
@@ -199,7 +200,7 @@ pub(crate) fn titlebar(
         .child(
             div()
                 .px(theme::SPACE_6)
-                .child(strip("top", &TOP, screen, cx)),
+                .child(strip("top", &top(), screen, cx)),
         )
         .child(window_button(
             WindowControlArea::Min,
@@ -245,7 +246,8 @@ mod tests {
         );
     }
 
-    /// Checks the titlebar strip: the pages, then the panel toggles, then the palette.
+    /// Checks the titlebar strip: every page, then every panel's toggle, then the palette;
+    /// and that no action sits in both the titlebar's strip and the sidebar's footer.
     ///
     /// # Panics
     ///
@@ -253,16 +255,20 @@ mod tests {
     #[test]
     fn the_top_strip_runs_pages_toggles_tools() {
         assert_eq!(
-            TOP,
+            top(),
             [
-                &[
+                vec![
                     Action::Go(Nav::Devices),
                     Action::Go(Nav::Effects),
                     Action::Go(Nav::Layout)
-                ][..],
-                &[Action::Toggle(Side::Left), Action::Toggle(Side::Right)][..],
-                &[Action::Palette][..],
+                ],
+                vec![Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
+                vec![Action::Palette],
             ]
         );
+        for base in [Base::Dark, Base::Light] {
+            let footer: Vec<Action> = crate::left::footer_actions(base).concat();
+            assert!(top().concat().iter().all(|action| !footer.contains(action)));
+        }
     }
 }

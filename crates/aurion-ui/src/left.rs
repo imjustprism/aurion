@@ -139,19 +139,18 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
 
 /// Returns the footer's strip for a theme of `base`, in its groups: the settings window and
 /// About; the theme switch ([`Action::theme_switch`]) and reduced animation; the profile menu.
-const fn footer_actions(base: Base) -> [[Action; 2]; 2] {
+pub(crate) fn footer_actions(base: Base) -> [Vec<Action>; 3] {
     [
-        [Action::Settings, Action::About],
-        [Action::theme_switch(base), Action::Motion],
+        vec![Action::Settings, Action::About],
+        vec![Action::theme_switch(base), Action::Motion],
+        vec![Action::ProfileMenu],
     ]
 }
 
-/// Returns the sidebar's footer: the strip of [`footer_actions`] and the profile menu, 12 px
-/// in from the sidebar's edges; on the rail each group wraps into the icon column.
+/// Returns the sidebar's footer: the strip of [`footer_actions`], 12 px in from the
+/// sidebar's edges; on the rail each group wraps into the icon column.
 fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let [first, second] = footer_actions(pal(cx).base);
-    let groups: [&[Action]; 3] = [&first, &second, &[Action::ProfileMenu]];
-    strip("footer", &groups, screen, cx)
+    strip("footer", &footer_actions(pal(cx).base), screen, cx)
         .flex_shrink_0()
         .px(theme::SPACE_12)
         .py(theme::SPACE_8)
@@ -294,7 +293,7 @@ mod tests {
     use crate::palette::ThemeId;
 
     /// Checks the footer's groups: the settings window and About, then the theme switch and
-    /// reduced animation.
+    /// reduced animation, then the profile menu.
     ///
     /// # Panics
     ///
@@ -304,8 +303,9 @@ mod tests {
         assert_eq!(
             footer_actions(Base::Dark),
             [
-                [Action::Settings, Action::About],
-                [Action::Theme(Choice::Theme(ThemeId::LIGHT)), Action::Motion]
+                vec![Action::Settings, Action::About],
+                vec![Action::Theme(Choice::Theme(ThemeId::LIGHT)), Action::Motion],
+                vec![Action::ProfileMenu],
             ]
         );
     }

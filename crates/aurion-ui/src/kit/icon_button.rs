@@ -69,7 +69,7 @@ pub(crate) fn action_button(
 /// [`Action::state`] says. On a column narrower than a group, the group wraps into a column.
 pub(crate) fn strip(
     key: &'static str,
-    groups: &[&[Action]],
+    groups: &[Vec<Action>],
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Div {
@@ -78,7 +78,7 @@ pub(crate) fn strip(
     let mut row = div().flex().flex_wrap().items_center().gap(theme::SPACE_12);
     for group in groups {
         let mut buttons = div().flex().flex_wrap().gap(theme::SPACE_2);
-        for action in *group {
+        for action in group {
             let id = ElementId::NamedInteger(key.into(), index);
             index = index.saturating_add(1);
             buttons = buttons.child(action_button(id, *action, action.state(lit), screen, cx));

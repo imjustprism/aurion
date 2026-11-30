@@ -45,7 +45,7 @@ use crate::prefs::{Prefs, Saver, WindowPlace};
 use crate::profiles::Shelf;
 use crate::settings::SettingsState;
 use crate::setup::SetupForm;
-use crate::workspace::{Direction, Doc, Row, kept_on, rows, step};
+use crate::workspace::{Direction, Doc, Row, kept_on, page_of, rows, step};
 use crate::{centre, finder, left, lists, sample, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
@@ -603,19 +603,17 @@ impl Lights {
         self.doc.nav()
     }
 
-    /// Goes to navigation entry `nav`: shows its page (the selected lights, the effects, the
-    /// layout or the settings), opening the left dock from its rail for the devices and
-    /// effects lists.
+    /// Goes to navigation entry `nav`: shows its page (the selected lights, the effects or the
+    /// layout), opening the left dock from its rail for the devices and effects lists.
     pub(crate) fn go_to(&mut self, nav: Nav, cx: &mut Context<'_, Self>) {
-        let (page, list) = match nav {
-            Nav::Devices => (Doc::Lights, Shown::Open),
-            Nav::Effects => (Doc::Effects, Shown::Open),
-            Nav::Layout => (Doc::Layout, self.left.shown()),
+        let list = match nav {
+            Nav::Devices | Nav::Effects => Shown::Open,
+            Nav::Layout => self.left.shown(),
         };
         if self.left.shown() != list {
             self.toggle_dock(Side::Left, cx);
         }
-        self.open_doc(page, cx);
+        self.open_doc(page_of(nav), cx);
     }
 
     /// Shows page `doc` in the centre.

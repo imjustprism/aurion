@@ -44,6 +44,15 @@ impl Doc {
     }
 }
 
+/// Returns the page navigation entry `nav` shows.
+pub(crate) const fn page_of(nav: Nav) -> Doc {
+    match nav {
+        Nav::Devices => Doc::Lights,
+        Nav::Effects => Doc::Effects,
+        Nav::Layout => Doc::Layout,
+    }
+}
+
 /// Returns what was said about page `from` once page `to` is shown: kept on the same page,
 /// forgotten on another, so it never stands over a page it is not about.
 pub(crate) fn kept_on<T>(from: Doc, to: Doc, said: Option<T>) -> Option<T> {
@@ -107,6 +116,21 @@ pub(crate) enum Direction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks each navigation entry's page, and that the page names the entry back.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn each_entry_shows_its_page() {
+        assert_eq!(page_of(Nav::Devices), Doc::Lights);
+        assert_eq!(page_of(Nav::Effects), Doc::Effects);
+        assert_eq!(page_of(Nav::Layout), Doc::Layout);
+        for nav in <Nav as strum::VariantArray>::VARIANTS {
+            assert_eq!(page_of(*nav).nav(), *nav);
+        }
+    }
 
     /// Checks that a refusal stays on its own page and is forgotten on another.
     ///

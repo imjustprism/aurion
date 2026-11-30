@@ -21,11 +21,12 @@ use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
 use crate::files::{self, FileError, Ticket, Tickets, Written, from_word, word};
 use crate::model::Pick;
 use crate::names;
+use crate::nav::Nav;
 use crate::pages::layout::units;
 use crate::palette::SYSTEM;
 use crate::panel::Panel;
 use crate::theme;
-use crate::workspace::{Doc, Row, Spot};
+use crate::workspace::{Doc, Row, Spot, page_of};
 
 /// The preference file's name in the config folder.
 pub(crate) const FILE: &str = "preferences.toml";
@@ -305,9 +306,9 @@ fn doc_of(text: &str) -> Option<Spot> {
         }
         Some(("effect", effect)) => from_word::<EffectKind>(effect).map(|e| page(Doc::Effect(e))),
         Some(_) => None,
-        None => [Doc::Lights, Doc::Effects, Doc::Layout]
-            .into_iter()
-            .map(page)
+        None => Nav::VARIANTS
+            .iter()
+            .map(|nav| page(page_of(*nav)))
             .find(|spot| doc_word(*spot) == text),
     }
 }
