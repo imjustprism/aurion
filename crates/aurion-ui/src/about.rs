@@ -1,13 +1,15 @@
 //! The settings window's About page: the banner, the app's mark and name, and its facts.
 
 use gpui_kit::component::Icon;
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{
+    AnyElement, Context, IntoElement as _, ParentElement as _, Rgba, Styled as _, div, px,
+};
 use strum::VariantArray as _;
 
 use crate::app::Lights;
 use crate::art;
 use crate::icons::MARK;
-use crate::palette::pal;
+use crate::palette::{Palette, pal, stage_palette};
 use crate::settings::{Category, Setting, fact};
 use crate::theme::{self, Face};
 
@@ -21,6 +23,12 @@ const ABOUT_RING: (f32, f32) = (640., 160.);
 const ABOUT_TILE: f32 = 48.;
 /// The mark on the About tile.
 const ABOUT_MARK: f32 = 32.;
+
+/// Returns the colour of the mark on its tile, which is the stage colour in every theme: the
+/// stage palette's text, so the mark never sinks into a dark tile on a light theme.
+fn mark_ink(palette: &Palette) -> Rgba {
+    stage_palette(palette).text
+}
 
 /// Returns the About page: the banner, the app's mark and name, then each fact as a key and
 /// its value, with no line on what it is.
@@ -70,7 +78,7 @@ pub(crate) fn page(cx: &Context<'_, Lights>) -> AnyElement {
             Icon::default()
                 .path(MARK)
                 .size(px(ABOUT_MARK))
-                .text_color(pal(cx).text),
+                .text_color(mark_ink(pal(cx))),
         );
     div()
         .flex()
@@ -94,4 +102,29 @@ pub(crate) fn page(cx: &Context<'_, Lights>) -> AnyElement {
                 .child(div().flex().flex_col().children(facts)),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colour;
+    use crate::palette::{built_in, contrast};
+
+    /// Checks the mark against its tile in every built-in theme: at least 3:1, the bar for a
+    /// graphic, where the theme's own text on Light gives about 1.1:1.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails; the message names the theme.
+    #[test]
+    fn the_mark_shows_on_its_tile_in_every_theme() {
+        for theme in built_in() {
+            let palette = theme.palette;
+            let ratio = contrast(
+                colour::from_rgba(mark_ink(&palette)),
+                colour::from_rgba(palette.stage),
+            );
+            assert!(ratio >= 3., "{}: {ratio}", theme.name);
+        }
+    }
 }
