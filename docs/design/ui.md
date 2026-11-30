@@ -490,8 +490,10 @@ device's box, measured across the box around every ready device. Rainbow, Wave, 
 Comet, Chase and Aurora change with it; Solid, Breathing, Colour cycle and Twinkle do not, and
 show no control for it.
 
-Switching effects keeps the values both effects take and starts the rest at the new effect's
-defaults. Adding an effect is one `EffectKind` variant with its descriptors and one engine
+Switching effects keeps every value as it is: a lighting holds every parameter whatever its
+effect, so a colour set before a rainbow (which takes none) is the colour again when the
+device goes back to solid. An effect's own defaults (a chase's black gap, an aurora's green)
+are what a lighting made for it starts with (`Lighting::of`). Adding an effect is one `EffectKind` variant with its descriptors and one engine
 function; the dock and the pages need no change.
 
 Every popover (select menus, context menus, the command palette, the profile chooser's

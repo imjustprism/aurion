@@ -25,7 +25,8 @@ pub enum Target {
 /// One change to the device model.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
-    /// Switches the effect, keeping the parameters both effects take.
+    /// Switches the effect, keeping every parameter as it is: one the new effect takes that the
+    /// old did not comes back as it was last set.
     SetEffect {
         /// The devices.
         target: Target,
@@ -304,10 +305,9 @@ impl DeviceList {
     /// effect takes, and [`CommandError::Model`] for strip counts the device cannot take.
     pub fn apply(&mut self, command: &Command) -> Result<Vec<Change>, CommandError> {
         match command {
-            Command::SetEffect { target, effect } => self.edit(*target, |lighting| {
-                lighting.params = lighting.params.switched(lighting.effect, *effect);
-                lighting.effect = *effect;
-            }),
+            Command::SetEffect { target, effect } => {
+                self.edit(*target, |lighting| lighting.effect = *effect)
+            }
             Command::SetParam { target, param } => {
                 self.takes(*target, param.id())?;
                 self.edit(*target, |lighting| {
@@ -443,8 +443,8 @@ mod tests {
         list.get(id).and_then(Device::lighting).unwrap()
     }
 
-    /// Checks a new effect on one device: it switches, keeps its colour, takes the new
-    /// effect's own defaults, and leaves the other device alone.
+    /// Checks a new effect on one device: it switches, keeps every parameter as it was, and
+    /// leaves the other device alone.
     ///
     /// # Panics
     ///
@@ -461,8 +461,26 @@ mod tests {
         let after = lighting(&list, STRIP);
         assert_eq!(after.effect, EffectKind::Chase);
         assert_eq!(after.params.colour, Rgb8::new(250, 10, 20));
-        assert_eq!(after.params.colour2, Rgb8::BLACK);
+        assert_eq!(after.params.colour2, EffectParams::BASE.colour2);
         assert_eq!(lighting(&list, OTHER).effect, EffectKind::Wave);
+    }
+
+    /// Checks that an effect that takes no colour does not lose the user's: a red wave switched
+    /// to a rainbow and on to solid is red again.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_colour_survives_an_effect_without_one() {
+        let mut list = list();
+        let target = Target::Device(STRIP);
+        for effect in [EffectKind::Rainbow, EffectKind::Solid] {
+            list.apply(&Command::SetEffect { target, effect }).unwrap();
+        }
+        let after = lighting(&list, STRIP);
+        assert_eq!(after.effect, EffectKind::Solid);
+        assert_eq!(after.params.colour, Rgb8::new(250, 10, 20));
     }
 
     /// Checks a parameter on every device: both ready devices take the speed, and the one
