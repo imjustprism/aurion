@@ -168,7 +168,7 @@ impl Action {
             Self::Palette => "Open the command palette".to_owned(),
             Self::Settings => "Open settings".to_owned(),
             Self::About => "About Aurion".to_owned(),
-            Self::Motion => "Reduce LED animation".to_owned(),
+            Self::Motion => motion_label(screen.motion).to_owned(),
             Self::ProfileMenu => "Profile actions".to_owned(),
             Self::Select(Row::All) => "Select All lights".to_owned(),
             Self::Select(Row::Device(id) | Row::Zone(id, _)) => {
@@ -257,6 +257,15 @@ impl Action {
                 cx.quit();
             }
         }
+    }
+}
+
+/// Returns what the animation toggle says while the previews animate as `motion` says: what
+/// choosing it does, so a menu or the palette never offers to reduce what is already reduced.
+const fn motion_label(motion: Motion) -> &'static str {
+    match motion {
+        Motion::Full => "Reduce LED animation",
+        Motion::Reduced => "Restore full LED animation",
     }
 }
 
@@ -483,6 +492,17 @@ mod tests {
         };
         assert_eq!(name(Base::Dark).as_deref(), Some("Light"));
         assert_eq!(name(Base::Light).as_deref(), Some("Dark"));
+    }
+
+    /// Checks that the animation toggle says what choosing it does.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_animation_toggle_says_what_it_does() {
+        assert_eq!(motion_label(Motion::Full), "Reduce LED animation");
+        assert_eq!(motion_label(Motion::Reduced), "Restore full LED animation");
     }
 
     /// Checks where an action's menu opens: under the button pressed, else under the
