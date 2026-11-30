@@ -519,8 +519,8 @@ mod tests {
         let list = crate::sample::devices().unwrap();
         let ids: Vec<DeviceId> = list.devices().iter().map(Device::id).collect();
         let hub = crate::lighting::shown_of(&list, model::Pick::Device(ids[0])).effect;
-        let running_on_hub = list.devices()[0].ready_lighting().unwrap().effect;
-        assert_eq!(running(running_on_hub, hub), Selection::Selected);
+        assert_eq!(running(EffectKind::Rainbow, hub), Selection::Selected);
+        assert_eq!(running(EffectKind::Solid, hub), Selection::Unselected);
         let board = crate::lighting::shown_of(&list, model::Pick::Device(ids[1])).effect;
         assert!(list.devices()[1].lighting().is_some());
         assert!(
