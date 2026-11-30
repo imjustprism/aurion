@@ -1,7 +1,6 @@
 //! The kit's review page, shown with `--kit`: every component in each of its states on one
 //! screen.
 
-use aurion_core::{EffectKind, VariantArray as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
@@ -21,7 +20,6 @@ use crate::kit::row::menu_row;
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
 use crate::kit::segmented::segmented;
-use crate::kit::select::{Wiring, select};
 use crate::kit::slider::slider;
 use crate::kit::swatch::{colour_dot, swatch};
 use crate::kit::switch::switch;
@@ -129,19 +127,6 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         ("Details", RightTab::Details),
     ];
     let motion = [("Every frame", Motion::Full), ("30 fps", Motion::Reduced)];
-    let effects: Vec<(SharedString, EffectKind)> = EffectKind::VARIANTS
-        .iter()
-        .map(|effect| (SharedString::from(effect.name()), *effect))
-        .collect();
-    let wiring = Wiring {
-        state: |this| &mut this.selects.effect,
-        pick: Lights::apply_effect,
-        trails: None,
-    };
-    let chosen = match screen.shown(cx).effect {
-        crate::model::Shared::Same(effect) => Some(effect),
-        crate::model::Shared::None | crate::model::Shared::Mixed => None,
-    };
     div()
         .flex()
         .flex_col()
@@ -164,13 +149,11 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             },
             (screen, cx),
         ))
-        .child(div().w(px(200.)).child(select(
-            "kit-effect",
-            (effects, chosen),
-            (&screen.selects.effect, wiring),
-            screen,
-            cx,
-        )))
+        .child(
+            div()
+                .w(px(COLUMN - 96.))
+                .child(crate::right::effects(screen, cx)),
+        )
         .child(
             line()
                 .child(text_input(

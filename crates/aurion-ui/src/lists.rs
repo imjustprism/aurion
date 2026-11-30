@@ -1,15 +1,17 @@
 //! The left dock's lists: the devices tree with its context menu, the effects, the devices'
 //! layout positions and the setting groups.
 
+use std::rc::Rc;
 use std::time::Duration;
 
-use aurion_core::{EffectKind, EffectParams, Lighting, Rgb8, VariantArray as _};
+use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray as _};
 use aurion_proto::{Device, Status, Topology};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
-    StatefulInteractiveElement as _, Styled as _, canvas, div, point, px,
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Div, ElementId,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled, Window, canvas,
+    div, point, px,
 };
 
 use crate::app::Lights;
@@ -20,6 +22,7 @@ use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::section_header;
 use crate::kit::swatch::colour_dot;
 use crate::leds;
+use crate::live::{self, Board, Change};
 use crate::model::{self, Shared};
 use crate::palette::pal;
 use crate::render;
@@ -258,29 +261,69 @@ pub(crate) fn preview_lighting(effect: EffectKind, colour: Rgb8) -> Lighting {
     }
 }
 
+/// Returns the colour the effect strips show: the selected lights' one colour, or
+/// [`STRIP_COLOUR`] when they share none.
+pub(crate) fn strip_colour(screen: &Lights, cx: &App) -> Rgb8 {
+    match screen.shown(cx).colour {
+        Shared::Same(colour) => colour,
+        Shared::None | Shared::Mixed => STRIP_COLOUR,
+    }
+}
+
+/// Paints [`STRIP`] dots of `lighting` at time `at`, from the left middle of `bounds`.
+fn paint_effect_strip(
+    lighting: &Lighting,
+    at: Millis,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    let (_, dot, pitch) = STRIP;
+    let mut leds = [Rgb8::BLACK; STRIP.0];
+    render::preview(&mut leds, lighting, at, 0);
+    for (index, led) in leds.iter().enumerate() {
+        let x = f32::mul_add(pitch, leds::count_f32(index), dot / 2.);
+        leds::paint_led(
+            point(bounds.origin.x + px(x), bounds.center().y),
+            dot,
+            Some(*led),
+            window,
+        );
+    }
+}
+
+/// Returns `strip` sized for [`STRIP`] dots.
+fn strip_sized<E: Styled>(strip: E) -> E {
+    let (count, dot, pitch) = STRIP;
+    strip
+        .flex_shrink_0()
+        .w(px(f32::mul_add(pitch, leds::count_f32(count - 1), dot)))
+        .h(px(dot))
+}
+
 /// Returns a strip of [`STRIP`] dots showing `effect` in `colour` at a fixed moment.
 pub(crate) fn effect_strip(effect: EffectKind, colour: Rgb8) -> impl IntoElement {
     let lighting = preview_lighting(effect, colour);
-    let (count, dot, pitch) = STRIP;
-    canvas(
+    strip_sized(canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let mut leds = [Rgb8::BLACK; STRIP.0];
-            render::preview(&mut leds, &lighting, render::millis(SNAPSHOT), 0);
-            for (index, led) in leds.iter().enumerate() {
-                let x = f32::mul_add(pitch, leds::count_f32(index), dot / 2.);
-                leds::paint_led(
-                    point(bounds.origin.x + px(x), bounds.center().y),
-                    dot,
-                    Some(*led),
-                    window,
-                );
-            }
+            paint_effect_strip(&lighting, render::millis(SNAPSHOT), bounds, window);
         },
-    )
-    .flex_shrink_0()
-    .w(px(f32::mul_add(pitch, leds::count_f32(count - 1), dot)))
-    .h(px(dot))
+    ))
+}
+
+/// Returns a strip of [`STRIP`] dots showing `effect` in `colour` as it runs, a slot on
+/// `live`.
+pub(crate) fn live_effect_strip(
+    live: &Board,
+    effect: EffectKind,
+    colour: Rgb8,
+) -> impl IntoElement {
+    let lighting = preview_lighting(effect, colour);
+    strip_sized(live::slot(
+        live,
+        Change::of(effect),
+        Rc::new(move |_, at, bounds, window| paint_effect_strip(&lighting, at, bounds, window)),
+    ))
 }
 
 /// Returns the position of `effect` in the effects' list, keying its row.
@@ -294,10 +337,7 @@ pub(crate) fn effect_index(effect: EffectKind) -> u64 {
 
 /// Returns the effects list: one row per effect, opening its tab.
 pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let colour = match screen.shown(cx).colour {
-        Shared::Same(colour) => colour,
-        Shared::None | Shared::Mixed => STRIP_COLOUR,
-    };
+    let colour = strip_colour(screen, cx);
     let active = screen.tabs.active();
     div()
         .flex()

@@ -68,7 +68,7 @@ pub(crate) struct Selects {
     pub(crate) theme: SelectState,
     /// The Lighting dock's "Apply to" target.
     pub(crate) apply: SelectState,
-    /// The effect choice on the kit page.
+    /// The effect choice in the Lighting dock, and on the kit page.
     pub(crate) effect: SelectState,
 }
 

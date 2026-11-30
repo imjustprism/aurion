@@ -367,8 +367,9 @@ path, Show details and Reduce LED animation. Bodies:
 
 A segmented control (Lighting | Details) in the 30 px header.
 
-- **Lighting**: Effect (one row per effect with its static strip, in a list that scrolls past
-  six rows), then the chosen effect's parameters, drawn from its descriptors alone (6.1):
+- **Lighting**: Effect (a select: the trigger shows the effect's name and its strip running
+  live, or Mixed while the devices differ; the menu shows each effect's name and strip and
+  scrolls past ten rows), then the chosen effect's parameters, drawn from its descriptors alone (6.1):
   Colour when it takes one (a 128 px hue ring, nine swatches, the hex input, and under them the
   second colour's swatches with its label when it takes two), Options (one 26 px row per step
   or direction parameter: its label in a 64 px column, then a slider with its value or a
@@ -403,7 +404,7 @@ states: run with `--kit`.
 | Button | `button` | 24 compact, 28 form; primary, secondary (1 px strong border), ghost, danger ghost; optional 14 px leading icon; radius 6; Label face | Save counts, Apply to all devices, Set LED counts, Look again |
 | Icon button | `icon_button` | 24 x 24, radius 6, ghost, icon 16 (14 in the status bar); cannot be built without its `Tip` | back, forward, Show details, Reduce LED animation, dock toggles |
 | Badge | `badge` | 18 tall, radius 4, 6 px sides, optional 6 px dot; neutral, warn, danger, info, count (mono); `for_status` maps a device status to one | effect name on a device row, LED counts, header labels, Needs setup and Not supported yet on the stage and in the Lighting dock, Sample in the status bar, uses of an effect |
-| Select | `select` | 26 trigger with value and chevron; a flat popover (radius 8, 1 px border, panel fill) of 26 px rows with a check on the chosen one; keyboard and type-ahead | theme, Apply to, the kit page's effect choice |
+| Select | `select` | 26 trigger with value, an optional trailing piece (the effect strip) and chevron; a flat popover under it (radius 8, 1 px border, panel fill) of 26 px rows with the same trailing piece and a check on the chosen one, scrolling past ten rows; keyboard and type-ahead; options are values, not indices | theme, Apply to, the Lighting dock's effect, the kit page |
 | Menu | `menu` | the select's popover at the pointer, rows with a 14 px leading icon | device row context menu |
 | Tooltip | `tooltip` | panel fill, 1 px border, radius 6, Small face, optional key cap | every icon-only control, swatches, header labels, effect rows |
 | Key cap | `kbd` | 18 tall, Key face, 1 px strong border, radius 4 | tooltips of the navigation and the dock toggles |

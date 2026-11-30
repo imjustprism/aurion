@@ -3,7 +3,7 @@
 
 use aurion_core::{Density, EffectKind, ParamId, ParamValue, Rgb8, RunAcross, Size, Speed};
 use aurion_proto::{Brightness, Command, Lighting, Target};
-use gpui_kit::{Context, KeyDownEvent, Window};
+use gpui_kit::{App, Context, KeyDownEvent, Window};
 
 use crate::app::{ApplyTo, Lights};
 use crate::colour;
@@ -76,7 +76,7 @@ impl Lights {
 
     /// Returns the lighting the selected row shows: one device's, or what the ready devices
     /// share.
-    pub(crate) fn shown(&self, cx: &Context<'_, Self>) -> Together {
+    pub(crate) fn shown(&self, cx: &App) -> Together {
         let list = self.model.read(cx);
         match self.pick() {
             Pick::All => together(list),

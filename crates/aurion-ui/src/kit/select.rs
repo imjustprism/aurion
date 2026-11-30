@@ -320,7 +320,11 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
             cx,
         )
     });
-    div().flex().flex_col().child(trigger).children(open)
+    div()
+        .flex()
+        .flex_col()
+        .child(trigger)
+        .children(open.map(|menu| div().child(menu)))
 }
 
 #[cfg(test)]

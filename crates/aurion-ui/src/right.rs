@@ -7,10 +7,10 @@ use aurion_core::Rgb8;
 use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
 use aurion_proto::Status;
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Div, ElementId, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
-    PathBuilder, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, fill, linear_color_stop, linear_gradient, point, px, size,
+    AnyElement, Bounds, ClickEvent, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, PathBuilder,
+    Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
 use crate::app::{ApplyTo, Lights, RightTab, Shown, Side};
@@ -19,15 +19,13 @@ use crate::kit::badge::{self, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, text_input};
-use crate::kit::row::{list_row, row_content, row_name};
 use crate::kit::section::{divider, key_value, section};
 use crate::kit::segmented::segmented;
 use crate::kit::select::{Wiring, select};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
-use crate::kit::tooltip::Tip;
 use crate::left::resizer;
-use crate::lists::{STRIP_COLOUR, effect_index, effect_strip};
+use crate::lists::{effect_strip, live_effect_strip, strip_colour};
 use crate::model::{self, Pick, Readiness, Shared};
 use crate::palette::pal;
 use crate::params;
@@ -138,52 +136,38 @@ fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElem
     .cursor_pointer()
 }
 
-/// The tallest the effect list grows before it scrolls: six rows and their gaps.
-const EFFECT_LIST: f32 = 6. * 26. + 5. * 2.;
-
-/// Returns the effect list: one row per effect, the chosen one bright and filled, scrolling
-/// past [`EFFECT_LIST`].
-fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let shown = screen.shown(cx);
-    let colour = match shown.colour {
-        Shared::Same(colour) => colour,
-        Shared::None | Shared::Mixed => STRIP_COLOUR,
+/// Returns the effect chooser: a select whose trigger shows the chosen effect with its strip
+/// running live, and whose menu shows each effect with its strip; "Mixed" while the devices
+/// differ.
+pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let chosen = match screen.shown(cx).effect {
+        Shared::Same(effect) => Some(effect),
+        Shared::None | Shared::Mixed => None,
     };
-    let rows = EffectKind::VARIANTS.iter().map(|&effect| {
-        let chosen = Selection::of(&shown.effect, &Shared::Same(effect));
-        let id = ElementId::NamedInteger("effect-option".into(), effect_index(effect));
-        let content = |level| {
-            row_content()
-                .child(row_name(effect.name(), level, cx))
-                .child(effect_strip(effect, colour))
-        };
-        list_row((&id, 0), chosen, content, screen, cx)
-            .mx(px(0.))
-            .tooltip(Tip::new(effect.hint()).build())
-            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-                this.apply_effect(effect, win, cx);
-            }))
-    });
-    let mixed = (shown.effect == Shared::Mixed).then(|| {
-        Face::Small
-            .apply(div(), cx)
-            .child("Devices use different effects.")
-    });
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_6)
-        .child(
-            div()
-                .id("effect-list")
-                .flex()
-                .flex_col()
-                .gap(theme::SPACE_2)
-                .max_h(px(EFFECT_LIST))
-                .overflow_y_scroll()
-                .children(rows),
-        )
-        .children(mixed)
+    let options = EffectKind::VARIANTS
+        .iter()
+        .map(|effect| (SharedString::from(effect.name()), *effect))
+        .collect();
+    let wiring = Wiring {
+        state: |this| &mut this.selects.effect,
+        pick: Lights::apply_effect,
+        trails: Some((
+            |effect, lights, app| {
+                effect_strip(effect, strip_colour(lights, app)).into_any_element()
+            },
+            |effect, lights, app| {
+                live_effect_strip(&lights.live, effect, strip_colour(lights, app))
+                    .into_any_element()
+            },
+        )),
+    };
+    select(
+        "effect",
+        (options, chosen),
+        (&screen.selects.effect, wiring),
+        screen,
+        cx,
+    )
 }
 
 /// Returns the colour section's content for `effect` with `params`: the ring, the presets and
