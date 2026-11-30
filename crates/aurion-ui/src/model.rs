@@ -183,7 +183,10 @@ pub(crate) fn lit_leds(list: &DeviceList) -> usize {
 pub(crate) fn needing_counts(list: &DeviceList) -> usize {
     list.devices()
         .iter()
-        .filter(|device| device.status() == Status::NeedsSetup)
+        .filter(|device| match device.status() {
+            Status::NeedsSetup => true,
+            Status::Ready | Status::Unsupported => false,
+        })
         .count()
 }
 

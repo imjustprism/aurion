@@ -46,9 +46,13 @@ impl Tip {
         self
     }
 
-    /// Returns whether it shows.
-    pub(crate) const fn shown(&self) -> Show {
-        self.show
+    /// Returns `target` with this tooltip given to it by `attach` while it shows, or as it is
+    /// while it is hidden; the one way a control takes a tooltip that can hide.
+    pub(crate) fn when_shown<T>(self, target: T, attach: impl FnOnce(T, Self) -> T) -> T {
+        match self.show {
+            Show::Always => attach(target, self),
+            Show::Hidden => target,
+        }
     }
 
     /// Returns this tooltip with the shortcut `keys`, when there is one, after its text.
@@ -85,5 +89,26 @@ impl Tip {
                 .shadow_none()
                 .build(window, cx)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks that a tooltip is given only while it shows: a shown one is attached, a hidden
+    /// one leaves the control as it was.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_hidden_tooltip_is_not_attached() {
+        let attach = |count: u8, _: Tip| count + 1;
+        assert_eq!(Tip::new("Shown").when_shown(0, attach), 1);
+        assert_eq!(
+            Tip::new("Hidden").show(Show::Hidden).when_shown(0, attach),
+            0
+        );
     }
 }

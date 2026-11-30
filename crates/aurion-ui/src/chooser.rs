@@ -440,9 +440,10 @@ mod tests {
     /// When the check fails.
     #[test]
     fn the_actions_tip_hides_while_its_menu_is_open() {
-        assert_eq!(actions_tip(None).shown(), Show::Always);
+        let attach = |count: u8, _: Tip| count + 1;
+        assert_eq!(actions_tip(None).when_shown(0, attach), 1);
         let open = actions_tip(Some(Anchor::Press(point(px(295.), px(15.)))));
-        assert_eq!(open.shown(), Show::Hidden);
         assert_eq!(open.text(), "Profile actions");
+        assert_eq!(open.when_shown(0, attach), 0);
     }
 }

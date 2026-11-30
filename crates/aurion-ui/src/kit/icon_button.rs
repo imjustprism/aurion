@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _,
@@ -12,7 +11,7 @@ use gpui_kit::{
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, lit};
-use crate::kit::tooltip::{Show, Tip};
+use crate::kit::tooltip::Tip;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
@@ -30,10 +29,8 @@ pub(crate) fn icon_button(
 ) -> Button {
     let id = id.into();
     let (button, level) = lit(Button::new(id.clone()), &id, state, screen, cx);
-    let show = tip.shown();
-    button
-        .accessibility_label(tip.text())
-        .when(show == Show::Always, |button| button.tooltip(tip.build()))
+    let named = button.accessibility_label(tip.text());
+    tip.when_shown(named, |control, tip| control.tooltip(tip.build()))
         .flex_shrink_0()
         .size(theme::COMPACT)
         .rounded(theme::RADIUS)
