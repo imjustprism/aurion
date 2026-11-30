@@ -22,7 +22,7 @@ use crate::kit::popover::popover;
 use crate::kit::row::menu_row;
 use crate::kit::section::divider;
 use crate::selection::Selection;
-use crate::theme;
+use crate::theme::{self, Face};
 
 /// The palette's width.
 const WIDTH: f32 = 520.;
@@ -193,7 +193,7 @@ pub(crate) fn finder(
             this.close_finder(win, cx);
         }))
         .child(text_input(
-            (&open.input, Entry::Fine),
+            (&open.input, Entry::Fine, Face::Ui),
             px(WIDTH - 10.),
             window,
             cx,

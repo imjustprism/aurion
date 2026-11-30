@@ -487,7 +487,7 @@ states: run with `--kit`.
 | Tooltip | `tooltip` | panel fill, 1 px border, radius 6, Small face, optional key cap | every icon-only control, swatches, header labels, effect rows |
 | Key cap | `kbd` | 18 tall, Key face, 1 px strong border, radius 4 | tooltips of the navigation and the dock toggles |
 | Segmented control | `segmented` | 26 tall, field tray, chosen segment elevated, radius 4 segments | Lighting / Details |
-| Text and number input | `input` | 26 tall, field fill, 1 px border, strong border while focused, red when refused; the number input steps on Up, Down and the wheel; `parse_count` and `stepped` hold the typed range | hex colour, LED counts |
+| Text and number input | `input` | 26 tall, field fill, words in the Ui face and hex and numbers in Data, 1 px border, strong border while focused, red when refused; the number input steps on Up, Down and the wheel; `parse_count` and `stepped` hold the typed range | hex colour, LED counts, profile names, the command palette's query |
 | Switch | `switch` | 28 x 16, the accent when on | Reduce LED animation |
 | Slider | `slider` | 4 px track in the accent, 12 px thumb, 14 px while dragged | Brightness |
 | Swatch, colour dot | `swatch` | 16 px swatch, radius 4, text-colour ring with a 1 px gap when chosen; round dots 6 or 10 | presets; live colours in the tree and on the rail |

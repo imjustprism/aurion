@@ -251,7 +251,7 @@ fn colours(
             .gap(theme::SPACE_8)
             .child(Face::Small.apply(div(), cx).child("Hex"))
             .child(text_input(
-                (&screen.hex, screen.hex_entry),
+                (&screen.hex, screen.hex_entry, Face::Data),
                 theme::HEX_INPUT_WIDTH,
                 window,
                 cx,

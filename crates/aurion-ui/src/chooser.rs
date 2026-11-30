@@ -317,7 +317,7 @@ fn naming(open: &Naming, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .gap(theme::SPACE_8)
         .child(Face::Small.apply(div(), cx).child(title))
         .child(text_input(
-            (&open.input, entry),
+            (&open.input, entry, Face::Ui),
             px(POPOVER_WIDTH - 26.),
             window,
             cx,

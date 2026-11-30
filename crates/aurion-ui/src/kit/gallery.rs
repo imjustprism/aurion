@@ -28,7 +28,7 @@ use crate::kit::tooltip::Tip;
 use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
-use crate::theme;
+use crate::theme::{self, Face};
 use strum::VariantArray as _;
 
 /// The width of one column of the page.
@@ -158,7 +158,7 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .child(
             line()
                 .child(text_input(
-                    (&screen.hex, screen.hex_entry),
+                    (&screen.hex, screen.hex_entry, Face::Data),
                     theme::HEX_INPUT_WIDTH,
                     window,
                     cx,
