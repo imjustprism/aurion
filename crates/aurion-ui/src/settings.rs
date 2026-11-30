@@ -173,6 +173,12 @@ pub(crate) struct SettingsState {
 }
 
 impl SettingsState {
+    /// Forgets the window and its search field, once the window is closed.
+    fn forget(&mut self) {
+        self.window = None;
+        self.query = None;
+    }
+
     /// Returns the category shown while the window is open, as far as the app has heard.
     pub(crate) const fn shown(&self) -> Option<Category> {
         match self.window {
@@ -224,11 +230,11 @@ impl Lights {
 
     /// Closes the settings window, when it is open.
     pub(crate) fn close_settings(&mut self, cx: &mut App) {
-        if let Some(open) = self.settings.window.take() {
+        if let Some(open) = self.settings.window {
             open.update(cx, |_, window, _| window.remove_window())
                 .unwrap_or_default();
         }
-        self.settings.query = None;
+        self.settings.forget();
     }
 }
 
@@ -257,7 +263,17 @@ fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
     };
     let mut field = None;
     let watched = lights.clone();
+    let closing = lights.downgrade();
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        window.on_window_should_close(cx, move |_, cx| {
+            closing
+                .update(cx, |app, cx| {
+                    app.settings.forget();
+                    cx.notify();
+                })
+                .unwrap_or_default();
+            true
+        });
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         field = Some(query.clone());
         cx.new(|cx| SettingsView {
@@ -555,6 +571,8 @@ fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEl
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::{WindowHandle, WindowId};
+
     use super::*;
 
     /// Returns the groups [`shown`] gives, as category and setting names.
@@ -608,6 +626,25 @@ mod tests {
         let none: Vec<(&str, Vec<&str>)> = Vec::new();
         assert_eq!(names(Category::About, "bluetooth"), none);
         assert_eq!(names(Category::About, &"a".repeat(10_000)), none);
+    }
+
+    /// Checks that closing the window forgets it and its search field, so the Settings and
+    /// About buttons no longer show it as open.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_closed_window_is_forgotten() {
+        let mut state = SettingsState {
+            window: Some(WindowHandle::<SettingsView>::new(WindowId::from(7)).into()),
+            category: Category::About,
+            query: None,
+        };
+        assert_eq!(state.shown(), Some(Category::About));
+        state.forget();
+        assert_eq!(state.shown(), None);
+        assert!(state.query.is_none());
     }
 
     /// Checks the save state's words: one for each outcome, the cause kept.
