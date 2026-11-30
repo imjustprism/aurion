@@ -442,7 +442,8 @@ A segmented control (Lighting | Details) in the 30 px header.
   second colour's swatches with its label when it takes two), Options (one 26 px row per step
   or direction parameter: its label in a 64 px column, then a slider with its value or a
   segmented control; then Run across, Each device or Whole layout, for an effect where an LED's
-place changes its colour), Brightness (value and slider), and, while a device is selected, Apply to
+place changes its colour), Brightness (a row like the options': its label in the 64 px column, the slider, then its value; every
+  slider row's value is right-aligned in one 36 px column, so slider ends and values line up), and, while a device is selected, Apply to
   (a select: This device or All devices; choosing All devices gives every ready device this
   device's lighting and sends later changes to all). An effect that takes no colour shows no
   Colour section. At 1180 x 760 an effect with up to three options shows without scrolling;

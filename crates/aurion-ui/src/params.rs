@@ -23,8 +23,9 @@ use crate::theme::{self, Face};
 
 /// The width of a parameter row's label, so the controls after it line up.
 const LABEL_WIDTH: f32 = 64.;
-/// The width of a step slider's value, two mono digits.
-const VALUE_WIDTH: f32 = 20.;
+/// The width of a slider's value: five mono characters, room for `100%` and `Mixed`, so
+/// every slider in the dock ends on one edge.
+const VALUE_WIDTH: f32 = 36.;
 
 /// Returns one parameter row: `label` in its column, then `control` taking the rest.
 fn row(label: &'static str, control: impl IntoElement, cx: &Context<'_, Lights>) -> Div {
@@ -85,6 +86,31 @@ pub(crate) fn colour_row(
     Some(row)
 }
 
+/// Returns a slider row: `label` in its column, then `slider`, then `value` right-aligned in
+/// its own column, so the label, slider ends and values of every slider row line up.
+pub(crate) fn slider_row(
+    label: &'static str,
+    slider: impl IntoElement,
+    value: SharedString,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let control = div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .child(div().flex_1().child(slider))
+        .child(
+            Face::Data
+                .apply(div(), cx)
+                .flex_shrink_0()
+                .w(px(VALUE_WIDTH))
+                .text_color(pal(cx).text)
+                .text_right()
+                .child(value),
+        );
+    row(label, control, cx)
+}
+
 /// Returns the slider row of step parameter `spec`, showing its value at the right.
 fn steps(
     (screen, spec, value): (&Lights, &ParamSpec, u8),
@@ -92,27 +118,19 @@ fn steps(
     cx: &Context<'_, Lights>,
 ) -> Option<Div> {
     let found = screen.steps.iter().find(|step| step.id == spec.id())?;
-    let (state, focus) = (&found.state, &found.focus);
-    let control = div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_8)
-        .child(div().flex_1().child(slider(
-            (state, focus),
-            spec.label,
-            screen.accent,
-            window,
-            cx,
-        )))
-        .child(
-            Face::Data
-                .apply(div(), cx)
-                .w(px(VALUE_WIDTH))
-                .text_color(pal(cx).text)
-                .text_right()
-                .child(SharedString::from(value.to_string())),
-        );
-    Some(row(spec.label, control, cx))
+    let control = slider(
+        (&found.state, &found.focus),
+        spec.label,
+        screen.accent,
+        window,
+        cx,
+    );
+    Some(slider_row(
+        spec.label,
+        control,
+        value.to_string().into(),
+        cx,
+    ))
 }
 
 /// Returns the directions a select offers while the effect runs as `run` says: every one

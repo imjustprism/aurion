@@ -261,18 +261,13 @@ fn colours(
     .children(others)
 }
 
-/// Returns the brightness value shown beside its header.
-fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let value: SharedString = match screen.shown(cx).brightness {
+/// Returns the brightness value shown at the end of its row.
+fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> SharedString {
+    match screen.shown(cx).brightness {
         Shared::Same(level) => format!("{}%", level.percent()).into(),
         Shared::Mixed => "Mixed".into(),
         Shared::None => "\u{2014}".into(),
-    };
-    Face::Data
-        .apply(div(), cx)
-        .text_color(pal(cx).text)
-        .child(value)
-        .into_any_element()
+    }
 }
 
 /// Returns the Lighting tab for the selected row, or one line when it cannot be set here.
@@ -312,6 +307,7 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             window,
             cx,
         ));
+    let brightness = params::slider_row("Brightness", slider, brightness_value(screen, cx), cx);
     let shown = screen.shown(cx);
     let chosen = match (shown.effect, shown.params) {
         (Shared::Same(effect), Shared::Same(params)) => Some((effect, params)),
@@ -339,12 +335,12 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .children(colour)
         .children(options)
         .child(divider(cx))
-        .child(section(
-            "Brightness",
-            Some(brightness_value(screen, cx)),
-            slider,
-            cx,
-        ))
+        .child(
+            div()
+                .px(theme::SPACE_12)
+                .py(theme::SPACE_8 + theme::SPACE_2)
+                .child(brightness),
+        )
         .children(apply_to(screen, cx))
 }
 
