@@ -1,5 +1,5 @@
-//! The UI preferences kept between runs: the theme, the docks, LED animation, the open tabs and
-//! page, and where the window was.
+//! The UI preferences kept between runs: the theme, the docks, LED animation, the page shown,
+//! and where the window was.
 //!
 //! They live in one TOML file in the per-user config folder. The file is untrusted: it is read
 //! capped, every value is checked and held to its range, and a value that is not one is left at
@@ -26,14 +26,12 @@ use crate::nav::Nav;
 use crate::pages::layout::units;
 use crate::palette::SYSTEM;
 use crate::theme;
-use crate::workspace::{Doc, Row, Tabs};
+use crate::workspace::{Doc, Row};
 
 /// The preference file's name in the config folder.
 pub(crate) const FILE: &str = "preferences.toml";
 /// The most bytes the preference file may have.
 const MAX_BYTES: usize = 64 * 1024;
-/// The most tabs reopened; the rest of a longer list is dropped.
-const MAX_TABS: usize = 32;
 /// The most characters of a theme name kept, past the longest a theme may have.
 const MAX_THEME_CHARS: usize = 64;
 /// How long after the last change the file is written.
@@ -87,10 +85,8 @@ pub(crate) struct Prefs {
     pub(crate) right_tab: RightTab,
     /// The left dock's navigation tab.
     pub(crate) nav: Nav,
-    /// The open tabs, left to right; checked against the devices when applied.
-    pub(crate) tabs: Vec<Doc>,
-    /// The active tab.
-    pub(crate) active: Doc,
+    /// The page shown; checked against the devices when applied.
+    pub(crate) page: Doc,
     /// Where the window was; checked against the displays when the window opens.
     pub(crate) window: Option<WindowPlace>,
     /// The name of the profile shown; applied again at start when it is still on offer.
@@ -114,8 +110,7 @@ impl Default for Prefs {
             right: open_dock(theme::RIGHT_DOCK),
             right_tab: RightTab::Lighting,
             nav: Nav::Devices,
-            tabs: vec![Doc::Lights(Pick::All)],
-            active: Doc::Lights(Pick::All),
+            page: Doc::Lights(Pick::All),
             window: None,
             profile: None,
         }
@@ -186,16 +181,6 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
         .parse()
         .map_err(|error: toml::de::Error| PrefsError::Parse(error.message().to_owned()))?;
     let defaults = Prefs::default();
-    let tabs: Vec<Doc> = table
-        .get("tabs")
-        .and_then(Value::as_array)
-        .map(|tabs| {
-            tabs.iter()
-                .take(MAX_TABS)
-                .filter_map(|tab| tab.as_str().and_then(doc_of))
-                .collect()
-        })
-        .unwrap_or(defaults.tabs);
     Ok(Prefs {
         theme: text_of(&table, "theme")
             .filter(|name| name.chars().count() <= MAX_THEME_CHARS)
@@ -205,10 +190,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
         right: dock(table.get("right"), theme::RIGHT_DOCK, defaults.right),
         right_tab: word_of(&table, "right_tab").unwrap_or(defaults.right_tab),
         nav: word_of(&table, "nav").unwrap_or(defaults.nav),
-        tabs,
-        active: text_of(&table, "active_tab")
+        page: text_of(&table, "page")
             .and_then(doc_of)
-            .unwrap_or(defaults.active),
+            .unwrap_or(defaults.page),
         window: table.get("window").and_then(window_place),
         profile: text_of(&table, "profile")
             .and_then(|name| names::checked(name).ok())
@@ -292,7 +276,7 @@ pub(crate) fn on_screen(place: WindowPlace, displays: &[Bounds<Pixels>]) -> Opti
         .then_some(place)
 }
 
-/// Returns the word the file writes for tab `doc`.
+/// Returns the word the file writes for page `doc`.
 fn doc_word(doc: Doc) -> String {
     match doc {
         Doc::Lights(Pick::All) => "all".to_owned(),
@@ -304,7 +288,7 @@ fn doc_word(doc: Doc) -> String {
     }
 }
 
-/// Returns the tab the file's word `text` names, or `None` when it names none.
+/// Returns the page the file's word `text` names, or `None` when it names none.
 fn doc_of(text: &str) -> Option<Doc> {
     match text.split_once(':') {
         Some(("device", id)) if id.bytes().all(|byte| byte.is_ascii_digit()) => id
@@ -341,9 +325,7 @@ pub(crate) fn to_toml(prefs: &Prefs) -> Result<String, toml::ser::Error> {
     table.insert("motion".to_owned(), word(prefs.motion).into());
     table.insert("nav".to_owned(), word(prefs.nav).into());
     table.insert("right_tab".to_owned(), word(prefs.right_tab).into());
-    let tabs = prefs.tabs.iter().map(|doc| doc_word(*doc).into()).collect();
-    table.insert("tabs".to_owned(), Value::Array(tabs));
-    table.insert("active_tab".to_owned(), doc_word(prefs.active).into());
+    table.insert("page".to_owned(), doc_word(prefs.page).into());
     table.insert("left".to_owned(), dock(prefs.left));
     table.insert("right".to_owned(), dock(prefs.right));
     if let Some(name) = &prefs.profile {
@@ -419,8 +401,7 @@ impl Lights {
             right: self.right,
             right_tab: self.right_tab,
             nav: self.nav,
-            tabs: self.tabs.docs().to_vec(),
-            active: self.tabs.active(),
+            page: self.doc,
             window: Some(WindowPlace { bounds, state }),
             profile: self
                 .shelf
@@ -430,9 +411,9 @@ impl Lights {
         }
     }
 
-    /// Shows what `prefs` keep: the theme, the docks, LED animation and the tabs; a tab whose
-    /// device is gone is dropped, and a theme no longer on offer is reported and left at the
-    /// default.
+    /// Shows what `prefs` keep: the theme, the docks, LED animation and the page; a page whose
+    /// device is gone gives All lights, and a theme no longer on offer is reported and left at
+    /// the default.
     pub(crate) fn restore(
         &mut self,
         prefs: &Prefs,
@@ -463,17 +444,19 @@ impl Lights {
         self.right_fade = settled(self.right);
         self.right_tab = prefs.right_tab;
         self.nav = prefs.nav;
-        let list = self.model.read(cx);
-        let here = |doc: &Doc| match doc {
-            Doc::Lights(Pick::Device(id)) => list.get(*id).is_some(),
+        let here = match prefs.page {
+            Doc::Lights(Pick::Device(id)) => self.model.read(cx).get(id).is_some(),
             Doc::Lights(Pick::All)
             | Doc::Effects
             | Doc::Effect(_)
             | Doc::Layout
             | Doc::Settings => true,
         };
-        let tabs = prefs.tabs.iter().copied().filter(here);
-        self.tabs = Tabs::restored(tabs, prefs.active);
+        self.doc = if here {
+            prefs.page
+        } else {
+            Doc::Lights(Pick::All)
+        };
         if let Some(id) = prefs
             .profile
             .as_deref()
@@ -481,7 +464,7 @@ impl Lights {
         {
             self.pick_profile(id, window, cx);
         }
-        match self.tabs.active() {
+        match self.doc {
             Doc::Lights(Pick::Device(id)) => self.select(Row::Device(id), window, cx),
             Doc::Lights(Pick::All)
             | Doc::Effects
@@ -565,13 +548,7 @@ mod tests {
             },
             right_tab: RightTab::Details,
             nav: Nav::Layout,
-            tabs: vec![
-                Doc::Lights(Pick::All),
-                Doc::Lights(Pick::Device(DeviceId::new(2))),
-                Doc::Effect(EffectKind::ColourCycle),
-                Doc::Layout,
-            ],
-            active: Doc::Effect(EffectKind::ColourCycle),
+            page: Doc::Effect(EffectKind::ColourCycle),
             window: Some(WindowPlace {
                 bounds: Bounds::new(point(px(-1200.), px(40.)), size(px(1300.), px(800.))),
                 state: WindowState::Maximised,
@@ -599,9 +576,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Checks hostile values: widths held to each dock's range, an unknown word, a float, a
-    /// negative or huge tab and too many tabs left at or cut to what is allowed, and unknown
-    /// keys passed over.
+    /// Checks hostile values: widths held to each dock's range, an unknown word, a float and a
+    /// page that names nothing left at or held to what is allowed, and unknown keys passed over.
     ///
     /// # Panics
     ///
@@ -610,11 +586,9 @@ mod tests {
     fn hostile_values_are_held_or_dropped() {
         let text = format!(
             "glow = true\nmotion = \"fast\"\nnav = 7\ntheme = \"{long}\"\n\
-             tabs = [\"device:-1\", \"device:99999999999\", \"effect:glow\", \"layout\", {many}]\n\
-             active_tab = \"device:\"\n\
+             page = \"device:\"\n\
              [left]\nwidth = 0\nshown = \"closed\"\n[right]\nwidth = 100000\nshown = 1\n",
             long = "a".repeat(65),
-            many = vec!["\"settings\""; 40].join(", "),
         );
         let prefs = parse(text.as_bytes()).unwrap();
         let defaults = Prefs::default();
@@ -624,9 +598,7 @@ mod tests {
         assert_eq!(prefs.right.shown, Shown::Open);
         assert_eq!((prefs.motion, prefs.nav), (Motion::Full, Nav::Devices));
         assert_eq!(prefs.theme, "Dark");
-        assert_eq!(prefs.active, defaults.active);
-        assert_eq!(prefs.tabs.first(), Some(&Doc::Layout));
-        assert_eq!(prefs.tabs.len(), MAX_TABS - 3);
+        assert_eq!(prefs.page, defaults.page);
         let float = parse(b"[left]\nwidth = 250.5\n").unwrap();
         assert_eq!(float.left.width, defaults.left.width);
     }
@@ -667,6 +639,22 @@ mod tests {
                 .window,
             None
         );
+    }
+
+    /// Checks a file written before the tab bar went: its tab list and active tab are passed
+    /// over without an error, the page left at its default, and the rest still read.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_file_from_the_tab_bar_days_still_loads() {
+        let old = b"theme = \"Light\"\ntabs = [\"all\", \"device:2\", \"effect:wave\"]\n\
+                    active_tab = \"effect:wave\"\nnav = \"layout\"\n";
+        let prefs = parse(old).unwrap();
+        assert_eq!(prefs.theme, "Light");
+        assert_eq!(prefs.nav, Nav::Layout);
+        assert_eq!(prefs.page, Doc::Lights(Pick::All));
     }
 
     /// Checks files that cannot be used: a missing one gives the defaults quietly; a truncated,
@@ -734,18 +722,21 @@ mod tests {
         assert_eq!(config_dir(given(Vec::new())), None);
     }
 
-    /// Checks tab words: each tab back from its word, and words that name no tab refused.
+    /// Checks page words: each page back from its word, and words that name no page refused.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn tabs_have_words() {
-        for doc in changed()
-            .tabs
-            .into_iter()
-            .chain([Doc::Effects, Doc::Settings])
-        {
+    fn pages_have_words() {
+        for doc in [
+            Doc::Lights(Pick::All),
+            Doc::Lights(Pick::Device(DeviceId::new(2))),
+            Doc::Effect(EffectKind::ColourCycle),
+            Doc::Layout,
+            Doc::Effects,
+            Doc::Settings,
+        ] {
             assert_eq!(doc_of(&doc_word(doc)), Some(doc));
         }
         for word in [

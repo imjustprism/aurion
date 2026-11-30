@@ -369,7 +369,7 @@ pub(crate) fn check_slot(chosen: Selection, cx: &App) -> Div {
 /// opening its tab.
 pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let colour = strip_ink(screen, cx);
-    let active = screen.tabs.active();
+    let active = screen.doc;
     let shown = screen.shown(cx).effect;
     div()
         .flex()

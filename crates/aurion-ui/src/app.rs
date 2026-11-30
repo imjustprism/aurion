@@ -42,7 +42,7 @@ use crate::palette::{self, Palette, ThemeId, Themes, pal};
 use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
 use crate::setup::SetupForm;
-use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
+use crate::workspace::{Direction, Doc, Row, rows, step};
 use crate::{centre, finder, left, lists, right, sample, status, theme, titlebar};
 use strum::{IntoStaticStr, VariantArray};
 
@@ -260,8 +260,8 @@ pub(crate) struct Lights {
     pub(crate) live: Board,
     /// The left dock's navigation tab.
     pub(crate) nav: Nav,
-    /// The open tabs in the centre.
-    pub(crate) tabs: Tabs,
+    /// The page the centre shows.
+    pub(crate) doc: Doc,
     /// The selected row of the devices tree; the right dock acts on it.
     pub(crate) row: Row,
     /// The devices whose zones show in the tree.
@@ -456,7 +456,7 @@ impl Lights {
             model,
             live,
             nav: defaults.nav,
-            tabs: Tabs::default(),
+            doc: Doc::Lights(Pick::All),
             row: Row::All,
             left: defaults.left,
             right: defaults.right,
@@ -557,7 +557,8 @@ impl Lights {
     }
 
     /// Goes to navigation tab `nav`: shows its list, opening the left dock from its rail for
-    /// the devices and effects lists, and opens the effects, layout and settings pages.
+    /// the devices and effects lists, and shows its page: the selected lights, the effects,
+    /// the layout or the settings.
     pub(crate) fn go_to(&mut self, nav: Nav, cx: &mut Context<'_, Self>) {
         self.show_nav(nav, cx);
         match nav {
@@ -565,66 +566,30 @@ impl Lights {
                 if self.left.shown == Shown::Closed {
                     self.toggle_dock(Side::Left, cx);
                 }
-                if nav == Nav::Effects {
-                    self.open_doc(Doc::Effects, cx);
-                }
+                let page = match nav {
+                    Nav::Effects => Doc::Effects,
+                    Nav::Devices | Nav::Layout | Nav::Settings => Doc::Lights(self.row.pick()),
+                };
+                self.open_doc(page, cx);
             }
             Nav::Layout => self.open_doc(Doc::Layout, cx),
             Nav::Settings => self.open_doc(Doc::Settings, cx),
         }
     }
 
-    /// Opens or focuses `doc` in the centre.
+    /// Shows page `doc` in the centre.
     pub(crate) fn open_doc(&mut self, doc: Doc, cx: &mut Context<'_, Self>) {
-        self.tabs.open(doc);
+        self.doc = doc;
         cx.notify();
     }
 
-    /// Closes centre tab `index`; the tree follows the tab that becomes active.
-    pub(crate) fn close_doc(
-        &mut self,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.tabs.close(index);
-        self.follow_tab(window, cx);
-        cx.notify();
-    }
-
-    /// Goes back (`Direction::Up`) or forward through the tabs shown; the tree follows.
-    pub(crate) fn walk_history(
-        &mut self,
-        direction: Direction,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let moved = match direction {
-            Direction::Up => self.tabs.go_back(),
-            Direction::Down => self.tabs.go_forward(),
-        };
-        if moved {
-            self.follow_tab(window, cx);
-            cx.notify();
-        }
-    }
-
-    /// Selects the tree row the active tab shows, so the docks never act on lights other than
-    /// the stage's.
-    fn follow_tab(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let row = self.row.following(self.tabs.active());
-        if row != self.row {
-            self.select(row, window, cx);
-        }
-    }
-
-    /// Selects tree row `row`, opens its device's tab, and shows its lighting in the right dock;
+    /// Selects tree row `row`, shows its lights' stage, and its lighting in the right dock;
     /// a device that needs setup opens the LED count form.
     pub(crate) fn select(&mut self, row: Row, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.row = row;
         self.apply_to = ApplyTo::ThisDevice;
         let pick = row.pick();
-        self.tabs.open(Doc::Lights(pick));
+        self.doc = Doc::Lights(pick);
         let pending = match pick {
             Pick::All => None,
             Pick::Device(id) => {
@@ -753,7 +718,7 @@ impl Lights {
         if self.row.pick() != Pick::Device(id) {
             self.select(Row::Device(id), window, cx);
         }
-        self.tabs.open(Doc::Lights(Pick::Device(id)));
+        self.doc = Doc::Lights(Pick::Device(id));
         self.setup = Some(SetupForm::new(self, id, window, cx));
         cx.notify();
     }

@@ -1,12 +1,9 @@
-//! The centre of the workspace: the tab bar with back and forward, the breadcrumb row with its
-//! toggles, and the active tab's body.
+//! The centre of the workspace: the page's header with its toggles, and the page's body.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use std::path::Path;
@@ -14,179 +11,28 @@ use std::path::Path;
 use aurion_proto::DeviceList;
 
 use crate::app::{Lights, Motion, RightTab, Shown};
-use crate::icons::icon;
 use crate::kit::icon_button::icon_button;
-use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
-use crate::model::{self, Pick, kind_icon};
+use crate::model::{self, Pick};
 use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::{Direction, Doc, Row};
+use crate::workspace::{Doc, Row};
 use crate::{left, pages};
 
-/// The narrowest a tab shrinks to when the bar is full.
-const TAB_MIN: f32 = 96.;
-
-/// Returns a tab's title and icon.
-fn label(doc: Doc, list: &DeviceList) -> (String, IconName) {
+/// Returns a page's title.
+fn title(doc: Doc, list: &DeviceList) -> String {
     match doc {
-        Doc::Lights(Pick::All) => ("All lights".to_owned(), Nav::Devices.icon()),
-        Doc::Lights(Pick::Device(id)) => list.get(id).map_or_else(
-            || ("Device".to_owned(), Nav::Devices.icon()),
-            |device| (model::friendly_name(device), kind_icon(device.kind)),
-        ),
-        Doc::Effects => (Nav::Effects.name().to_owned(), Nav::Effects.icon()),
-        Doc::Effect(effect) => (effect.name().to_owned(), Nav::Effects.icon()),
-        Doc::Layout => (Nav::Layout.name().to_owned(), Nav::Layout.icon()),
-        Doc::Settings => (Nav::Settings.name().to_owned(), Nav::Settings.icon()),
+        Doc::Lights(Pick::All) => "All lights".to_owned(),
+        Doc::Lights(Pick::Device(id)) => list
+            .get(id)
+            .map_or_else(|| "Device".to_owned(), model::friendly_name),
+        Doc::Effects => Nav::Effects.name().to_owned(),
+        Doc::Effect(effect) => effect.name().to_owned(),
+        Doc::Layout => Nav::Layout.name().to_owned(),
+        Doc::Settings => Nav::Settings.name().to_owned(),
     }
-}
-
-/// Returns the close button of tab `index`, in tab group `group`: the kit's icon button,
-/// always shown on the active tab, on the others while the pointer is over the tab or the
-/// keyboard is on the button.
-fn close_button(
-    screen: &Lights,
-    (index, active, group): (usize, bool, SharedString),
-    cx: &Context<'_, Lights>,
-) -> impl IntoElement {
-    let key = ElementId::NamedInteger("tab-close".into(), u64::try_from(index).unwrap_or(0));
-    icon_button(
-        key,
-        (IconName::Close, theme::SMALL_ICON, Tip::new("Close tab")),
-        Selection::Unselected,
-        screen,
-        cx,
-    )
-    .size(theme::ICON)
-    .when(!active, |close| {
-        close
-            .opacity(0.)
-            .group_hover(group, |style| style.opacity(1.))
-            .focus_visible(|style| style.opacity(1.))
-    })
-    .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-        cx.stop_propagation();
-        this.close_doc(index, win, cx);
-    }))
-}
-
-/// Returns tab `index` showing `doc`: active on the centre's fill in bright text, others on
-/// the panel fill in dim text; a close button shows on hover for every tab but `All lights`.
-fn tab(screen: &Lights, index: usize, doc: Doc, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let active = screen.tabs.active() == doc;
-    let (title, glyph) = label(doc, screen.model.read(cx));
-    let group: SharedString = format!("tab-{index}").into();
-    let close = doc
-        .closable()
-        .then(|| close_button(screen, (index, active, group.clone()), cx));
-    let key = ElementId::NamedInteger("tab".into(), u64::try_from(index).unwrap_or(0));
-    let (tab, level) = lit(
-        div().id(key.clone()),
-        &key,
-        Selection::of(&doc, &screen.tabs.active()),
-        screen,
-        cx,
-    );
-    Face::Ui
-        .apply(tab, cx)
-        .group(group)
-        .relative()
-        .flex()
-        .min_w(px(TAB_MIN))
-        .items_center()
-        .gap(theme::SPACE_6)
-        .h_full()
-        .pl(theme::SPACE_12)
-        .pr(theme::SPACE_8)
-        .border_r(theme::HAIRLINE)
-        .border_color(pal(cx).border)
-        .cursor_pointer()
-        .map(|tab| {
-            if active {
-                tab.bg(pal(cx).center)
-            } else {
-                tab.border_b(theme::HAIRLINE)
-            }
-        })
-        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| match doc {
-            Doc::Lights(pick) => {
-                let row = match pick {
-                    Pick::All => Row::All,
-                    Pick::Device(id) => Row::Device(id),
-                };
-                this.select(row, win, cx);
-            }
-            Doc::Effects | Doc::Effect(_) | Doc::Layout | Doc::Settings => this.open_doc(doc, cx),
-        }))
-        .child(
-            div()
-                .text_color(icon_ink(level, cx))
-                .child(icon(glyph, theme::ICON)),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(label_ink(level, cx))
-                .child(title),
-        )
-        .child(div().w(theme::ICON).children(close))
-}
-
-/// Returns the tab bar: back and forward, then the open tabs, left-aligned.
-fn tab_bar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let walk = |id: &'static str, glyph: IconName, name: &'static str, direction: Direction| {
-        icon_button(
-            id,
-            (glyph, theme::ICON, Tip::new(name)),
-            Selection::Unselected,
-            screen,
-            cx,
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-            this.walk_history(direction, win, cx);
-        }))
-    };
-    let tabs = screen
-        .tabs
-        .docs()
-        .iter()
-        .enumerate()
-        .map(|(index, doc)| tab(screen, index, *doc, cx));
-    div()
-        .flex()
-        .flex_shrink_0()
-        .h(theme::TAB_BAR)
-        .overflow_hidden()
-        .bg(pal(cx).panel)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::SPACE_2)
-                .px(theme::SPACE_4)
-                .border_b(theme::HAIRLINE)
-                .border_r(theme::HAIRLINE)
-                .border_color(pal(cx).border)
-                .child(walk("back", IconName::ArrowLeft, "Go back", Direction::Up))
-                .child(walk(
-                    "forward",
-                    IconName::ArrowRight,
-                    "Go forward",
-                    Direction::Down,
-                )),
-        )
-        .children(tabs)
-        .child(
-            div()
-                .flex_1()
-                .h_full()
-                .border_b(theme::HAIRLINE)
-                .border_color(pal(cx).border),
-        )
 }
 
 /// Returns `count` LEDs in words, or that they are not set when unknown.
@@ -197,9 +43,10 @@ fn leds(count: Option<usize>) -> String {
     )
 }
 
-/// Returns what the breadcrumb row says about `doc` with tree row `row` selected: what its
-/// tab does not, such as how many devices and LEDs it shows, a device's model, or where the
-/// preferences are `saved`.
+/// Returns what the header says under the title of `doc`, with tree row `row` selected.
+///
+/// It says what the title does not, such as how many devices and LEDs it shows, a device's
+/// model, or where the preferences are `saved`.
 fn crumb(doc: Doc, row: Row, list: &DeviceList, saved: Option<&Path>) -> String {
     let devices = model::counted(list.devices().len(), "device", "devices");
     match doc {
@@ -247,8 +94,8 @@ fn crumb(doc: Doc, row: Row, list: &DeviceList, saved: Option<&Path>) -> String 
     }
 }
 
-/// Returns the breadcrumb row: what the tab does not say at the left, the details and animation toggles at the
-/// right.
+/// Returns the page's header: its title and what the title does not say at the left, the
+/// details and animation toggles at the right.
 fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let details = Selection::of(
         &(screen.right.shown, screen.right_tab),
@@ -259,7 +106,7 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(theme::SPACE_2)
+        .gap(theme::SPACE_8)
         .h(theme::TOOLBAR)
         .pl(theme::SPACE_12)
         .pr(theme::SPACE_4)
@@ -267,13 +114,19 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .border_b(theme::HAIRLINE)
         .border_color(pal(cx).border)
         .child(
+            Face::Strong
+                .apply(div(), cx)
+                .flex_shrink_0()
+                .child(title(screen.doc, screen.model.read(cx))),
+        )
+        .child(
             Face::Small
                 .apply(div(), cx)
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .child(crumb(
-                    screen.tabs.active(),
+                    screen.doc,
                     screen.row,
                     screen.model.read(cx),
                     screen.saver.path(),
@@ -307,26 +160,26 @@ fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         )
 }
 
-/// Returns the size of the active tab's body in `window`: the window less the docks and their
-/// edges, the titlebar, the tab bar, the breadcrumb row and the status bar.
+/// Returns the size of the page's body in `window`: the window less the docks and their
+/// edges, the titlebar, the header and the status bar.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
     let right = crate::right::room(screen);
     let left = f32::from(left::width(screen)) + 1.;
-    let chrome = theme::TITLEBAR + theme::TAB_BAR + theme::TOOLBAR + theme::STATUS_BAR;
+    let chrome = theme::TITLEBAR + theme::TOOLBAR + theme::STATUS_BAR;
     (
         f32::from(viewport.width) - left - right,
         f32::from(viewport.height - chrome),
     )
 }
 
-/// Returns the centre: tab bar, breadcrumb row and the active tab's body.
+/// Returns the centre: the page's header and body.
 pub(crate) fn centre(
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
-    let body: AnyElement = match screen.tabs.active() {
+    let body: AnyElement = match screen.doc {
         Doc::Lights(pick) => pages::stage::stage(screen, pick, window, cx),
         Doc::Effects => pages::effects::list(screen, cx),
         Doc::Effect(effect) => pages::effects::doc(screen, effect, cx),
@@ -339,7 +192,6 @@ pub(crate) fn centre(
         .flex_1()
         .min_w_0()
         .h_full()
-        .child(tab_bar(screen, cx))
         .child(toolbar(screen, cx))
         .child(
             div()
@@ -411,7 +263,7 @@ mod tests {
                 .map(|effect| Doc::Effect(*effect)),
         );
         for doc in docs {
-            let (title, _) = label(doc, &list);
+            let title = title(doc, &list);
             assert!(!at(doc, Row::All).starts_with(&title), "{title}");
         }
         assert_eq!(
