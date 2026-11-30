@@ -48,7 +48,7 @@ fn label(zone: &Zone, cx: &App) -> Div {
     Face::Small
         .apply(div(), cx)
         .h(px(LINE))
-        .text_color(theme::STAGE_LABEL)
+        .text_color(pal(cx).text_3)
         .child(zone.name().to_owned())
 }
 

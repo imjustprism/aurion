@@ -36,14 +36,6 @@ pub(crate) const STAGE_LINE: Rgba = Rgba {
     b: 58. / 255.,
     a: 1.,
 };
-/// A zone's name under its drawing on the always-dark stage, in every theme: the Dark theme's
-/// third text colour, 5.9:1 on the stage. `#8F8F8F`.
-pub(crate) const STAGE_LABEL: Rgba = Rgba {
-    r: 143. / 255.,
-    g: 143. / 255.,
-    b: 143. / 255.,
-    a: 1.,
-};
 
 /// The family for every word.
 pub(crate) const SANS: &str = "IBM Plex Sans";

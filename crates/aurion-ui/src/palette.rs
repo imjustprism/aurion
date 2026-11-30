@@ -569,7 +569,7 @@ mod tests {
                 assert!(ratio >= 4.5, "{} {name}: {ratio}", theme.name);
             }
             let label = contrast(
-                colour::from_rgba(crate::theme::STAGE_LABEL),
+                colour::from_rgba(stage_palette(&palette).text_3),
                 colour::from_rgba(palette.stage),
             );
             assert!(label >= 4.5, "{} stage label: {label}", theme.name);
