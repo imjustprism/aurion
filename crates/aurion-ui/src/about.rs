@@ -30,13 +30,14 @@ fn mark_ink(palette: &Palette) -> Rgba {
     stage_palette(palette).text
 }
 
-/// Returns the About page: the banner, the app's mark and name, then each fact as a key and
-/// its value, with no line on what it is.
-pub(crate) fn page(cx: &Context<'_, Lights>) -> AnyElement {
+/// Returns the About page of `screen`: the banner, the app's mark and name, then each fact as a
+/// key and its value, with no line on what it is.
+pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let (width, height) = art::ABOUT_SIZE;
     let facts = Setting::VARIANTS.iter().filter_map(|setting| {
         let (category, title, _) = setting.facts();
-        let value = fact(*setting).filter(|_| category == Category::About)?;
+        let value =
+            fact(*setting, screen.service.link()).filter(|_| category == Category::About)?;
         Some(
             Face::Ui
                 .apply(div(), cx)

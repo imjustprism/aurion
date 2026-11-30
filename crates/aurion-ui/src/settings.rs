@@ -34,6 +34,7 @@ use crate::material::{self, Material, SeeThrough, Transparency};
 use crate::palette::{SYSTEM, pal};
 use crate::prefs::Saving;
 use crate::selection::Selection;
+use crate::service::{self, Link};
 use crate::theme::{self, Face};
 use crate::titlebar::window_button;
 
@@ -514,18 +515,23 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
         | Setting::Interface
         | Setting::Fonts
         | Setting::Icons
-        | Setting::Devices => value(fact(setting).unwrap_or_default().into()),
+        | Setting::Devices => value(
+            fact(setting, screen.service.link())
+                .unwrap_or_default()
+                .into(),
+        ),
     }
 }
 
-/// Returns the value of an About fact, or `None` for a setting with a control.
-pub(crate) const fn fact(setting: Setting) -> Option<&'static str> {
+/// Returns the value of an About fact while the devices come as `link` says, or `None` for a
+/// setting with a control.
+pub(crate) const fn fact(setting: Setting, link: &Link) -> Option<&'static str> {
     match setting {
         Setting::Version => Some(env!("CARGO_PKG_VERSION")),
         Setting::Interface => Some("GPUI through gpui-kit 0.11.0"),
         Setting::Fonts => Some("IBM Plex Sans and Mono, OFL 1.1"),
         Setting::Icons => Some("Drawn for Aurion; the toolkit's own: Lucide, ISC"),
-        Setting::Devices => Some("Samples"),
+        Setting::Devices => Some(service::source(link)),
         Setting::Theme
         | Setting::Material
         | Setting::Transparency
@@ -662,7 +668,7 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
         .h_full()
         .overflow_y_scroll();
     if page_of(screen.settings.category, query) == Shows::About {
-        return column.child(about::page(cx));
+        return column.child(about::page(screen, cx));
     }
     let groups = shown(screen.settings.category, query);
     let none = groups.is_empty().then(|| {
@@ -855,8 +861,12 @@ mod tests {
         assert_eq!(page_of(Category::About, " "), Shows::About);
         assert_eq!(page_of(Category::About, "font"), Shows::Rows);
         assert_eq!(page_of(Category::General, ""), Shows::Rows);
-        assert_eq!(fact(Setting::Devices), Some("Samples"));
-        assert_eq!(fact(Setting::Theme), None);
+        assert_eq!(fact(Setting::Devices, &Link::Samples), Some("Samples"));
+        assert_eq!(
+            fact(Setting::Devices, &Link::Connected),
+            Some("The lighting service")
+        );
+        assert_eq!(fact(Setting::Theme, &Link::Samples), None);
     }
 
     /// Checks what a hover redraws: only the settings window when it is in it, else the app.

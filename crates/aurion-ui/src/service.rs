@@ -55,6 +55,16 @@ pub(crate) enum Link {
     Failed(String),
 }
 
+/// Returns where the devices come from as Settings > About says it.
+pub(crate) const fn source(link: &Link) -> &'static str {
+    match link {
+        Link::Samples => "Samples",
+        Link::Connecting => "The lighting service, connecting",
+        Link::Connected => "The lighting service",
+        Link::Failed(_) => "The lighting service, not reachable",
+    }
+}
+
 /// Why the link to the service ended.
 #[derive(Debug, thiserror::Error)]
 enum LinkError {
