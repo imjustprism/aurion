@@ -1,14 +1,15 @@
 //! The dither art the app shows: on the stage while no device is connected, and at the top of
 //! the settings window's About.
 //!
-//! Each picture is a bundled PNG of whole-pixel dots, decoded once and shown at its own size,
-//! never scaled, so its dots stay whole. They are made by `target/dither-art/make.py`.
+//! Each picture is a bundled PNG of whole-pixel dots, decoded once and laid out at its own size
+//! in logical pixels, so at 100% display scale every dot is one device pixel; on a display
+//! scaled past that, the window scales the picture with everything else and its dots soften.
 
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Image, ImageFormat};
 
-/// The empty stage's picture: rings swept by a scan, 480 px square.
+/// The empty stage's picture: rings swept by a scan, [`EMPTY_SIDE`] px square.
 static EMPTY: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
@@ -16,7 +17,7 @@ static EMPTY: LazyLock<Arc<Image>> = LazyLock::new(|| {
     ))
 });
 
-/// The About banner: a ring of light, 960 by 320 px.
+/// The About banner: a ring of light, [`ABOUT_SIZE`] px.
 static ABOUT: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
@@ -24,8 +25,9 @@ static ABOUT: LazyLock<Arc<Image>> = LazyLock::new(|| {
     ))
 });
 
-/// The empty stage picture's side, in pixels.
-pub(crate) const EMPTY_SIDE: f32 = 480.;
+/// The empty stage picture's side, in pixels: small enough that it and the stage's padding fit
+/// the stage at the minimum window with both panels open.
+pub(crate) const EMPTY_SIDE: f32 = 428.;
 /// The About banner's size, in pixels.
 pub(crate) const ABOUT_SIZE: (f32, f32) = (960., 320.);
 
@@ -41,6 +43,8 @@ pub(crate) fn about() -> Arc<Image> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     /// Returns the width and height a PNG's header gives.
     fn png_size(bytes: &[u8]) -> (u32, u32) {
         let word = |at: usize| {
@@ -49,21 +53,25 @@ mod tests {
         (word(16), word(20))
     }
 
-    /// Checks that the bundled pictures are the sizes the views show them at, so none is
-    /// scaled.
+    /// Checks that the bundled pictures are the sizes the views lay them out at, so none is
+    /// scaled at 100% display scale.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn the_pictures_are_shown_at_their_own_size() {
+        let real = |(width, height): (u32, u32)| {
+            let side = |value: u32| f32::from(u16::try_from(value).unwrap());
+            (side(width), side(height))
+        };
         assert_eq!(
-            png_size(include_bytes!("../assets/art/empty-panel.png")),
-            (480, 480)
+            real(png_size(include_bytes!("../assets/art/empty-panel.png"))),
+            (EMPTY_SIDE, EMPTY_SIDE)
         );
         assert_eq!(
-            png_size(include_bytes!("../assets/art/hero-banner.png")),
-            (960, 320)
+            real(png_size(include_bytes!("../assets/art/hero-banner.png"))),
+            ABOUT_SIZE
         );
     }
 }

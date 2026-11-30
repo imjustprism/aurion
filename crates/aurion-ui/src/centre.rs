@@ -259,7 +259,11 @@ pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
 /// The body runs inside the container (the window less the titlebar, the 4 px frame on the
 /// sides and bottom and the container's hairline), from the sidebar's 1 px edge to the
 /// inspector and from the header down.
-fn body_in((width, height): (f32, f32), (left, right): (f32, f32), header: f32) -> (f32, f32) {
+pub(crate) fn body_in(
+    (width, height): (f32, f32),
+    (left, right): (f32, f32),
+    header: f32,
+) -> (f32, f32) {
     let line = f32::from(theme::HAIRLINE);
     let frame = f32::from(theme::FRAME);
     let sides = 2_f32.mul_add(frame + line, line);

@@ -447,6 +447,16 @@ pub(crate) fn look_again(id: &'static str, cx: &Context<'_, Lights>) -> Button {
     .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.look_again(win, cx)))
 }
 
+/// Returns whether the empty stage's picture and the padding round it fit a stage `area`
+/// across and tall; the text and button under it overlap its sparse foot.
+fn empty_room((width, _): (f32, f32)) -> Room {
+    if PADDING.mul_add(2., art::EMPTY_SIDE) <= width {
+        Room::Fits
+    } else {
+        Room::Scrolls
+    }
+}
+
 /// Returns the stage with no devices: the picture of a scan, the true status under it, and
 /// the one action that looks again.
 fn empty(cx: &Context<'_, Lights>) -> Div {
@@ -623,7 +633,7 @@ pub(crate) fn stage(
     let list = screen.model.read(cx);
     let area = centre::body(screen, window);
     let (content, room) = on_stage(cx, || match pick {
-        _ if list.devices().is_empty() => (empty(cx).into_any_element(), Room::Fits),
+        _ if list.devices().is_empty() => (empty(cx).into_any_element(), empty_room(area)),
         Pick::Device(id) => match list.get(id) {
             Some(device) => alone(screen, device, area, window, cx),
             None => (div().into_any_element(), Room::Fits),
@@ -661,6 +671,28 @@ pub(crate) fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the empty stage at the minimum window with both panels open at their default
+    /// widths: the picture and its padding fit, so nothing is cut unseen; a narrower stage says
+    /// it scrolls.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_empty_picture_fits_the_smallest_stage() {
+        let least = centre::body_in(
+            theme::WINDOW_MIN,
+            (theme::LEFT_DOCK.0, theme::RIGHT_DOCK.0 + 1.),
+            0.,
+        );
+        assert_eq!(least.0, 492.);
+        assert_eq!(empty_room(least), Room::Fits);
+        assert_eq!(
+            empty_room((PADDING.mul_add(2., art::EMPTY_SIDE) - 1., 634.)),
+            Room::Scrolls
+        );
+    }
 
     /// Checks the zone label's colour on the stage: the dark stage palette's in a light theme,
     /// the theme's own in a dark one.
