@@ -529,6 +529,7 @@ dependencies = [
  "aurion-core",
  "aurion-engine",
  "aurion-proto",
+ "embed-resource",
  "gpui-kit",
  "strum",
  "thiserror 2.0.21",

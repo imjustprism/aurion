@@ -211,7 +211,7 @@ pub(crate) const COLOUR_DOT: Pixels = px(10.);
 /// A colour swatch.
 pub(crate) const SWATCH: Pixels = px(16.);
 /// The brand mark.
-pub(crate) const MARK: Pixels = px(12.);
+pub(crate) const MARK: Pixels = px(16.);
 /// The left dock's width: at opening, at least and at most.
 pub(crate) const LEFT_DOCK: (f32, f32, f32) = (248., 200., 420.);
 /// The left dock's width closed to its icon rail.

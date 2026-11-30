@@ -103,7 +103,8 @@ const DRAWN: [(IconName, &[u8]); 30] = [
 
 /// The asset path of the app's mark, drawn in the accent beside its name.
 pub(crate) const MARK: &str = "brand/mark.svg";
-/// The app's mark: a 12 unit ring, one file the owner's chosen mark replaces.
+/// The app's mark, A11: a ring in three arcs, its small master on a 16 unit grid, drawn in
+/// `currentColor`.
 const MARK_SVG: &[u8] = include_bytes!("../assets/mark.svg");
 
 /// Returns the icon drawn for Aurion at asset `path`, if one is.
@@ -289,8 +290,26 @@ mod tests {
         assert!(
             std::str::from_utf8(&mark)
                 .unwrap()
-                .contains(r#"viewBox="0 0 12 12""#)
+                .contains(r#"viewBox="0 0 16 16""#)
         );
+    }
+
+    /// Checks the app icon the build embeds: an icon file with its 16 px and 256 px images,
+    /// named as icon resource 1, the one GPUI loads as the window's icon on Windows.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_app_icon_is_resource_one() {
+        let ico: &[u8] = include_bytes!("../assets/aurion.ico");
+        assert_eq!(ico.get(..4), Some([0_u8, 0, 1, 0].as_slice()));
+        let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
+        let sizes: Vec<u8> = (0..count).map(|entry| ico[6 + 16 * entry]).collect();
+        assert!(sizes.contains(&16), "{sizes:?}");
+        assert!(sizes.contains(&0), "{sizes:?}");
+        let rc = include_str!("../assets/aurion.rc");
+        assert_eq!(rc.trim(), r#"1 ICON "aurion.ico""#);
     }
 
     /// Checks that the icons drawn for Aurion are served on their 16 unit grid in place of

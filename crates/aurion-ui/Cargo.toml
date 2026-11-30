@@ -23,5 +23,11 @@ thiserror.workspace = true
 # this adds no new crate to the build.
 toml = "0.8"
 
+# Embeds the app icon in the Windows executable, where GPUI loads it as the window's icon.
+# embed-resource 3 is already in the lock file through GPUI's own build script, so this adds
+# no new crate.
+[build-dependencies]
+embed-resource = "3"
+
 [lints]
 workspace = true
