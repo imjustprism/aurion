@@ -35,6 +35,7 @@ mod prefs;
 mod profiles;
 mod render;
 mod right;
+mod rings;
 mod sample;
 mod selection;
 mod settings;

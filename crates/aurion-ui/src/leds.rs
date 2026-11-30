@@ -12,7 +12,7 @@ use std::rc::Rc;
 use aurion_core::{Rgb8, layout};
 use aurion_proto::Device;
 use gpui_kit::{
-    BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
+    App, BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
 };
 
 use crate::live::{self, Board, Change, Order};
@@ -221,15 +221,15 @@ pub(crate) fn change(device: &Device) -> Change {
 pub(crate) fn painter(
     live: &Board,
     device: &Device,
-    paint: impl Fn(&Device, Bounds<Pixels>, &mut Window) + 'static,
+    paint: impl Fn(&Device, Bounds<Pixels>, &mut Window, &App) + 'static,
 ) -> Canvas<Order> {
     let id = device.id();
     live::slot(
         live,
         (change(device), Some(id)),
-        Rc::new(move |list, _, bounds, window| {
+        Rc::new(move |list, _, bounds, window, cx| {
             if let Some(found) = list.get(id) {
-                paint(found, bounds, window);
+                paint(found, bounds, window, cx);
             }
         }),
     )
@@ -239,7 +239,7 @@ pub(crate) fn painter(
 /// first LED, or the off slot when it has none.
 pub(crate) fn dot(live: &Board, device: &Device, diameter: Pixels) -> Canvas<Order> {
     let across = f32::from(diameter);
-    painter(live, device, move |device, bounds, window| {
+    painter(live, device, move |device, bounds, window, _| {
         let led = device
             .zones()
             .iter()

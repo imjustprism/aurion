@@ -76,6 +76,19 @@ fn label_ink(palette: &Palette) -> Rgba {
     stage_palette(palette).text_3
 }
 
+/// Returns the drawings of the rings of `zone`'s fans, built once for its layout.
+///
+/// Every fan of a zone has the same rings, so one drawing serves them all; a fan whose LEDs do
+/// not match it, a zone changed under the drawing, is left unlit until the next layout.
+fn fan_art(zone: &Zone) -> hardware::FanArt {
+    let (inner, outer) = zone
+        .topology()
+        .fan_rings(zone.leds())
+        .next()
+        .map_or((0, 0), |(inner, outer)| (inner.len(), outer.len()));
+    hardware::FanArt::new(inner, outer)
+}
+
 /// Returns the row of zone `index` of `device`: its `fans` fans `fan` across side by side, the
 /// port's name at their left when `labels` names it; clicking selects the port.
 fn port(
@@ -89,23 +102,27 @@ fn port(
     let pitch = fan + FAN_GAP;
     let bodies = canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| {
+        move |bounds, (), window, app| {
             for slot in 0..fans {
                 let x = pitch * leds::count_f32(slot);
-                hardware::paint_body(bounds.origin + point(px(x), px(0.)), fan, window);
+                hardware::paint_body(bounds.origin + point(px(x), px(0.)), fan, window, app);
             }
         },
     )
     .absolute()
     .inset_0();
-    let rings = leds::painter(&screen.live, device, move |live, bounds, window| {
+    let art = fan_art(zone);
+    let rings = leds::painter(&screen.live, device, move |live, bounds, window, app| {
         let Some(part) = live.zones().get(index) else {
             return;
         };
-        for (slot, pair) in part.topology().fan_rings(part.leds()).enumerate() {
+        for (slot, (inner, outer)) in part.topology().fan_rings(part.leds()).enumerate() {
+            if !art.fits(inner.len(), outer.len()) {
+                continue;
+            }
             let x = pitch.mul_add(leds::count_f32(slot), fan / 2.);
             let centre = bounds.origin + point(px(x), px(fan / 2.));
-            hardware::paint_rings(centre, fan, pair, Shown::Lit, window);
+            hardware::paint_rings((centre, fan), (inner, outer), &art, window, app);
         }
     })
     .absolute()
@@ -150,7 +167,7 @@ fn row(
     width: f32,
     cx: &App,
 ) -> Div {
-    let art = leds::painter(&screen.live, device, move |live, bounds, window| {
+    let art = leds::painter(&screen.live, device, move |live, bounds, window, _| {
         let Some(part) = live.zones().get(index) else {
             return;
         };

@@ -32,7 +32,7 @@ use crate::render::{self, Renderer};
 use crate::theme::Face;
 
 /// Paints a slot from the device model at a time into its bounds.
-pub(crate) type Paint = Rc<dyn Fn(&DeviceList, Millis, Bounds<Pixels>, &mut Window)>;
+pub(crate) type Paint = Rc<dyn Fn(&DeviceList, Millis, Bounds<Pixels>, &mut Window, &App)>;
 
 /// Whether what a slot shows changes from one frame to the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -238,8 +238,9 @@ pub(crate) fn slot(
         },
         move |bounds, order, window, cx| {
             let slots = painted.borrow();
+            let app: &App = cx;
             if slots.covered(order, bounds) {
-                still(slots.model.read(cx), slots.at, bounds, window);
+                still(slots.model.read(app), slots.at, bounds, window, app);
             }
         },
     )
@@ -255,7 +256,7 @@ pub(crate) fn preview_slot(
     slot(
         board,
         (Change::of(lighting.effect), None),
-        Rc::new(move |_, at, bounds, window| paint(&lighting, at, bounds, window)),
+        Rc::new(move |_, at, bounds, window, _| paint(&lighting, at, bounds, window)),
     )
 }
 
@@ -309,7 +310,7 @@ fn paint_slots(board: &Board, at: Millis, window: &mut Window, cx: &App) -> Chan
     for slot in shown(&slots.each, &slots.covers) {
         let mask = ContentMask { bounds: slot.clip };
         window.with_content_mask(Some(mask), |window| {
-            (slot.paint)(list, at, slot.bounds, window);
+            (slot.paint)(list, at, slot.bounds, window, cx);
         });
     }
     if moving(&slots.each, &slots.covers) {
@@ -535,7 +536,7 @@ mod tests {
             clip: Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.))),
             change,
             reads: None,
-            paint: Rc::new(|_, _, _, _| {}),
+            paint: Rc::new(|_, _, _, _, _| {}),
         }
     }
 

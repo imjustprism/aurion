@@ -233,7 +233,7 @@ fn drawing(screen: &Lights, device: &Device, scale: f32) -> AnyElement {
         Status::Unsupported | Status::NeedsSetup => Shown::Outline,
     };
     let footprint = device.footprint();
-    leds::painter(&screen.live, device, move |device, bounds, window| {
+    leds::painter(&screen.live, device, move |device, bounds, window, _| {
         let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
         for zone in device.zones() {
             let lane = lanes.next_lane(zone.topology());
