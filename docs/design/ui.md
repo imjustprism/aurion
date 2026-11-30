@@ -567,6 +567,14 @@ before and after the 1.5 stroke).
 
 ---
 
+Fix round two shots are `target/ui-shots/f2-*.png`, 1180 x 760 unless named `min` (1040 x
+680, the smallest window): for each of Dark, Light and Paper `f2-<theme>-all.png`,
+`-select.png` (effect select open), `-layout.png`, `-effects.png`, `-settings.png` and
+`-palette.png`; `f2-min-<theme>-all.png`, `-setup.png` (count form on the stage) and
+`-layout.png`; `f2-min-scroll.png` (docks at their widest: the stage scrolls with its bar);
+`f2-light-solid.png`, `f2-light-profile.png`, `f2-device-menu.png`, `f2-palette-query.png`,
+`f2-no-devices.png`, `f2-no-devices-layout.png`, `f2-kit.png` and `f2-slate-installed.png`.
+
 Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 `r2-palette-query.png`, `r2-profile-chooser.png`, `r2-t7.png` (delete confirm),
 `r2-theme-<name>.png` for each new theme on the Devices page, `r2-layout.png` (spread defaults),
@@ -616,11 +624,14 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   Solid 0.6%. Reduced LED animation showed 22 fps, not 30, at 3.5 to 3.8%: the 33 ms timer
   waited for the next display tick.
 - **Frame cap cost.** Measured on 2026-11-30 the same way (release build, focused, 1180 x
-  760, two 10 s samples each, on a 144 Hz display), the round-two build against the capped
-  one: Rainbow on All lights 16.7 to 18.2% of one core at 144 fps before, 8.6% at 59 to 60
-  fps after; reduced LED animation 4.1 to 4.2% at 22 fps before, 4.5 to 4.6% at 30 fps after
-  (more frames, as asked); Solid 0.6% both, asking for no frames. A 240 Hz display was not
-  available; the pacer's tests cover it.
+  760, two 10 s samples each), the round-two build against the capped one: Rainbow on All
+  lights 16.7 to 18.2% of one core at 144 fps before, 8.6% at 59 to 60 fps after; reduced LED
+  animation 4.1 to 4.2% at 22 fps before, 4.5 to 4.6% at 30 fps after (more frames, as
+  asked); Solid 0.6% both, asking for no frames. With the engine's kept spots and only shown
+  devices rendered as well, the final build of that round: Rainbow 6.8 to 6.9% at 60 fps
+  (the round-two build, run again in the same session, 14.3 to 14.9% at 249 fps: the display
+  ran at a higher rate in that run), reduced 3.8 to 3.9% at 30 fps, Solid 0.6%. The pacer's
+  tests cover 60, 144 and 240 Hz displays; only what this machine's display gave was run.
 - **Click-through.** That a press on a menu row no longer reaches a control under it was checked
   in the app (picking Wave over the Direction control left it at Forward). The decisions are
   tested as pure functions (`right::pressed_hue`, `lighting::dragged_hue`,
