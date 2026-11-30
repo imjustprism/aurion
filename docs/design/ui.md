@@ -247,7 +247,10 @@ nothing else.
 | primary on primary | `#EDEDED` on `#0A0A0A` | `#171717` on `#FFFFFF` |
 
 - **The stage is dark in every theme.** In Light it sits inset by 12 px with a 1 px strong
-  border and radius 8. The stage's own colours (`LED_OFF #1A1A1A`, `STAGE_LINE #3A3A3A`) and the
+  border and radius 8. Everything drawn on the stage or the Layout canvas (placeholders,
+  messages, the count form, device blocks, badges) is built with the stage palette
+  (`palette::on_stage`, `palette::stage_palette`): a dark theme's own, and on a light theme
+  "Dark" on the theme's stage colour, so no light card glares on the dark ground. The stage's own colours (`LED_OFF #1A1A1A`, `STAGE_LINE #3A3A3A`) and the
   Windows close-button red (`#C42B1C`) are constants, not theme fields.
 - **The accent is the selected lights' colour**, darkened toward black (Light) or lightened
   toward white (Dark) in 32 steps until it reaches 3:1 on the centre fill (`palette::readable`).

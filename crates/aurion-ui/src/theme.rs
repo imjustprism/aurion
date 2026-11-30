@@ -327,7 +327,7 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> gpui_kit::Result<()> {
 /// Makes `palette` the active one, for the views and for the component theme the inputs and
 /// tooltips read.
 pub(crate) fn use_palette(palette: &Palette, cx: &mut App) {
-    cx.set_global(Active(*palette));
+    cx.set_global(Active::new(palette));
     let mode = match palette.base {
         Base::Dark => ThemeMode::Dark,
         Base::Light => ThemeMode::Light,

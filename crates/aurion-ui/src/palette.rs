@@ -5,6 +5,7 @@
 //! [`pal`]. A user theme is a TOML file with a `name`, a `base` (`"dark"` or `"light"`) and
 //! any subset of the colour fields as `#RRGGBB`; fields it leaves out come from the base.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use aurion_core::Rgb8;
@@ -180,15 +181,74 @@ pub(crate) const LIGHT: Palette = Palette {
     accent: hex(0x17_1717),
 };
 
-/// The active palette, as a GPUI global the views read.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Active(pub(crate) Palette);
+/// What a view is being built on: the chrome, or the dark stage inside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ground {
+    /// The docks, tabs and bars: the theme's own colours.
+    Chrome,
+    /// The stage and the layout canvas: the stage palette.
+    Stage,
+}
+
+/// The active palette, as a GPUI global the views read, with the stage's palette and what is
+/// being built now.
+#[derive(Debug)]
+pub(crate) struct Active {
+    /// The theme's palette.
+    chrome: Palette,
+    /// The palette of everything drawn on the stage: [`stage_palette`] of the theme's.
+    stage: Palette,
+    /// What is being built now; set only for the length of [`on_stage`].
+    ground: Cell<Ground>,
+}
+
+impl Active {
+    /// Returns `palette` made active, with its stage palette.
+    pub(crate) fn new(palette: &Palette) -> Self {
+        Self {
+            chrome: *palette,
+            stage: stage_palette(palette),
+            ground: Cell::new(Ground::Chrome),
+        }
+    }
+}
 
 impl Global for Active {}
 
-/// Returns the active palette; "Dark" before the app has set one.
+/// Returns the active palette, or while [`on_stage`] builds, the stage's; "Dark" before the app
+/// has set one.
 pub(crate) fn pal(cx: &App) -> &Palette {
-    cx.try_global::<Active>().map_or(&DARK, |active| &active.0)
+    cx.try_global::<Active>()
+        .map_or(&DARK, |active| match active.ground.get() {
+            Ground::Chrome => &active.chrome,
+            Ground::Stage => &active.stage,
+        })
+}
+
+/// Returns what `build` returns, building with the stage palette, so every card, badge, line
+/// and input drawn on the dark stage takes dark colours whatever the theme.
+pub(crate) fn on_stage<R>(cx: &App, build: impl FnOnce() -> R) -> R {
+    let Some(active) = cx.try_global::<Active>() else {
+        return build();
+    };
+    let before = active.ground.replace(Ground::Stage);
+    let result = build();
+    active.ground.set(before);
+    result
+}
+
+/// Returns the palette of what is drawn on the stage under `palette`: the theme's own when its
+/// centre is dark, else "Dark" on the theme's stage colour, so nothing light glares on it.
+pub(crate) const fn stage_palette(palette: &Palette) -> Palette {
+    match palette.frame {
+        StageFrame::Edge => *palette,
+        StageFrame::Inset => Palette {
+            frame: StageFrame::Edge,
+            center: palette.stage,
+            stage: palette.stage,
+            ..DARK
+        },
+    }
 }
 
 /// Returns the relative luminance of `colour`, 0 to 1.
@@ -476,6 +536,36 @@ mod tests {
         }
         pairs.push(("on_primary", palette.on_primary, palette.primary));
         pairs
+    }
+
+    /// Checks the stage palette: a dark theme's own, and on a light theme "Dark" on the
+    /// theme's stage, with text readable on its cards and its ground in every built-in theme.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_stage_is_dark_in_every_theme() {
+        assert_eq!(stage_palette(&DARK), DARK);
+        let light = stage_palette(&LIGHT);
+        assert_eq!(light.panel, DARK.panel);
+        assert_eq!(light.text, DARK.text);
+        assert_eq!(light.warn, DARK.warn);
+        assert_eq!((light.stage, light.center), (LIGHT.stage, LIGHT.stage));
+        for theme in built_in() {
+            let stage = stage_palette(&theme.palette);
+            let on = |colour: Rgba| colour::from_rgba(colour);
+            assert!(
+                contrast(on(stage.text), on(stage.panel)) >= 4.5,
+                "{}",
+                theme.name
+            );
+            assert!(
+                contrast(on(stage.text), on(stage.stage)) >= 4.5,
+                "{}",
+                theme.name
+            );
+        }
     }
 
     /// Checks every text pair at 4.5:1 and every control boundary and the default accent at

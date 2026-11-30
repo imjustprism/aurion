@@ -33,7 +33,7 @@ use crate::pages::fit::{
     self, COLUMN_GAP, COLUMN_PADDING, FAN_GAP, LABEL_GAP, LINE, Others, PADDING, PLACEHOLDER,
     ROW_ART, ROW_GAP, ROW_LABEL_GAP, ROW_WIDTH, Room, Shape,
 };
-use crate::palette::{StageFrame, pal};
+use crate::palette::{StageFrame, on_stage, pal};
 use crate::theme::{self, Face};
 use crate::workspace::Row;
 use crate::{centre, setup};
@@ -453,14 +453,14 @@ pub(crate) fn stage(
     let list = screen.model.read(cx);
     let palette = pal(cx);
     let area = area(screen, window, palette.frame);
-    let (content, room) = match pick {
+    let (content, room) = on_stage(cx, || match pick {
         _ if list.devices().is_empty() => (empty(area, cx).into_any_element(), Room::Fits),
         Pick::Device(id) => match list.get(id) {
             Some(device) => alone(screen, device, area, window, cx),
             None => (div().into_any_element(), Room::Fits),
         },
         Pick::All => all(screen, area, cx),
-    };
+    });
     let stage = div()
         .id("stage")
         .size_full()

@@ -24,7 +24,7 @@ use crate::kit::empty::empty_state;
 use crate::leds::{self, Shown};
 use crate::model::{self, Shared};
 use crate::pages::stage::look_again;
-use crate::palette::pal;
+use crate::palette::{on_stage, pal};
 use crate::setup::{self, SetupForm};
 use crate::theme::{self, Face};
 use crate::{centre, colour, live};
@@ -388,7 +388,8 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
             .into_any_element();
     }
     let fit = fit(centre::body(screen, window), screen.model.read(cx).space());
-    let form = screen.top.and_then(|id| {
+    let form = on_stage(cx, || {
+        let id = screen.top?;
         let open = screen.setup.as_ref().filter(|form| form.device() == id)?;
         let block = div()
             .absolute()
@@ -415,7 +416,7 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
         .child(
             div()
                 .relative()
-                .child(board(screen, fit, cx))
+                .child(on_stage(cx, || board(screen, fit, cx)))
                 .children(form),
         )
         .child(
