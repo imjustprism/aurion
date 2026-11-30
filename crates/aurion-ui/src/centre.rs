@@ -1,6 +1,7 @@
 //! The centre of the workspace: the page's header with its toggles, and the page's body.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::Button;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -17,7 +18,7 @@ use crate::palette::pal;
 use crate::prefs::Saving;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::{Doc, Row};
+use crate::workspace::{Doc, PageAction, Row};
 use crate::{left, live, pages};
 
 /// Returns a page's title.
@@ -210,36 +211,40 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(actions(screen, cx))
 }
 
+/// Returns the button of header action `action`.
+fn action_button(action: PageAction, screen: &Lights, cx: &Context<'_, Lights>) -> Button {
+    match action {
+        PageAction::Details => icon_button(
+            "details",
+            (IconName::Info, theme::ICON, Tip::new("Show details")),
+            Selection::of(
+                &(screen.right.shown(), screen.right_tab),
+                &(Shown::Open, RightTab::Details),
+            ),
+            screen,
+            cx,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.show_right_tab(RightTab::Details, cx);
+        })),
+        PageAction::Pause => icon_button(
+            "motion",
+            (
+                IconName::Pause,
+                theme::ICON,
+                Tip::new("Reduce LED animation"),
+            ),
+            Selection::of(&screen.motion, &Motion::Reduced),
+            screen,
+            cx,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx))),
+    }
+}
+
 /// Returns the header's actions, centred on the title's line: the frame rate when asked for,
-/// Show details and Reduce LED animation.
+/// then the actions the page offers ([`Doc::actions`]).
 fn actions(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let details = Selection::of(
-        &(screen.right.shown(), screen.right_tab),
-        &(Shown::Open, RightTab::Details),
-    );
-    let reduced = Selection::of(&screen.motion, &Motion::Reduced);
-    let details = icon_button(
-        "details",
-        (IconName::Info, theme::ICON, Tip::new("Show details")),
-        details,
-        screen,
-        cx,
-    )
-    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-        this.show_right_tab(RightTab::Details, cx);
-    }));
-    let pause = icon_button(
-        "motion",
-        (
-            IconName::Pause,
-            theme::ICON,
-            Tip::new("Reduce LED animation"),
-        ),
-        reduced,
-        screen,
-        cx,
-    )
-    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx)));
     div()
         .flex()
         .items_center()
@@ -254,8 +259,13 @@ fn actions(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             ),
             Fps::Hidden => None,
         })
-        .child(details)
-        .child(pause)
+        .children(
+            screen
+                .doc
+                .actions()
+                .iter()
+                .map(|action| action_button(*action, screen, cx)),
+        )
 }
 
 /// Returns the size of the page's card in `window`: the window less the panels and their

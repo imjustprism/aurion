@@ -23,6 +23,28 @@ pub(crate) enum Doc {
     Settings,
 }
 
+/// An action a page's header offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageAction {
+    /// Show the selected lights' facts in the inspector.
+    Details,
+    /// Reduce the LED animation the page shows.
+    Pause,
+}
+
+impl Doc {
+    /// Returns the actions the page's header offers: only those that do something on it.
+    /// Details is about the lights the list selects, so only their stage has it; pause is
+    /// for pages that animate LEDs.
+    pub(crate) const fn actions(self) -> &'static [PageAction] {
+        match self {
+            Self::Lights(_) => &[PageAction::Details, PageAction::Pause],
+            Self::Effects | Self::Effect(_) | Self::Layout => &[PageAction::Pause],
+            Self::Settings => &[],
+        }
+    }
+}
+
 /// A row of the devices tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Row {
@@ -80,6 +102,23 @@ pub(crate) enum Direction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks each page's header actions: details and pause on the lights, pause where LEDs
+    /// animate, and nothing on Settings, where neither does anything.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn pages_offer_only_what_they_use() {
+        let both = [PageAction::Details, PageAction::Pause];
+        assert_eq!(Doc::Lights(Pick::All).actions(), both);
+        assert_eq!(Doc::Lights(Pick::Device(DeviceId::new(1))).actions(), both);
+        assert_eq!(Doc::Effects.actions(), [PageAction::Pause]);
+        assert_eq!(Doc::Effect(EffectKind::Wave).actions(), [PageAction::Pause]);
+        assert_eq!(Doc::Layout.actions(), [PageAction::Pause]);
+        assert_eq!(Doc::Settings.actions(), []);
+    }
 
     /// Checks the tree's rows: zones show only under an expanded device, and the arrows stop
     /// at the ends.
