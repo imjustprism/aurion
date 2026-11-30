@@ -665,8 +665,11 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Checks hostile values: widths held to each dock's range, an unknown word, a float and a
-    /// page that names nothing left at or held to what is allowed, and unknown keys passed over.
+    /// Checks hostile values, each left at or held to what is allowed.
+    ///
+    /// Widths are held to each dock's range; an unknown word, a float, and a page that is
+    /// negative, past `u32`, an unknown effect or empty keep their defaults; unknown keys are
+    /// passed over.
     ///
     /// # Panics
     ///
@@ -688,6 +691,17 @@ mod tests {
         assert_eq!(prefs.motion, Motion::Full);
         assert_eq!(prefs.theme, "Dark");
         assert_eq!(prefs.page, defaults.page);
+        for page in ["device:-1", "device:99999999999", "effect:glow", "device:"] {
+            let read = parse(
+                format!(
+                    "page = \"{page}\"
+"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+            assert_eq!(read.page, defaults.page, "{page}");
+        }
         let float = parse(b"[left]\nwidth = 250.5\n").unwrap();
         assert_eq!(float.left.width, defaults.left.width);
     }
@@ -876,6 +890,10 @@ mod tests {
             "device:+3",
             "effect:",
             "effect:Solid",
+            "effect:glow",
+            "device:-1",
+            "device:99999999999",
+            "device:4294967296",
             "nav:1",
             "All",
         ] {
