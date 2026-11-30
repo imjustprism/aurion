@@ -195,15 +195,11 @@ fn colours(
         .zip(&screen.focus.swatches)
         .map(|((name, colour), focus)| {
             let chosen = Selection::of(&current, &colour);
-            swatch(
-                (name.into(), name, colour::to_hsla(colour)),
-                focus,
-                chosen,
-                cx,
-            )
-            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-                this.apply_colour(colour, win, cx);
-            }))
+            swatch((name.into(), name, colour), focus, chosen, cx).on_click(cx.listener(
+                move |this, _: &ClickEvent, win, cx| {
+                    this.apply_colour(colour, win, cx);
+                },
+            ))
         });
     let error = (screen.hex_entry == Entry::Refused).then(|| {
         Face::Small

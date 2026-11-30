@@ -10,7 +10,6 @@ use gpui_kit::{
 use crate::actions::Action;
 use crate::app::Side;
 use crate::app::{Lights, Motion, RightTab};
-use crate::colour;
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
@@ -201,12 +200,7 @@ fn colours(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             } else {
                 Selection::Unselected
             };
-            swatch(
-                (name.into(), name, colour::to_hsla(colour)),
-                focus,
-                chosen,
-                cx,
-            )
+            swatch((name.into(), name, colour), focus, chosen, cx)
         });
     line()
         .children(swatches)

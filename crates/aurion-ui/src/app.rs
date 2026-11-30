@@ -461,8 +461,13 @@ impl Lights {
     /// Returns the palette the choice gives in `window`: the chosen theme's, or for the
     /// system choice "Dark" or "Light" as the window's appearance says.
     fn chosen_palette(&self, window: &Window) -> Palette {
-        match self.choice {
-            Choice::System => match window.appearance() {
+        self.palette_of(self.choice, window.appearance())
+    }
+
+    /// Returns the palette `choice` gives while the system's appearance is `appearance`.
+    pub(crate) fn palette_of(&self, choice: Choice, appearance: WindowAppearance) -> Palette {
+        match choice {
+            Choice::System => match appearance {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark => palette::DARK,
                 WindowAppearance::Light | WindowAppearance::VibrantLight => palette::LIGHT,
             },

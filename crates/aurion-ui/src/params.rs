@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::colour;
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
@@ -56,7 +55,7 @@ pub(crate) fn second_colour(
         .map(|(((name, colour), focus), index)| {
             let chosen = Selection::of(&params.colour2, &colour);
             let id = ElementId::NamedInteger("second-colour".into(), index);
-            swatch((id, name, colour::to_hsla(colour)), focus, chosen, cx).on_click(cx.listener(
+            swatch((id, name, colour), focus, chosen, cx).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
                     this.set_param(ParamId::Colour2, ParamValue::Colour(colour), cx);
                 },

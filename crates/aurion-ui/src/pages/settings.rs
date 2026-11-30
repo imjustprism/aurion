@@ -1,7 +1,7 @@
 //! The Settings tab: labelled rows under section headers, left-aligned and at most 560 px wide.
 
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, IntoElement, ParentElement as _, SharedString,
+    AnyElement, App, ClickEvent, Context, Div, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, px,
 };
 use strum::VariantArray as _;
@@ -9,6 +9,7 @@ use strum::VariantArray as _;
 use crate::app::{Choice, Lights, Motion};
 use crate::kit::section::{divider, key_value, section};
 use crate::kit::select::{MIXED, Wiring, select};
+use crate::kit::swatch::chips;
 use crate::kit::switch::switch;
 use crate::palette::SYSTEM;
 use crate::selection::Selection;
@@ -52,7 +53,13 @@ fn setting(label: &'static str, control: impl IntoElement, cx: &Context<'_, Ligh
         .child(control)
 }
 
-/// Returns the Appearance section: the theme select, System first.
+/// Returns the preview chips of theme `choice`; System's are those of the theme the system's
+/// setting gives now.
+fn preview(choice: Choice, screen: &Lights, cx: &App) -> AnyElement {
+    chips(&screen.palette_of(choice, cx.window_appearance()), cx).into_any_element()
+}
+
+/// Returns the Appearance section: the theme select, System first, each with its chips.
 fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let options: Vec<(SharedString, Choice)> = std::iter::once((SYSTEM.into(), Choice::System))
         .chain(
@@ -65,7 +72,7 @@ fn appearance(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let wiring = Wiring {
         state: |this| &mut this.selects.theme,
         pick: Lights::choose_theme,
-        trails: None,
+        trails: Some((preview, preview)),
         none: MIXED,
     };
     let theme = select(
