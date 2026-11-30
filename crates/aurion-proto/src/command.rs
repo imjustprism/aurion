@@ -1,12 +1,14 @@
-//! Every change a client can ask of the device model, as data, and why one is refused.
+//! Every change a client can ask of the device model, as data, why one is refused, and what
+//! one changed.
 //!
 //! The UI sends these today to its own model; a service and an assistant will send the same
 //! values over IPC later. A command changes state only: what is selected or shown is the
-//! client's own business.
+//! client's own business. A command either changes everything it asks for or, refused,
+//! nothing; taken, it returns what each device held before, so a client can tell what changed.
 
 use aurion_core::{
     Brightness, DeviceId, EffectKind, EffectParams, LedCount, Lighting, ParamError, ParamId,
-    ParamValue, RoomPoint, RunAcross,
+    ParamValue, RoomPoint, RunAcross, StripLength, Topology,
 };
 
 use crate::{Device, DeviceList, ProtoError, Status};
@@ -14,7 +16,7 @@ use crate::{Device, DeviceList, ProtoError, Status};
 /// Which devices a lighting command changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
-    /// Every device that is ready to light; devices that are not are left alone.
+    /// Every device that is ready to light, at least one; devices that are not are left alone.
     AllDevices,
     /// One device, which must be ready to light.
     Device(DeviceId),
@@ -30,7 +32,7 @@ pub enum Command {
         /// The new effect.
         effect: EffectKind,
     },
-    /// Sets one parameter of the effect.
+    /// Sets one parameter of the effect, on the devices whose effect takes it.
     SetParam {
         /// The devices.
         target: Target,
@@ -53,6 +55,13 @@ pub enum Command {
         /// What the effect runs along.
         run: RunAcross,
     },
+    /// Sets the whole lighting at once: effect, parameters, brightness and what it runs across.
+    SetLighting {
+        /// The devices.
+        target: Target,
+        /// The lighting.
+        lighting: Lighting,
+    },
     /// Gives every one of a device's strips its LED count, in zone order.
     SetStripCounts {
         /// The device.
@@ -74,51 +83,70 @@ pub enum Command {
     },
 }
 
+/// What a device held before a command changed it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Was {
+    /// Its lighting.
+    Lighting(Lighting),
+    /// Its place in the layout.
+    Place(RoomPoint),
+    /// The length of each of its strips, in zone order.
+    Strips(Vec<StripLength>),
+}
+
+/// One device a command changed, and what it held before.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Change {
+    /// The device.
+    pub device: DeviceId,
+    /// What it held before.
+    pub was: Was,
+}
+
 /// Why a command was refused; a refused command changes nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// No device has this id.
-    #[error("no device has id {0:?}")]
+    #[error("no device has id {}", .0.get())]
     UnknownDevice(DeviceId),
     /// Aurion sees the device but cannot drive its light.
-    #[error("device {0:?} cannot be driven")]
+    #[error("device {} cannot be driven", .0.get())]
     NotDrivable(DeviceId),
     /// The device lights only once the user has entered its strips' LED counts.
-    #[error("device {0:?} needs its LED counts first")]
+    #[error("device {} needs its LED counts first", .0.get())]
     CountsNotSet(DeviceId),
+    /// A command for every ready device while no device is ready to light.
+    #[error("no device is ready to light")]
+    NothingReady,
+    /// A parameter the device's effect does not take, so setting it would change nothing.
+    #[error("{effect:?} on device {} takes no {param:?}", device.get())]
+    ParamNotTaken {
+        /// The device.
+        device: DeviceId,
+        /// Its effect.
+        effect: EffectKind,
+        /// The parameter.
+        param: ParamId,
+    },
     /// A parameter value of the wrong type for the parameter.
     #[error(transparent)]
     Param(#[from] ParamError),
-    /// A strip count above what its header drives.
-    #[error("{count:?} LEDs is more than the header's {max:?}")]
-    TooManyLeds {
-        /// The count asked for.
-        count: LedCount,
-        /// The most the header drives.
-        max: LedCount,
-    },
-    /// A number of strip counts other than the device's number of strip zones.
-    #[error("expected {expected} strip counts, got {got}")]
-    StripCountMismatch {
-        /// The device's strip zones.
-        expected: usize,
-        /// The counts given.
-        got: usize,
-    },
+    /// The device model's own refusal, such as a strip count above what its header drives.
+    #[error(transparent)]
+    Model(ProtoError),
 }
 
-/// Maps a refusal of the list to the command's. A duplicate id only arises when a list is built,
-/// never from a change to one device, so it is reported as the id the command could not use.
+/// Maps a refusal of the list to the command's, each cause kept: an unknown device is the
+/// command's own, the rest the model's.
 impl From<ProtoError> for CommandError {
     fn from(error: ProtoError) -> Self {
         match error {
-            ProtoError::UnknownDevice(id) | ProtoError::DuplicateDevice(id) => {
-                Self::UnknownDevice(id)
-            }
-            ProtoError::TooManyLeds { count, max } => Self::TooManyLeds { count, max },
-            ProtoError::StripCountMismatch { expected, got } => {
-                Self::StripCountMismatch { expected, got }
-            }
+            ProtoError::UnknownDevice(id) => Self::UnknownDevice(id),
+            ProtoError::DuplicateDevice(_)
+            | ProtoError::TooManyLeds { .. }
+            | ProtoError::StripCountMismatch { .. }
+            | ProtoError::TooManyDevices { .. }
+            | ProtoError::TooManyZones { .. } => Self::Model(error),
         }
     }
 }
@@ -137,39 +165,151 @@ fn ready(device: &Device) -> Result<Lighting, CommandError> {
     }
 }
 
+/// Returns the length of each strip of `device`, in zone order.
+fn strips(device: &Device) -> Vec<StripLength> {
+    device
+        .zones()
+        .iter()
+        .filter_map(|zone| match zone.topology() {
+            Topology::Strip(length) => Some(length),
+            Topology::Fans { .. } | Topology::Single => None,
+        })
+        .collect()
+}
+
 impl DeviceList {
-    /// Changes the lighting of `target` with `edit`, after checking the target can take it.
+    /// Returns the lighting of each device `target` names, after checking it can take a
+    /// lighting command.
     ///
     /// # Errors
     ///
     /// [`CommandError::UnknownDevice`], [`CommandError::NotDrivable`] or
-    /// [`CommandError::CountsNotSet`] when the one device targeted cannot take it.
-    fn edit(&mut self, target: Target, edit: impl Fn(&mut Lighting)) -> Result<(), CommandError> {
-        if let Target::Device(id) = target {
-            ready(self.get(id).ok_or(CommandError::UnknownDevice(id))?)?;
-        }
-        for mut device in self.devices_mut() {
-            let chosen = match target {
-                Target::AllDevices => device.ready_lighting().is_some(),
-                Target::Device(id) => device.id() == id,
-            };
-            if let Some(lighting) = device.lighting_mut().filter(|_| chosen) {
-                edit(lighting);
+    /// [`CommandError::CountsNotSet`] when the one device targeted cannot take it, and
+    /// [`CommandError::NothingReady`] for every device while none is ready.
+    fn targeted(&self, target: Target) -> Result<Vec<(DeviceId, Lighting)>, CommandError> {
+        match target {
+            Target::Device(id) => {
+                let lighting = ready(self.get(id).ok_or(CommandError::UnknownDevice(id))?)?;
+                Ok(vec![(id, lighting)])
+            }
+            Target::AllDevices => {
+                let all: Vec<(DeviceId, Lighting)> = self
+                    .devices()
+                    .iter()
+                    .filter_map(|device| Some((device.id(), device.ready_lighting()?)))
+                    .collect();
+                if all.is_empty() {
+                    return Err(CommandError::NothingReady);
+                }
+                Ok(all)
             }
         }
-        Ok(())
+    }
+
+    /// Changes the lighting of `target` with `edit`, after checking the target can take it,
+    /// and returns each device whose lighting changed with what it was.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`DeviceList::targeted`].
+    fn edit(
+        &mut self,
+        target: Target,
+        edit: impl Fn(&mut Lighting),
+    ) -> Result<Vec<Change>, CommandError> {
+        let chosen = self.targeted(target)?;
+        let mut changes = Vec::with_capacity(chosen.len());
+        for (id, was) in chosen {
+            let mut lighting = was;
+            edit(&mut lighting);
+            if lighting == was {
+                continue;
+            }
+            if let Some(slot) = self
+                .get_mut(id)
+                .as_mut()
+                .and_then(|device| device.lighting_mut())
+            {
+                *slot = lighting;
+                changes.push(Change {
+                    device: id,
+                    was: Was::Lighting(was),
+                });
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Checks that some device `target` names runs an effect that takes `param`.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`DeviceList::targeted`], and [`CommandError::ParamNotTaken`] naming the
+    /// first device targeted when none of their effects takes it.
+    fn takes(&self, target: Target, param: ParamId) -> Result<(), CommandError> {
+        let chosen = self.targeted(target)?;
+        if chosen
+            .iter()
+            .any(|(_, lighting)| lighting.effect.uses(param))
+        {
+            return Ok(());
+        }
+        let (device, effect) = chosen
+            .first()
+            .map(|(id, lighting)| (*id, lighting.effect))
+            .ok_or(CommandError::NothingReady)?;
+        Err(CommandError::ParamNotTaken {
+            device,
+            effect,
+            param,
+        })
+    }
+
+    /// Gives device `device` the strip `counts`, returning its strips' lengths before.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::UnknownDevice`], [`CommandError::NotDrivable`] for a device Aurion
+    /// cannot drive, and the refusals of [`DeviceList::set_strip_counts`].
+    fn count(
+        &mut self,
+        device: DeviceId,
+        counts: &[LedCount],
+    ) -> Result<Vec<Change>, CommandError> {
+        let found = self
+            .get(device)
+            .ok_or(CommandError::UnknownDevice(device))?;
+        match found.status() {
+            Status::Unsupported => return Err(CommandError::NotDrivable(device)),
+            Status::Ready | Status::NeedsSetup => {}
+        }
+        let was = strips(found);
+        self.set_strip_counts(device, counts)?;
+        let now = self.get(device).map(strips);
+        Ok((now.as_ref() != Some(&was))
+            .then_some(Change {
+                device,
+                was: Was::Strips(was),
+            })
+            .into_iter()
+            .collect())
     }
 
     /// Applies `command`, or changes nothing and says why not.
+    ///
+    /// Returns each device the command changed, with what it held before; none when the model
+    /// already held what was asked.
     ///
     /// # Errors
     ///
     /// [`CommandError::UnknownDevice`] for an id the list does not have,
     /// [`CommandError::NotDrivable`] and [`CommandError::CountsNotSet`] for a lighting command on
-    /// one device that cannot light yet, [`CommandError::Param`] for a value of the wrong type,
-    /// and [`CommandError::TooManyLeds`] or [`CommandError::StripCountMismatch`] for strip
-    /// counts the device cannot take.
-    pub fn apply(&mut self, command: &Command) -> Result<(), CommandError> {
+    /// one device that cannot light yet, [`CommandError::NothingReady`] for one on every
+    /// device while none can, [`CommandError::Param`] for a value of the wrong type,
+    /// [`CommandError::ParamNotTaken`] for a parameter no targeted effect takes, and
+    /// [`CommandError::Model`] for strip counts the
+    /// device cannot take.
+    pub fn apply(&mut self, command: &Command) -> Result<Vec<Change>, CommandError> {
         match command {
             Command::SetEffect { target, effect } => self.edit(*target, |lighting| {
                 lighting.params = lighting.params.switched(lighting.effect, *effect);
@@ -181,11 +321,14 @@ impl DeviceList {
                 value,
             } => {
                 EffectParams::BASE.with(*param, *value)?;
+                self.takes(*target, *param)?;
                 self.edit(*target, |lighting| {
-                    lighting.params = lighting
-                        .params
-                        .with(*param, *value)
-                        .unwrap_or(lighting.params);
+                    if lighting.effect.uses(*param) {
+                        lighting.params = lighting
+                            .params
+                            .with(*param, *value)
+                            .unwrap_or(lighting.params);
+                    }
                 })
             }
             Command::SetBrightness { target, brightness } => {
@@ -194,17 +337,26 @@ impl DeviceList {
             Command::SetRunAcross { target, run } => {
                 self.edit(*target, |lighting| lighting.run = *run)
             }
-            Command::SetStripCounts { device, counts } => {
-                let found = self
-                    .get(*device)
-                    .ok_or(CommandError::UnknownDevice(*device))?;
-                match found.status() {
-                    Status::Unsupported => return Err(CommandError::NotDrivable(*device)),
-                    Status::Ready | Status::NeedsSetup => {}
-                }
-                Ok(self.set_strip_counts(*device, counts)?)
+            Command::SetLighting { target, lighting } => {
+                self.edit(*target, |each| *each = *lighting)
             }
-            Command::SetLayoutPosition { device, at } => Ok(self.set_place(*device, *at)?),
+            Command::SetStripCounts { device, counts } => self.count(*device, counts),
+            Command::SetLayoutPosition { device, at } => {
+                let was = self
+                    .get(*device)
+                    .ok_or(CommandError::UnknownDevice(*device))?
+                    .place();
+                self.set_place(*device, *at)?;
+                let now = self.get(*device).and_then(Device::place);
+                Ok(was
+                    .filter(|was| now != Some(*was))
+                    .map(|was| Change {
+                        device: *device,
+                        was: Was::Place(was),
+                    })
+                    .into_iter()
+                    .collect())
+            }
             Command::ApplyToAll { from } => {
                 let lighting = ready(self.get(*from).ok_or(CommandError::UnknownDevice(*from))?)?;
                 self.edit(Target::AllDevices, |each| *each = lighting)
@@ -231,14 +383,14 @@ mod tests {
     /// A device id the list does not have.
     const MISSING: DeviceId = DeviceId::new(9);
 
-    /// Returns a solid lighting in `colour`.
-    fn solid(colour: Rgb8) -> Lighting {
+    /// Returns a wave lighting in `colour`: an effect that takes a colour, a speed and a direction.
+    fn wave(colour: Rgb8) -> Lighting {
         Lighting {
             params: EffectParams {
                 colour,
                 ..EffectParams::BASE
             },
-            ..Lighting::of(EffectKind::Solid)
+            ..Lighting::of(EffectKind::Wave)
         }
     }
 
@@ -273,14 +425,14 @@ mod tests {
             strip(
                 STRIP,
                 Some(4),
-                Control::Driven(solid(Rgb8::new(250, 10, 20))),
+                Control::Driven(wave(Rgb8::new(250, 10, 20))),
             ),
             strip(
                 OTHER,
                 Some(6),
-                Control::Driven(solid(Rgb8::new(10, 240, 30))),
+                Control::Driven(wave(Rgb8::new(10, 240, 30))),
             ),
-            strip(UNSET, None, Control::Driven(solid(Rgb8::new(5, 15, 230)))),
+            strip(UNSET, None, Control::Driven(wave(Rgb8::new(5, 15, 230)))),
             strip(CARD, Some(1), Control::Unsupported),
         ])
         .unwrap()
@@ -314,7 +466,7 @@ mod tests {
         assert_eq!(after.effect, EffectKind::Chase);
         assert_eq!(after.params.colour, Rgb8::new(250, 10, 20));
         assert_eq!(after.params.colour2, Rgb8::BLACK);
-        assert_eq!(lighting(&list, OTHER).effect, EffectKind::Solid);
+        assert_eq!(lighting(&list, OTHER).effect, EffectKind::Wave);
     }
 
     /// Checks a parameter on every device: both ready devices take the speed, and the one
@@ -547,10 +699,12 @@ mod tests {
         });
         assert_eq!(
             refused,
-            Err(CommandError::TooManyLeds {
+            Err(CommandError::Model(ProtoError::TooManyLeds {
+                device: UNSET,
+                zone: 0,
                 count: LedCount::clamped(21),
                 max: LedCount::clamped(20)
-            })
+            }))
         );
         assert_eq!(list, before);
     }
@@ -570,11 +724,164 @@ mod tests {
         });
         assert_eq!(
             refused,
-            Err(CommandError::StripCountMismatch {
+            Err(CommandError::Model(ProtoError::StripCountMismatch {
                 expected: 1,
                 got: 2
-            })
+            }))
         );
         assert_eq!(list, before);
+    }
+
+    /// Checks a whole lighting on one device: it takes every part, the record holds what it
+    /// was, and setting it again changes nothing and records nothing.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn set_lighting_records_what_it_replaced() {
+        let mut list = list();
+        let before = lighting(&list, OTHER);
+        let rainbow = Lighting {
+            brightness: Brightness::new(30).unwrap(),
+            run: RunAcross::WholeLayout,
+            ..Lighting::of(EffectKind::Rainbow)
+        };
+        let command = Command::SetLighting {
+            target: Target::Device(OTHER),
+            lighting: rainbow,
+        };
+        let changes = list.apply(&command).unwrap();
+        assert_eq!(
+            changes,
+            vec![Change {
+                device: OTHER,
+                was: Was::Lighting(before)
+            }]
+        );
+        assert_eq!(lighting(&list, OTHER), rainbow);
+        assert_eq!(lighting(&list, STRIP).effect, EffectKind::Wave);
+        assert_eq!(list.apply(&command), Ok(Vec::new()));
+    }
+
+    /// Checks the records of a move and of strip counts: each holds the device's place or
+    /// strip lengths from before.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn moves_and_counts_record_what_they_replaced() {
+        let mut list = list();
+        let place = list.get(OTHER).and_then(Device::place).unwrap();
+        let moved = list.apply(&Command::SetLayoutPosition {
+            device: OTHER,
+            at: RoomPoint::new(300, 300),
+        });
+        assert_eq!(
+            moved,
+            Ok(vec![Change {
+                device: OTHER,
+                was: Was::Place(place)
+            }])
+        );
+        let counted = list.apply(&Command::SetStripCounts {
+            device: UNSET,
+            counts: vec![LedCount::clamped(9)],
+        });
+        assert_eq!(
+            counted,
+            Ok(vec![Change {
+                device: UNSET,
+                was: Was::Strips(vec![StripLength::unset(LedCount::clamped(20))])
+            }])
+        );
+    }
+
+    /// Checks a command for every device while none is ready: refused, not taken as done.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn every_device_with_none_ready_is_refused() {
+        let mut list = DeviceList::new(vec![
+            strip(UNSET, None, Control::Driven(wave(Rgb8::new(1, 2, 3)))),
+            strip(CARD, Some(1), Control::Unsupported),
+        ])
+        .unwrap();
+        let refused = list.apply(&Command::SetBrightness {
+            target: Target::AllDevices,
+            brightness: Brightness::FULL,
+        });
+        assert_eq!(refused, Err(CommandError::NothingReady));
+    }
+
+    /// Checks a parameter no targeted effect takes: a colour for a rainbow is refused and named,
+    /// on one device and on all; on all, a device whose effect takes it still gets it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_parameter_the_effect_does_not_take_is_refused() {
+        let mut rainbow = list();
+        for target in [Target::Device(STRIP), Target::AllDevices] {
+            rainbow
+                .apply(&Command::SetEffect {
+                    target,
+                    effect: EffectKind::Rainbow,
+                })
+                .unwrap();
+            let before = rainbow.clone();
+            let refused = rainbow.apply(&Command::SetParam {
+                target,
+                param: ParamId::Colour,
+                value: ParamValue::Colour(Rgb8::new(1, 2, 3)),
+            });
+            assert_eq!(
+                refused,
+                Err(CommandError::ParamNotTaken {
+                    device: STRIP,
+                    effect: EffectKind::Rainbow,
+                    param: ParamId::Colour
+                })
+            );
+            assert_eq!(rainbow, before);
+        }
+        let mut mixed = list();
+        mixed
+            .apply(&Command::SetEffect {
+                target: Target::Device(STRIP),
+                effect: EffectKind::Rainbow,
+            })
+            .unwrap();
+        let colour = ParamValue::Colour(Rgb8::new(7, 8, 9));
+        let changes = mixed.apply(&Command::SetParam {
+            target: Target::AllDevices,
+            param: ParamId::Colour,
+            value: colour,
+        });
+        assert_eq!(changes.map(|all| all.len()), Ok(1));
+        assert_eq!(lighting(&mixed, OTHER).params.colour, Rgb8::new(7, 8, 9));
+    }
+
+    /// Checks that a duplicate id keeps its own cause through a command's error, not taken for
+    /// an unknown device, and that refusals print ids as numbers.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn list_refusals_keep_their_cause() {
+        let duplicate = ProtoError::DuplicateDevice(STRIP);
+        assert_eq!(
+            CommandError::from(duplicate),
+            CommandError::Model(duplicate)
+        );
+        assert_eq!(
+            CommandError::NotDrivable(CARD).to_string(),
+            "device 4 cannot be driven"
+        );
     }
 }

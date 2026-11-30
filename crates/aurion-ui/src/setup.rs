@@ -1,7 +1,7 @@
 //! The LED count form of section 5.4: a motherboard's headers each take the number of LEDs
 //! the user counted on the strip or fan plugged into it. Nothing lights until it is saved.
 
-use aurion_proto::{CommandError, Device, DeviceId, LedCount, StripLength, Topology};
+use aurion_proto::{CommandError, Device, DeviceId, DeviceList, LedCount, StripLength, Topology};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, ClickEvent, Context, Div, ElementId, Entity, InteractiveElement as _,
@@ -14,6 +14,7 @@ use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::input::{Entry, NumberError, number_input, parse_count, stepped};
 use crate::kit::tooltip::Tip;
+use crate::model;
 use crate::palette::pal;
 use crate::theme::{self, Face};
 use crate::workspace::Direction;
@@ -200,22 +201,6 @@ fn initial(length: StripLength) -> String {
         .map_or_else(String::new, |count| count.value().to_string())
 }
 
-/// Returns the line saying why the model refused the counts for `error`.
-fn refusal_line(error: CommandError) -> String {
-    match error {
-        CommandError::UnknownDevice(_) => "This device is gone; nothing was saved.".to_owned(),
-        CommandError::NotDrivable(_) => "Aurion can't drive this device's lights.".to_owned(),
-        CommandError::CountsNotSet(_) => "Enter a count for each header.".to_owned(),
-        CommandError::Param(_) => "That change does not apply to LED counts.".to_owned(),
-        CommandError::TooManyLeds { max, .. } => {
-            format!("A header drives at most {} LEDs.", max.value())
-        }
-        CommandError::StripCountMismatch { expected, got } => format!(
-            "The board has {expected} headers but {got} counts were sent; open the form again."
-        ),
-    }
-}
-
 /// Returns the line saying why `refused` was refused.
 fn reason(refused: NumberError) -> String {
     match refused {
@@ -228,7 +213,7 @@ fn reason(refused: NumberError) -> String {
 /// Returns the form: one line on what to count, a row per header, the save button and why the
 /// last save was refused.
 pub(crate) fn form(
-    form: &SetupForm,
+    (form, list): (&SetupForm, &DeviceList),
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
@@ -237,7 +222,10 @@ pub(crate) fn form(
         .iter()
         .find_map(|field| field.refused)
         .map(reason)
-        .or_else(|| form.refusal.map(refusal_line))
+        .or_else(|| {
+            form.refusal
+                .map(|error| format!("{}.", model::refusal(list, &error)))
+        })
         .map(|line| {
             Face::Small
                 .apply(div(), cx)
@@ -288,32 +276,5 @@ mod tests {
         assert_eq!(initial(unset), "");
         let set = unset.with_count(LedCount::clamped(30)).unwrap();
         assert_eq!(initial(set), "30");
-    }
-
-    /// Checks that each way the model refuses counts has its own line, the wrong number of
-    /// counts no longer said to be too many LEDs.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn each_refusal_says_its_own_cause() {
-        let mismatch = CommandError::StripCountMismatch {
-            expected: 3,
-            got: 2,
-        };
-        assert_eq!(
-            refusal_line(mismatch),
-            "The board has 3 headers but 2 counts were sent; open the form again."
-        );
-        let too_many = CommandError::TooManyLeds {
-            count: LedCount::clamped(30),
-            max: LedCount::clamped(20),
-        };
-        assert_eq!(refusal_line(too_many), "A header drives at most 20 LEDs.");
-        assert_eq!(
-            refusal_line(CommandError::UnknownDevice(DeviceId::new(4))),
-            "This device is gone; nothing was saved."
-        );
     }
 }

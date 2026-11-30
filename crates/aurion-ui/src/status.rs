@@ -83,10 +83,13 @@ pub(crate) fn bar(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
                 .child(badge(Badge::Info, "Sample", Dot::Shown, cx)),
         )
         .children(screen.refusal.map(|refusal| {
+            let said = model::refusal(screen.model.read(cx), &refusal);
             Face::Small
                 .apply(div(), cx)
+                .min_w_0()
+                .truncate()
                 .text_color(pal(cx).red)
-                .child(format!("Not changed: {refusal}."))
+                .child(format!("Not changed: {said}."))
         }))
         .child(div().flex_1())
         .child(fps)

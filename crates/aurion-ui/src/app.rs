@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use aurion_core::{Rgb8, RoomPoint};
-use aurion_proto::{Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status};
+use aurion_proto::{
+    Change, Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status,
+};
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -647,7 +649,8 @@ impl Lights {
         }
     }
 
-    /// Applies `command` to the model, the one way any view changes it, and repaints.
+    /// Applies `command` to the model, the one way any view changes it, and repaints; returns
+    /// what it changed.
     ///
     /// # Errors
     ///
@@ -656,7 +659,7 @@ impl Lights {
         &self,
         command: &Command,
         cx: &mut Context<'_, Self>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<Vec<Change>, CommandError> {
         let applied = self.model.update(cx, |list, _| list.apply(command));
         cx.notify();
         applied
@@ -690,7 +693,7 @@ impl Lights {
         let id = form.device();
         let saved = self.apply(&Command::SetStripCounts { device: id, counts }, cx);
         match saved {
-            Ok(()) => {
+            Ok(_) => {
                 self.setup = None;
                 self.sync_controls(window, cx);
             }

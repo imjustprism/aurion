@@ -328,7 +328,7 @@ fn count_form(
         .id("count-form")
         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation()))
         .child(Face::Title.apply(div(), cx).text_color(ink).child(heading))
-        .child(setup::form(form, window, cx));
+        .child(setup::form((form, screen.model.read(cx)), window, cx));
     Some(block.into_any_element())
 }
 

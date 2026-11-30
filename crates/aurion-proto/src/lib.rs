@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 mod command;
 
-pub use command::{Command, CommandError, Target};
+pub use command::{Change, Command, CommandError, Target, Was};
 
 use aurion_core::layout::{self, RoomSize};
 pub use aurion_core::{Brightness, DeviceId, FanCount, LedCount, Lighting, StripLength, Topology};
@@ -289,16 +289,25 @@ impl Device {
         let lengths = self
             .zones
             .iter()
-            .filter_map(|zone| match zone.topology {
-                Topology::Strip(length) => Some(length),
+            .enumerate()
+            .filter_map(|(zone, part)| match part.topology {
+                Topology::Strip(length) => Some((zone, length)),
                 Topology::Fans { .. } | Topology::Single => None,
             })
             .zip(counts)
-            .map(|(length, count)| length.with_count(*count))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(
-                |CountError::TooManyLeds { count, max }| ProtoError::TooManyLeds { count, max },
-            )?;
+            .map(|((zone, length), count)| {
+                length
+                    .with_count(*count)
+                    .map_err(
+                        |CountError::TooManyLeds { count, max }| ProtoError::TooManyLeds {
+                            device: self.id,
+                            zone,
+                            count,
+                            max,
+                        },
+                    )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let strip_zones = self
             .zones
             .iter_mut()
@@ -311,22 +320,52 @@ impl Device {
     }
 }
 
+/// The most devices a [`DeviceList`] holds: far past any one PC's, so a hostile list cannot
+/// make placing or drawing them unbounded.
+pub const MAX_DEVICES: usize = 64;
+/// The most zones a device in a [`DeviceList`] may have: past the most ports or headers any
+/// supported controller has.
+pub const MAX_ZONES: usize = 32;
+
 /// Why device data could not be built or changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProtoError {
     /// Two devices share one id.
-    #[error("device id {0:?} appears more than once")]
+    #[error("device id {} appears more than once", .0.get())]
     DuplicateDevice(DeviceId),
     /// No device has this id.
-    #[error("no device has id {0:?}")]
+    #[error("no device has id {}", .0.get())]
     UnknownDevice(DeviceId),
     /// A strip was given more LEDs than its header can drive.
-    #[error("{count:?} LEDs is more than the header's {max:?}")]
+    #[error(
+        "{} LEDs is more than zone {zone} of device {} drives, {}",
+        count.value(),
+        device.get(),
+        max.value()
+    )]
     TooManyLeds {
+        /// The device.
+        device: DeviceId,
+        /// The strip's zone, by its index in the device.
+        zone: usize,
         /// The count asked for.
         count: LedCount,
         /// The most the header can drive.
         max: LedCount,
+    },
+    /// A list was given more devices than it holds.
+    #[error("{count} devices is more than the {MAX_DEVICES} a list holds")]
+    TooManyDevices {
+        /// The devices given.
+        count: usize,
+    },
+    /// A device has more zones than a device may have.
+    #[error("device {} has {count} zones, more than {MAX_ZONES}", device.get())]
+    TooManyZones {
+        /// The device.
+        device: DeviceId,
+        /// Its zones.
+        count: usize,
     },
     /// A device was given a number of strip counts other than its number of strip zones.
     #[error("expected {expected} strip counts, got {got}")]
@@ -401,15 +440,26 @@ pub struct DeviceList {
 impl DeviceList {
     /// Returns the list of `devices`.
     ///
-    /// # Errors
-    ///
     /// Every device ends up with a place inside the layout space: one given is kept inside it,
     /// and one without a place gets the first free one.
     ///
     /// # Errors
     ///
-    /// [`ProtoError::DuplicateDevice`] when two devices share an id.
+    /// [`ProtoError::TooManyDevices`] past [`MAX_DEVICES`], [`ProtoError::TooManyZones`] for a
+    /// device past [`MAX_ZONES`], and [`ProtoError::DuplicateDevice`] when two devices share an
+    /// id.
     pub fn new(devices: Vec<Device>) -> Result<Self, ProtoError> {
+        if devices.len() > MAX_DEVICES {
+            return Err(ProtoError::TooManyDevices {
+                count: devices.len(),
+            });
+        }
+        if let Some(crowded) = devices.iter().find(|device| device.zones.len() > MAX_ZONES) {
+            return Err(ProtoError::TooManyZones {
+                device: crowded.id,
+                count: crowded.zones.len(),
+            });
+        }
         let mut index = HashMap::with_capacity(devices.len());
         for (at, device) in devices.iter().enumerate() {
             if index.insert(device.id, at).is_some() {
@@ -647,6 +697,8 @@ mod tests {
         assert_eq!(
             board.set_strip_counts(&[LedCount::clamped(3), LedCount::clamped(21)]),
             Err(ProtoError::TooManyLeds {
+                device: DeviceId::new(4),
+                zone: 1,
                 count: LedCount::clamped(21),
                 max: LedCount::clamped(20)
             })
@@ -694,6 +746,35 @@ mod tests {
     fn list_refuses_a_duplicate_id() {
         let error = DeviceList::new(vec![device(1, 4), device(2, 4), device(1, 5)]);
         assert_eq!(error, Err(ProtoError::DuplicateDevice(DeviceId::new(1))));
+    }
+
+    /// Checks the caps: one device past the most a list holds, and one zone past the most a
+    /// device may have, are each refused and named; the most of each is taken.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn lists_refuse_too_many_devices_or_zones() {
+        let many = |count: u32| (1..=count).map(bare).collect::<Vec<_>>();
+        assert!(DeviceList::new(many(64)).is_ok());
+        assert_eq!(
+            DeviceList::new(many(65)),
+            Err(ProtoError::TooManyDevices { count: 65 })
+        );
+        let zones = |count: usize| {
+            (0..count).fold(bare(7), |device, _| {
+                device.with_zone(Zone::new("Z".to_owned(), Topology::Single))
+            })
+        };
+        assert!(DeviceList::new(vec![zones(32)]).is_ok());
+        assert_eq!(
+            DeviceList::new(vec![bare(1), zones(33)]),
+            Err(ProtoError::TooManyZones {
+                device: DeviceId::new(7),
+                count: 33
+            })
+        );
     }
 
     /// Checks that a list finds a device by id and not a missing one.

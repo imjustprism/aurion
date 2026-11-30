@@ -3,7 +3,8 @@
 
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross};
 use aurion_proto::{
-    Brightness, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting, Status, Topology,
+    Brightness, CommandError, Device, DeviceId, DeviceKind, DeviceList, Hardware, Lighting,
+    ProtoError, Status, Topology,
 };
 
 /// The row the inspector shows: `All lights` or one device.
@@ -210,6 +211,74 @@ pub(crate) fn accent(list: &DeviceList, pick: Pick) -> Accent {
     }
 }
 
+/// Returns parameter `param`'s name in a sentence, lower case.
+const fn param_word(param: ParamId) -> &'static str {
+    match param {
+        ParamId::Colour => "colour",
+        ParamId::Colour2 => "second colour",
+        ParamId::Speed => "speed",
+        ParamId::Direction => "direction",
+        ParamId::Size => "size",
+        ParamId::Density => "density",
+    }
+}
+
+/// Returns why the model refused a change, in plain words that name the device and header
+/// from `list`, never an id; without a closing full stop.
+pub(crate) fn refusal(list: &DeviceList, error: &CommandError) -> String {
+    let device = |id: DeviceId| {
+        list.get(id)
+            .map_or_else(|| format!("Device {}", id.get()), friendly_name)
+    };
+    match *error {
+        CommandError::UnknownDevice(_) => "That device is no longer connected".to_owned(),
+        CommandError::NotDrivable(id) => {
+            format!("Aurion can't set the {}'s lights yet", device(id))
+        }
+        CommandError::CountsNotSet(id) => format!("The {} needs its LED counts first", device(id)),
+        CommandError::NothingReady => "No device is ready to light".to_owned(),
+        CommandError::ParamNotTaken {
+            device: id,
+            effect,
+            param,
+        } => format!(
+            "{} on the {} has no {} to set",
+            effect.name(),
+            device(id),
+            param_word(param)
+        ),
+        CommandError::Param(_) => "That value does not fit this setting".to_owned(),
+        CommandError::Model(model) => match model {
+            ProtoError::TooManyLeds {
+                device: id,
+                zone,
+                max,
+                ..
+            } => {
+                let header = list
+                    .get(id)
+                    .and_then(|found| found.zones().get(zone))
+                    .map_or_else(|| "A header".to_owned(), |part| part.name().to_owned());
+                format!("{header} drives at most {} LEDs", max.value())
+            }
+            ProtoError::StripCountMismatch { expected, got } => {
+                format!("The board has {expected} headers but {got} counts were sent")
+            }
+            ProtoError::UnknownDevice(_) => "That device is no longer connected".to_owned(),
+            ProtoError::DuplicateDevice(id) => format!("Two devices share id {}", id.get()),
+            ProtoError::TooManyDevices { count } => {
+                format!("{count} devices is more than Aurion shows at once")
+            }
+            ProtoError::TooManyZones { device: id, count } => {
+                format!(
+                    "The {} has {count} zones, more than Aurion shows",
+                    device(id)
+                )
+            }
+        },
+    }
+}
+
 /// How much one new frame moves the smoothed frame rate: a tenth.
 const FPS_WEIGHT: f32 = 0.1;
 
@@ -343,6 +412,56 @@ mod tests {
             Accent::Lit(Rgb8::new(255, 122, 0))
         );
         assert_eq!(accent(&list, Pick::Device(DeviceId::new(3))), Accent::Unlit);
+    }
+
+    /// Checks refusals: each names the device or header by its name, never by its id.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn refusals_name_devices_and_headers() {
+        let list = crate::sample::devices().unwrap();
+        let said = |error: CommandError| refusal(&list, &error);
+        assert_eq!(
+            said(CommandError::NotDrivable(DeviceId::new(3))),
+            "Aurion can't set the Sapphire graphics card's lights yet"
+        );
+        assert_eq!(
+            said(CommandError::CountsNotSet(DeviceId::new(2))),
+            "The Gigabyte motherboard needs its LED counts first"
+        );
+        assert_eq!(
+            said(CommandError::ParamNotTaken {
+                device: DeviceId::new(1),
+                effect: EffectKind::Rainbow,
+                param: ParamId::Colour,
+            }),
+            "Rainbow on the Lian Li fan hub has no colour to set"
+        );
+        let too_many = ProtoError::TooManyLeds {
+            device: DeviceId::new(2),
+            zone: 1,
+            count: LedCount::clamped(2000),
+            max: LedCount::clamped(1024),
+        };
+        assert_eq!(
+            said(CommandError::Model(too_many)),
+            "Header 2 drives at most 1024 LEDs"
+        );
+        assert_eq!(
+            said(CommandError::UnknownDevice(DeviceId::new(9))),
+            "That device is no longer connected"
+        );
+        let mismatch = ProtoError::StripCountMismatch {
+            expected: 3,
+            got: 2,
+        };
+        assert_eq!(
+            said(CommandError::Model(mismatch)),
+            "The board has 3 headers but 2 counts were sent"
+        );
+        assert!(!said(CommandError::NothingReady).contains("DeviceId"));
     }
 
     /// Checks the frame rate: the first gap gives its own rate, later gaps move it a tenth of
