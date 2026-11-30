@@ -247,9 +247,13 @@ fn drawing(screen: &Lights, device: &Device, scale: f32) -> AnyElement {
 
 /// Returns the block of `device` at its place on the canvas as `fit` places the space: its
 /// drawing over its name, and why it does not light when it does not.
+///
+/// The block is as wide as the drawing, so it never reaches past the box the layout keeps
+/// clear; a name and badge wider than that wrap under each other instead.
 fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -> AnyElement {
     let id = device.id();
     let (left, top) = fit.at(device.place().unwrap_or_default());
+    let width = px(pixels(device.footprint().width()) * fit.scale) + theme::SPACE_12 * 2.;
     let why =
         badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
     div()
@@ -260,6 +264,7 @@ fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -
         .absolute()
         .left(px(left) - theme::SPACE_12)
         .top(px(top) - theme::SPACE_12)
+        .w(width)
         .flex()
         .flex_col()
         .gap(theme::SPACE_8)
@@ -286,11 +291,13 @@ fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(theme::SPACE_6)
                 .child(
                     Face::Small
                         .apply(div(), cx)
+                        .min_w_0()
                         .child(model::friendly_name(device)),
                 )
                 .children(why),
