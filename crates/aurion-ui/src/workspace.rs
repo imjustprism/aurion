@@ -4,8 +4,7 @@
 use std::collections::HashSet;
 
 use aurion_core::EffectKind;
-use aurion_core::VariantArray as _;
-use aurion_proto::{Device, DeviceId, DeviceList, Status};
+use aurion_proto::{DeviceId, DeviceList};
 
 use crate::model::Pick;
 
@@ -121,24 +120,6 @@ impl Tabs {
         self.back.push(self.active());
         self.show(doc);
         true
-    }
-}
-
-/// Returns whether anything `doc` shows moves: an effect tab whose effect animates, the effects
-/// page, or a stage or the layout with a ready device on it whose effect animates.
-pub(crate) fn moving(list: &DeviceList, doc: Doc) -> bool {
-    let animated = |device: &Device| {
-        device.status() == Status::Ready
-            && device
-                .lighting()
-                .is_some_and(|lighting| lighting.effect.animates())
-    };
-    match doc {
-        Doc::Effect(effect) => effect.animates(),
-        Doc::Effects => EffectKind::VARIANTS.iter().any(|effect| effect.animates()),
-        Doc::Layout | Doc::Lights(Pick::All) => list.devices().iter().any(animated),
-        Doc::Lights(Pick::Device(id)) => list.get(id).is_some_and(animated),
-        Doc::Settings => false,
     }
 }
 
@@ -268,26 +249,5 @@ mod tests {
             Row::Device(DeviceId::new(3))
         );
         assert_eq!(Row::Zone(hub, 2).pick(), Pick::Device(hub));
-    }
-
-    /// Checks what moves: a solid effect's tab does not, a wave's does; one device's stage
-    /// moves with that device alone; settings never.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn only_what_animates_on_screen_moves() {
-        let mut list = crate::sample::devices().unwrap();
-        assert!(!moving(&list, Doc::Effect(EffectKind::Solid)));
-        assert!(moving(&list, Doc::Effect(EffectKind::Wave)));
-        assert!(moving(&list, Doc::Lights(Pick::All)));
-        assert!(!moving(&list, Doc::Lights(Pick::Device(DeviceId::new(2)))));
-        if let Some(lighting) = list.get_mut(DeviceId::new(1)).unwrap().lighting_mut() {
-            lighting.effect = EffectKind::Solid;
-        }
-        assert!(!moving(&list, Doc::Lights(Pick::Device(DeviceId::new(1)))));
-        assert!(!moving(&list, Doc::Layout));
-        assert!(!moving(&list, Doc::Settings));
     }
 }

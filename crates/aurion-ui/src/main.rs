@@ -14,6 +14,7 @@ mod leds;
 mod left;
 mod lighting;
 mod lists;
+mod live;
 mod model;
 mod pages;
 mod palette;
@@ -29,11 +30,9 @@ mod titlebar;
 mod workspace;
 
 use gpui_kit::component::TitleBar;
-use gpui_kit::{
-    AppContext as _, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
-};
+use gpui_kit::{Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
 
-use crate::app::{Lights, Page, Start};
+use crate::app::{Page, Start};
 
 /// The argument that starts the app with no devices.
 const NO_DEVICES: &str = "--no-devices";
@@ -84,13 +83,11 @@ fn main() {
                 ..TitleBar::window_options()
             };
             if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| {
-                    let mut lights = Lights::new(devices, themes, window, cx);
-                    if start == Start::Kit {
-                        lights.page = Page::Kit;
-                    }
-                    lights
-                })
+                let page = match start {
+                    Start::Kit => Page::Kit,
+                    Start::Samples | Start::Empty => Page::Workspace,
+                };
+                live::root(devices, (themes, page), window, cx)
             }) {
                 report(&error);
                 cx.quit();

@@ -19,9 +19,8 @@ use crate::fade::DOCK_FADE;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::section::divider;
-use crate::kit::swatch::colour_dot;
 use crate::kit::tooltip::Tip;
-use crate::lists::{self, device_colour, kind_icon};
+use crate::lists::{self, device_dot, kind_icon};
 use crate::model;
 use crate::palette::pal;
 use crate::selection::Selection;
@@ -173,12 +172,12 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
         screen,
         cx,
     )
-    .child(
-        colour_dot(device_colour(device, cx), theme::DOT)
-            .absolute()
-            .top(px(5.))
-            .left(px(22.)),
-    );
+    .child(div().absolute().top(px(5.)).left(px(22.)).child(device_dot(
+        device,
+        theme::DOT,
+        screen,
+        cx,
+    )));
     inset(
         button
             .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| this.select(row, win, cx))),

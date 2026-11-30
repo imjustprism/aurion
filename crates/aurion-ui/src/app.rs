@@ -2,8 +2,9 @@
 //!
 //! The window is a docked workspace: the titlebar, the left dock with the navigation tabs and
 //! the devices tree, the centre with its tabs, the right "Lighting" dock and the status bar.
-//! This view owns the in-memory model, the workspace's tabs and tree, the docks, the state of
-//! the lighting controls, the layout drag and the preview clock.
+//! This view owns the workspace's tabs and tree, the docks, the state of the lighting controls
+//! and the layout drag, and shares the in-memory model with the live layer of [`crate::live`],
+//! which paints the LEDs. It is drawn as a cached view: it rebuilds only when its state changes.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    Render, Styled as _, Subscription, Task, Window, WindowAppearance, div, px,
+    Render, Styled as _, Subscription, Window, WindowAppearance, div, px,
 };
 
 use crate::fade::{DOCK_FADE, End, Fade, Fades};
@@ -24,15 +25,13 @@ use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::select::SelectState;
 use crate::lighting::{LEVELS, level, percent};
+use crate::live::{self, Board};
 use crate::model::{self, Accent, Pick};
 use crate::pages::layout::units;
 use crate::palette::{self, Palette, Theme, pal};
 use crate::setup::SetupForm;
 use crate::workspace::{Direction, Doc, Row, Tabs, rows, step};
-use crate::{centre, left, lists, render, right, sample, status, theme, titlebar};
-
-/// The gap between frames when LED animation is reduced: 30 frames a second.
-const REDUCED_FRAME: Duration = Duration::from_millis(33);
+use crate::{centre, left, lists, right, sample, status, theme, titlebar};
 
 /// What the app starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,8 +188,10 @@ pub(crate) struct Focus {
 
 /// The app's state.
 pub(crate) struct Lights {
-    /// The devices, shared with the LED painters.
+    /// The devices, shared with the live layer.
     pub(crate) model: Entity<DeviceList>,
+    /// The slots the live layer paints, laid out afresh each time this view is drawn.
+    pub(crate) live: Board,
     /// The left dock's navigation tab.
     pub(crate) nav: Nav,
     /// The open tabs in the centre.
@@ -231,13 +232,9 @@ pub(crate) struct Lights {
     pub(crate) top: Option<DeviceId>,
     /// How often the previews repaint.
     pub(crate) motion: Motion,
-    /// The pending frame when motion is reduced.
-    frame: Option<Task<()>>,
-    /// When the last frame was drawn, and the smoothed frames per second, while animating.
-    pub(crate) pace: (Option<Instant>, Option<f32>),
-    /// When the preview clock started, read from GPUI's own clock.
+    /// When the fades' clock started, read from GPUI's own clock.
     pub(crate) epoch: Instant,
-    /// The time of the frame being rendered, since [`Lights::epoch`].
+    /// The time this view was last rendered, since [`Lights::epoch`].
     pub(crate) clock: Duration,
     /// The hover, focus and selection colour fades of the controls.
     pub(crate) fades: Fades,
@@ -328,9 +325,10 @@ fn subscriptions(
 }
 
 impl Lights {
-    /// Returns the app over `list`, with `All lights` open and the tree focused.
+    /// Returns the app over `model`, laying out its live colours on `live`, with `All lights`
+    /// open and the tree focused.
     pub(crate) fn new(
-        list: DeviceList,
+        (model, live): (Entity<DeviceList>, Board),
         themes: Vec<Theme>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -360,8 +358,9 @@ impl Lights {
             width: px(width),
         };
         let mut screen = Self {
-            expanded: expanded_at_start(&list),
-            model: cx.new(|_| list),
+            expanded: expanded_at_start(model.read(cx)),
+            model,
+            live,
             nav: Nav::Devices,
             tabs: Tabs::default(),
             row: Row::All,
@@ -381,8 +380,6 @@ impl Lights {
             drag: None,
             top: None,
             motion: Motion::Full,
-            frame: None,
-            pace: (None, None),
             epoch: cx.background_executor().now(),
             clock: Duration::ZERO,
             fades: Fades::default(),
@@ -778,48 +775,15 @@ impl Lights {
         }
         cx.stop_propagation();
     }
-
-    /// Renders every device's effect at the current time, and asks for the next frame while
-    /// anything moves and the window can be seen: every frame, or after [`REDUCED_FRAME`] when
-    /// motion is reduced. Nothing moving means no frames at all.
-    fn tick(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
-        let now = cx.background_executor().now();
-        let at = now.saturating_duration_since(self.epoch);
-        self.clock = at;
-        self.model.update(cx, |list, _| {
-            let span = render::span(list);
-            list.devices_mut()
-                .for_each(|device| render::render(device, render::millis(at), span));
-        });
-        if !crate::workspace::moving(self.model.read(cx), self.tabs.active())
-            || !window.is_visible()
-        {
-            self.pace = (None, None);
-            return;
-        }
-        let gap = self.pace.0.map(|last| now.saturating_duration_since(last));
-        self.pace = (Some(now), model::smoothed_fps(self.pace.1, gap));
-        match self.motion {
-            Motion::Full => window.request_animation_frame(),
-            Motion::Reduced if self.frame.is_none() => {
-                let timer = cx.background_executor().timer(REDUCED_FRAME);
-                self.frame = Some(cx.spawn(async move |this, app| {
-                    timer.await;
-                    this.update(app, |lights, entity_cx| {
-                        lights.frame = None;
-                        entity_cx.notify();
-                    })
-                    .unwrap_or_default();
-                }));
-            }
-            Motion::Reduced => {}
-        }
-    }
 }
 
 impl Render for Lights {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        self.tick(window, cx);
+        live::clear(&self.live);
+        self.clock = cx
+            .background_executor()
+            .now()
+            .saturating_duration_since(self.epoch);
         let palette = *pal(cx);
         self.accent = match model::accent(self.model.read(cx), self.pick()) {
             Accent::Lit(colour) => {

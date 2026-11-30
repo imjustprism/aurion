@@ -80,7 +80,7 @@ fn port(
         leds::count_f32(count.saturating_sub(1)),
         fan * leds::count_f32(count),
     );
-    let art = leds::painter(screen.model.clone(), id, move |live, bounds, window| {
+    let art = leds::painter(&screen.live, device, move |live, bounds, window| {
         let Some(part) = live.zones().get(index) else {
             return;
         };
@@ -176,22 +176,18 @@ fn strips(screen: &Lights, device: &Device, width: f32, cx: &App) -> Div {
         .enumerate()
         .filter(|(_, zone)| matches!(zone.topology(), Topology::Strip(_)))
         .map(|(index, zone)| {
-            let dots = leds::painter(
-                screen.model.clone(),
-                device.id(),
-                move |live, bounds, window| {
-                    if let Some(part) = live.zones().get(index) {
-                        let at = point(bounds.origin.x, bounds.center().y);
-                        leds::paint_strip(
-                            part.leds(),
-                            at,
-                            f32::from(bounds.size.width),
-                            Shown::Lit,
-                            window,
-                        );
-                    }
-                },
-            )
+            let dots = leds::painter(&screen.live, device, move |live, bounds, window| {
+                if let Some(part) = live.zones().get(index) {
+                    let at = point(bounds.origin.x, bounds.center().y);
+                    leds::paint_strip(
+                        part.leds(),
+                        at,
+                        f32::from(bounds.size.width),
+                        Shown::Lit,
+                        window,
+                    );
+                }
+            })
             .w(px(width))
             .h(px(12.));
             div()
@@ -212,18 +208,14 @@ fn strips(screen: &Lights, device: &Device, width: f32, cx: &App) -> Div {
 /// Returns a single-colour device as one flat bar, `area` in size.
 fn bar(screen: &Lights, device: &Device, area: (f32, f32)) -> AnyElement {
     let shown = device.status();
-    leds::painter(
-        screen.model.clone(),
-        device.id(),
-        move |device, bounds, window| {
-            let led = device
-                .zones()
-                .iter()
-                .find_map(|zone| zone.leds().first().copied());
-            let bar = Bounds::centered_at(bounds.center(), size(bounds.size.width, px(8.)));
-            leds::paint_bar(led.filter(|_| shown != Status::Unsupported), bar, window);
-        },
-    )
+    leds::painter(&screen.live, device, move |device, bounds, window| {
+        let led = device
+            .zones()
+            .iter()
+            .find_map(|zone| zone.leds().first().copied());
+        let bar = Bounds::centered_at(bounds.center(), size(bounds.size.width, px(8.)));
+        leds::paint_bar(led.filter(|_| shown != Status::Unsupported), bar, window);
+    })
     .w(px(area.0))
     .h(px(area.1))
     .into_any_element()

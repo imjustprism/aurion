@@ -69,6 +69,15 @@ pub(crate) fn render(device: &mut Device, at: Millis, span: Option<RoomSpan>) {
     }
 }
 
+/// Writes every device's lighting at time `at` into its LED colours, as the service's engine
+/// thread will.
+pub(crate) fn render_all(list: &mut DeviceList, at: Millis) {
+    let span = span(list);
+    for device in list.devices_mut() {
+        render(device, at, span);
+    }
+}
+
 /// Writes `lighting` at time `at` into `leds` as one straight run, its LEDs numbered from
 /// `first`, for previewing an effect away from any device.
 pub(crate) fn preview(leds: &mut [Rgb8], lighting: &Lighting, at: Millis, first: u16) {

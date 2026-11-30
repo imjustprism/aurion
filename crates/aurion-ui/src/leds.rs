@@ -1,19 +1,21 @@
 //! Draws LEDs flat and crisp: a fan as a 1 px ring with a hub ring and two rings of solid dots,
 //! a strip as a row of solid dots, a single-colour light as one flat bar. Nothing glows.
 //!
-//! The painters read the LED colours from the shared model when they paint, so a frame
-//! allocates nothing of its own and always shows the newest colours.
+//! A device's drawing is a slot of the live layer ([`crate::live`]): it reads the LED colours
+//! from the shared model each time the layer paints, so it always shows the newest colours and
+//! an animation frame repaints it without rebuilding the views around it.
 
 use std::f32::consts::TAU;
 use std::ops::Range;
+use std::rc::Rc;
 
 use aurion_core::Rgb8;
-use aurion_proto::{Device, DeviceId, DeviceList, Topology, Zone};
+use aurion_proto::{Device, Status, Topology, Zone};
 use gpui_kit::{
-    BorderStyle, Bounds, Canvas, Entity, Pixels, Point, Window, canvas, fill, outline, point, px,
-    size,
+    BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
 };
 
+use crate::live::{self, Board, Change, Order};
 use crate::{colour, theme};
 
 /// The share of a fan's size its outer ring's LED centres sit at, from the centre.
@@ -205,21 +207,45 @@ pub(crate) fn paint_bar(led: Option<Rgb8>, bounds: Bounds<Pixels>, window: &mut 
     });
 }
 
-/// Returns an element that paints device `id` of `model` into its bounds with `paint`,
-/// reading the newest colours each frame; it paints nothing once the device is gone.
+/// Returns how `device`'s drawing changes: every frame while it lights an effect that moves.
+pub(crate) fn change(device: &Device) -> Change {
+    match (device.status(), device.lighting()) {
+        (Status::Ready, Some(lighting)) => Change::of(lighting.effect),
+        (Status::Ready | Status::NeedsSetup | Status::Unsupported, _) => Change::Still,
+    }
+}
+
+/// Returns a slot on `live` that paints `device` into its bounds with `paint`, reading the
+/// newest colours each time the layer paints; it paints nothing once the device is gone.
 pub(crate) fn painter(
-    model: Entity<DeviceList>,
-    id: DeviceId,
+    live: &Board,
+    device: &Device,
     paint: impl Fn(&Device, Bounds<Pixels>, &mut Window) + 'static,
-) -> Canvas<()> {
-    canvas(
-        |_, _, _| {},
-        move |bounds, (), window, cx| {
-            if let Some(device) = model.read(cx).get(id) {
-                paint(device, bounds, window);
+) -> Canvas<Order> {
+    let id = device.id();
+    live::slot(
+        live,
+        change(device),
+        Rc::new(move |list, _, bounds, window| {
+            if let Some(found) = list.get(id) {
+                paint(found, bounds, window);
             }
-        },
+        }),
     )
+}
+
+/// Returns a slot on `live` showing `device`'s live colour as a dot `diameter` across: its
+/// first LED, or the off slot when it has none.
+pub(crate) fn dot(live: &Board, device: &Device, diameter: Pixels) -> Canvas<Order> {
+    let across = f32::from(diameter);
+    painter(live, device, move |device, bounds, window| {
+        let led = device
+            .zones()
+            .iter()
+            .find_map(|zone| zone.leds().first().copied())
+            .unwrap_or(theme::LED_OFF);
+        paint_led(bounds.center(), across, Some(led), window);
+    })
 }
 
 #[cfg(test)]

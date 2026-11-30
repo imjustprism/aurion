@@ -18,6 +18,7 @@ use crate::app::Lights;
 use crate::colour;
 use crate::kit::badge::{self, Dot, badge};
 use crate::leds::{self, Shown};
+use crate::live;
 use crate::model::{self, Shared};
 use crate::palette::pal;
 use crate::theme::{self, Face};
@@ -131,17 +132,13 @@ fn drawing(screen: &Lights, device: &Device) -> AnyElement {
         Status::Ready | Status::NeedsSetup => Shown::Lit,
     };
     let footprint = device.footprint();
-    leds::painter(
-        screen.model.clone(),
-        device.id(),
-        move |device, bounds, window| {
-            let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
-            for zone in device.zones() {
-                let lane = lanes.next_lane(zone.topology());
-                paint_zone(bounds.origin, (zone, lane), shown, window);
-            }
-        },
-    )
+    leds::painter(&screen.live, device, move |device, bounds, window| {
+        let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
+        for zone in device.zones() {
+            let lane = lanes.next_lane(zone.topology());
+            paint_zone(bounds.origin, (zone, lane), shown, window);
+        }
+    })
     .w(px(pixels(footprint.width)))
     .h(px(pixels(footprint.height)))
     .into_any_element()
@@ -178,6 +175,7 @@ fn block(screen: &Lights, device: &Device, cx: &Context<'_, Lights>) -> AnyEleme
                 cx.stop_propagation();
             }),
         )
+        .child(live::cover(&screen.live).absolute().inset_0())
         .child(drawing(screen, device))
         .child(
             div()

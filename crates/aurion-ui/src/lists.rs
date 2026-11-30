@@ -7,16 +7,14 @@ use aurion_core::{EffectKind, EffectParams, Lighting, Rgb8, VariantArray as _};
 use aurion_proto::{Device, Status, Topology};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, Hsla,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, canvas, div, point,
-    px,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
+    StatefulInteractiveElement as _, Styled as _, canvas, div, point, px,
 };
 
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::badge::{Badge, Dot, badge};
-use crate::kit::ink::tint;
 use crate::kit::menu::{Item, menu};
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::section_header;
@@ -45,19 +43,16 @@ pub(crate) const fn kind_icon(kind: aurion_proto::DeviceKind) -> IconName {
     }
 }
 
-/// Returns a device's live colour: its first LED, the warning colour when it needs setup, or
-/// grey when it is not supported.
-pub(crate) fn device_colour(device: &Device, cx: &App) -> Hsla {
+/// Returns a device's colour dot `size` across: its live colour while it lights, the warning
+/// colour when it needs setup, or grey when it is not supported.
+pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &App) -> AnyElement {
     match device.status() {
-        Status::Ready => {
-            let live = device
-                .zones()
-                .iter()
-                .find_map(|zone| zone.leds().first().copied());
-            tint(leds::displayed(live.unwrap_or(theme::LED_OFF)))
-        }
-        Status::NeedsSetup => pal(cx).warn.into(),
-        Status::Unsupported => pal(cx).text_3.into(),
+        Status::Ready => leds::dot(&screen.live, device, size)
+            .flex_shrink_0()
+            .size(size)
+            .into_any_element(),
+        Status::NeedsSetup => colour_dot(pal(cx).warn, size).into_any_element(),
+        Status::Unsupported => colour_dot(pal(cx).text_3, size).into_any_element(),
     }
 }
 
@@ -143,7 +138,7 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
             .child(row_icon(kind_icon(device.kind), level, cx))
             .child(row_name(model::friendly_name(device), level, cx))
             .children(device_badge(device, cx))
-            .child(colour_dot(device_colour(device, cx), theme::DOT))
+            .child(device_dot(device, theme::DOT, screen, cx))
     };
     tree_row(Row::Device(id), content, screen, cx)
 }

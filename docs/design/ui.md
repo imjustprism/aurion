@@ -298,6 +298,14 @@ IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhe
   fade, 140 ms ease-out (cubic) in linear light, and the left dock's open and close, 160 ms
   ease-out. Each asks for frames only while it moves. Component motion (popover and tooltip
   slides) is off app-wide.
+- **LED animation.** The workspace is a cached view, rebuilt only when its state changes. Every
+  LED drawing, live colour dot and effect preview is a slot of the live layer (`live.rs`): the
+  workspace lays the slot out, and the layer, drawn over it, renders the effects at the frame's
+  time and paints each slot that can be seen. An animation frame rebuilds only the layer, and
+  the layer asks for frames only while a slot in view moves: a still effect, a device scrolled
+  out of view or a page with nothing moving asks for none. A block drawn over a slot (a device
+  dragged onto another on the Layout page) leaves that slot painted still under it. The frame
+  rate in the status bar is painted by the layer too.
 
 ---
 
@@ -495,8 +503,10 @@ before and after the 1.5 stroke).
   move to the left end of a 28 px row under the titlebar with the same styling.
 - **Fan LED order and start angle.** Which physical LED is index 0 on each SL-Infinity ring is
   not documented here; the drawing starts at 12 o'clock.
-- **Quad count cost.** One quad per LED (241 now) at 60 frames per second is assumed cheap in
-  GPUI; not measured. The repaint-only-while-moving rule bounds it either way.
+- **Quad count cost.** Measured on 2026-11-30, release build, window focused at 1180 x 760 on
+  a 16-thread machine: Rainbow on All lights went from about 40% of one core (the whole window
+  rebuilt every frame) to about 2% with the live layer, at over 180 frames a second; Solid
+  idles at 0 to 1%.
 - **Hardware-control apps.** G HUB, NZXT CAM, Wave Link, Stream Deck, Hue and Nanoleaf were not
   examined; Ableton, Bitwig, Things and Raycast are cited from general knowledge only.
 - **Hover fade at other scales.** The fade and icon crispness were checked at 100% scale only;

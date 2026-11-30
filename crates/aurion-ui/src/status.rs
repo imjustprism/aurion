@@ -4,18 +4,22 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div,
+    ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 use crate::app::{Lights, Shown, Side};
 use crate::kit::badge::{Badge, Dot, badge};
 use crate::kit::icon_button::icon_button;
 use crate::kit::tooltip::Tip;
+use crate::live;
 use crate::model;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
+
+/// The room the frame rate takes, painted by the live layer while something moves: "999 fps".
+const FPS_WIDTH: Pixels = px(56.);
 
 /// Returns the toggle for the dock on `side`, bright while the dock is open.
 fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
@@ -46,12 +50,9 @@ fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoEle
 /// Returns the status bar of `screen`.
 pub(crate) fn bar(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
     let leds = model::counted(model::known_leds(screen.model.read(cx)), "LED", "LEDs");
-    let fps = screen.pace.1.map(|fps| {
-        Face::Data
-            .apply(div(), cx)
-            .text_color(pal(cx).text_3)
-            .child(format!("{fps:.0} fps"))
-    });
+    let fps = live::fps_slot(&screen.live)
+        .w(FPS_WIDTH)
+        .h(Face::Data.line());
     let data = |text: String| {
         Face::Data
             .apply(div(), cx)
@@ -87,7 +88,7 @@ pub(crate) fn bar(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
                 .child(format!("Not changed: {refusal}."))
         }))
         .child(div().flex_1())
-        .children(fps)
+        .child(fps)
         .child(data(leds))
         .child(data(env!("CARGO_PKG_VERSION").to_owned()))
 }

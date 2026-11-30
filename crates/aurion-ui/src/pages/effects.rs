@@ -4,12 +4,12 @@
 //! takes; an effect's tab draws it live on a fan and a strip with a way to set it on every
 //! device that is set up. Every colour comes from `aurion-engine`.
 
-use std::time::Instant;
+use std::rc::Rc;
 
 use aurion_core::{EffectKind, Lighting, Rgb8, VariantArray as _};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, canvas, div, point, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, point, px,
 };
 
 use crate::{
@@ -19,6 +19,7 @@ use crate::{
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
     lists::{effect_index, preview_lighting},
+    live::{self, Board, Change},
     model::{self, Shared},
     palette::pal,
     render,
@@ -52,21 +53,12 @@ fn preview_colour(screen: &Lights, cx: &App) -> Rgb8 {
     }
 }
 
-/// Returns the time since `epoch` in the engine's milliseconds, read from GPUI's clock.
-fn since(epoch: Instant, cx: &App) -> aurion_core::Millis {
-    render::millis(
-        cx.background_executor()
-            .now()
-            .saturating_duration_since(epoch),
-    )
-}
-
-/// Returns the live preview of `lighting` on one fan and one strip, timed from `epoch`.
-fn preview(lighting: Lighting, epoch: Instant) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, (), window, cx| {
-            let at = since(epoch, cx);
+/// Returns the live preview of `lighting` on one fan and one strip, a slot on `live`.
+fn preview(live: &Board, lighting: Lighting) -> impl IntoElement {
+    live::slot(
+        live,
+        Change::of(lighting.effect),
+        Rc::new(move |_, at, bounds, window| {
             let mut inner = [Rgb8::BLACK; RINGS.0];
             let mut outer = [Rgb8::BLACK; RINGS.1];
             let mut strip = [Rgb8::BLACK; RINGS.2];
@@ -78,22 +70,23 @@ fn preview(lighting: Lighting, epoch: Instant) -> impl IntoElement {
             leds::paint_fan(centre, FAN, (&inner, &outer), Shown::Lit, window);
             let left = bounds.origin + point(px(FAN + 64.), px(middle));
             leds::paint_strip(&strip, left, PREVIEW_WIDTH - FAN - 88., Shown::Lit, window);
-        },
+        }),
     )
     .w(px(PREVIEW_WIDTH))
     .h(px(PREVIEW_HEIGHT))
 }
 
-/// Returns a live strip of [`LIST_LEDS`] showing `lighting`, timed from `epoch`.
-fn strip(lighting: Lighting, epoch: Instant) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, (), window, cx| {
+/// Returns a live strip of [`LIST_LEDS`] showing `lighting`, a slot on `live`.
+fn strip(live: &Board, lighting: Lighting) -> impl IntoElement {
+    live::slot(
+        live,
+        Change::of(lighting.effect),
+        Rc::new(move |_, at, bounds, window| {
             let mut leds = [Rgb8::BLACK; LIST_LEDS];
-            render::preview(&mut leds, &lighting, since(epoch, cx), 0);
-            let at = point(bounds.origin.x, bounds.center().y);
-            leds::paint_strip(&leds, at, LIST_STRIP, Shown::Lit, window);
-        },
+            render::preview(&mut leds, &lighting, at, 0);
+            let left = point(bounds.origin.x, bounds.center().y);
+            leds::paint_strip(&leds, left, LIST_STRIP, Shown::Lit, window);
+        }),
     )
     .flex_shrink_0()
     .w(px(LIST_STRIP))
@@ -129,7 +122,7 @@ pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.open_doc(Doc::Effect(effect), cx);
             }))
-            .child(strip(preview_lighting(effect, colour), screen.epoch))
+            .child(strip(&screen.live, preview_lighting(effect, colour)))
             .child(
                 div()
                     .flex()
@@ -177,7 +170,7 @@ pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>)
                 .border(theme::HAIRLINE)
                 .border_color(pal(cx).border)
                 .bg(pal(cx).stage)
-                .child(preview(lighting, screen.epoch)),
+                .child(preview(&screen.live, lighting)),
         )
         .child(
             div()

@@ -5,12 +5,14 @@
 //! brand hue: the accent follows the selected lights and is worked out each render.
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use aurion_core::Rgb8;
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
-use gpui_kit::{App, FontFeatures, FontWeight, Pixels, Rgba, SharedString, Styled, px};
+use gpui_kit::{
+    App, Font, FontFeatures, FontStyle, FontWeight, Pixels, Rgba, SharedString, Styled, TextRun, px,
+};
 
 use crate::palette::{Active, Base, Palette, pal};
 
@@ -40,6 +42,9 @@ pub(crate) const SANS: &str = "IBM Plex Sans";
 pub(crate) const MONO: &str = "IBM Plex Mono";
 /// The OpenType feature that gives every digit one width, so numbers do not jitter.
 const TABULAR: &str = "tnum";
+/// The font features every face is set with: [`TABULAR`], built once.
+static FEATURES: LazyLock<FontFeatures> =
+    LazyLock::new(|| FontFeatures(Arc::new(vec![(TABULAR.to_owned(), 1)])));
 /// The sans family used when IBM Plex Sans did not load.
 const SANS_FALLBACK: [&str; 1] = ["Segoe UI"];
 /// The mono families used, in order, when IBM Plex Mono did not load.
@@ -113,9 +118,15 @@ impl Face {
         }
     }
 
-    /// Returns `element` set in this style, in its default colour; set another colour after.
-    pub(crate) fn apply<E: Styled>(self, element: E, cx: &App) -> E {
-        let (family, weight, size, line, ink) = self.metrics();
+    /// Returns the style's line height.
+    pub(crate) const fn line(self) -> Pixels {
+        let (_, _, _, line, _) = self.metrics();
+        px(line)
+    }
+
+    /// Returns the style's family name and colour in the active theme.
+    fn family_and_colour(self, cx: &App) -> (SharedString, Rgba) {
+        let (family, _, _, _, ink) = self.metrics();
         let palette = pal(cx);
         let colour = match ink {
             Ink::Text => palette.text,
@@ -126,13 +137,43 @@ impl Face {
             Family::Sans => cx.theme().font_family.clone(),
             Family::Mono => cx.theme().mono_font_family.clone(),
         };
+        (family, colour)
+    }
+
+    /// Returns `element` set in this style, in its default colour; set another colour after.
+    pub(crate) fn apply<E: Styled>(self, element: E, cx: &App) -> E {
+        let (_, weight, size, line, _) = self.metrics();
+        let (family, colour) = self.family_and_colour(cx);
         element
             .font_family(family)
             .font_weight(weight)
             .text_size(px(size))
             .line_height(px(line))
             .text_color(colour)
-            .font_features(FontFeatures(Arc::new(vec![(TABULAR.to_owned(), 1)])))
+            .font_features(FEATURES.clone())
+    }
+
+    /// Returns a text run of `len` bytes set in this style, in its default colour, and the
+    /// style's size, for text painted by hand.
+    pub(crate) fn run(self, len: usize, cx: &App) -> (TextRun, Pixels) {
+        let (_, weight, size, _, _) = self.metrics();
+        let (family, colour) = self.family_and_colour(cx);
+        let font = Font {
+            family,
+            features: FEATURES.clone(),
+            fallbacks: None,
+            weight,
+            style: FontStyle::Normal,
+        };
+        let run = TextRun {
+            len,
+            font,
+            color: colour.into(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        (run, px(size))
     }
 }
 
