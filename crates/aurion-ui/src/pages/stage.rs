@@ -184,12 +184,29 @@ fn block(element: Div, cx: &App) -> Div {
         .bg(pal(cx).panel)
 }
 
+/// What a press on a device's block on the stage does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// Selects the device: its drawing, or the LED count form of one that needs setup.
+    Opens,
+    /// Nothing of its own; the block is inert, since Aurion cannot set the device's lights.
+    Inert,
+}
+
+/// Returns what a press on the block of a device in `status` does.
+const fn reach(status: Status) -> Reach {
+    match status {
+        Status::Ready | Status::NeedsSetup => Reach::Opens,
+        Status::Unsupported => Reach::Inert,
+    }
+}
+
 /// Returns the dashed placeholder of `device`, which is not drawn: its name and the badge
-/// saying why.
-fn placeholder(device: &Device, cx: &App) -> Div {
+/// saying why, filled under the pointer when a press on it does something (`reach`).
+fn placeholder(device: &Device, reach: Reach, cx: &App) -> Div {
     let why =
         badge::for_status(device.status()).map(|(kind, words)| badge(kind, words, Dot::Hidden, cx));
-    Face::Small
+    let block = Face::Small
         .apply(div(), cx)
         .flex()
         .flex_col()
@@ -204,9 +221,15 @@ fn placeholder(device: &Device, cx: &App) -> Div {
         .border_dashed()
         .border_color(pal(cx).border_strong)
         .bg(pal(cx).panel)
-        .text_center()
-        .child(model::friendly_name(device))
-        .children(why)
+        .text_center();
+    match reach {
+        Reach::Opens => block
+            .cursor_pointer()
+            .hover(|style| style.bg(pal(cx).elevated).border_color(pal(cx).control)),
+        Reach::Inert => block,
+    }
+    .child(model::friendly_name(device))
+    .children(why)
 }
 
 /// Returns `device` as `shape` says, fans `fan` across and rows `row_width` wide, in a block
@@ -218,8 +241,12 @@ fn device_block(
     cx: &Context<'_, Lights>,
 ) -> AnyElement {
     let (width, height) = shape.size(fan, row_width);
+    let reach = match shape {
+        Shape::Placeholder => reach(device.status()),
+        Shape::Drawn { .. } => Reach::Opens,
+    };
     let content = match shape {
-        Shape::Placeholder => placeholder(device, cx),
+        Shape::Placeholder => placeholder(device, reach, cx),
         Shape::Drawn { columns, .. } => {
             let mut fans = columns.iter().copied();
             let mut ports = Vec::new();
@@ -256,7 +283,10 @@ fn device_block(
         .flex_shrink_0()
         .w(px(width))
         .h(px(height))
-        .map(|group| selecting(group, Row::Device(device.id()), cx))
+        .map(|group| match reach {
+            Reach::Opens => selecting(group, Row::Device(device.id()), cx),
+            Reach::Inert => group,
+        })
         .child(content)
         .into_any_element()
 }
@@ -487,6 +517,19 @@ pub(crate) fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks what a press on a device's block does: a device that needs setup opens like a
+    /// ready one, one Aurion cannot drive is inert.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_a_device_aurion_drives_opens_from_the_stage() {
+        assert_eq!(reach(Status::NeedsSetup), Reach::Opens);
+        assert_eq!(reach(Status::Ready), Reach::Opens);
+        assert_eq!(reach(Status::Unsupported), Reach::Inert);
+    }
 
     /// Checks a click on the stage with the count form open at 100, 50, 200 by 120: inside the
     /// form, at its corner too, it keeps the form; outside it, or with no form, it selects All

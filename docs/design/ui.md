@@ -387,7 +387,8 @@ Bodies:
   drawn from its zones, whatever its kind: a column per zone of fans with its real number of
   fans, side by side, and under them a labelled row per strip (its dots) and per single light
   (a bar). A device that does not light is a dashed placeholder with its name and the badge
-  saying why. On All lights the devices with fans sit side by side and the others go beside,
+  saying why: one that needs setup takes the pointer cursor, fills under the pointer and opens
+  its count form when pressed; one Aurion cannot drive is inert (`pages::stage::reach`). On All lights the devices with fans sit side by side and the others go beside,
   under in a row, or under in a column; the fan size is the largest whole pixel from 48 to 120
   at which every block, sized as drawn, fits. When nothing fits even at 48 (wide docks on a
   small window), the arrangement says so and the stage scrolls with its scrollbar always
