@@ -5,9 +5,11 @@
 //! device's own actions from it, and the navigation rows, dock toggles and their tooltips read
 //! their words and key caps from it.
 //!
-//! The actions with shortcuts are built from the navigation entries and the panel sides; the rest
-//! from the devices, effects, themes and profiles on offer. Adding a page, a dock, an effect,
-//! a theme or a profile adds its action with no list here to keep.
+//! The page and panel actions are built from the navigation entries and the panel sides, and
+//! the rest from the devices, effects, themes and profiles on offer, so adding one of those
+//! adds its action with no list to keep. The app's own commands, the variants with no value,
+//! are listed once, in [`Action::plain`]; a test matches every variant, so a new one cannot
+//! be left out of it unseen.
 
 use aurion_core::{EffectKind, VariantArray as _};
 use aurion_proto::{Device, DeviceId};
@@ -444,6 +446,54 @@ mod tests {
         }
         assert_eq!(Action::Go(Nav::Layout).shortcut(), Some("Ctrl+3"));
         assert_eq!(Action::Effect(EffectKind::Wave).shortcut(), None);
+    }
+
+    /// Checks that [`Action::plain`] lists every action that acts on nothing in particular.
+    ///
+    /// The match names every variant, so a new one must say which it is, and the examples
+    /// hold one of each but a profile, whose id only a shelf hands out.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn plain_lists_every_command() {
+        let plain: Vec<Action> = Action::plain().collect();
+        let examples = [
+            Action::Go(Nav::Effects),
+            Action::Toggle(Side::Right),
+            Action::Palette,
+            Action::Settings,
+            Action::About,
+            Action::Motion,
+            Action::ProfileMenu,
+            Action::Select(Row::All),
+            Action::Counts(DeviceId::new(1)),
+            Action::CopyUsb(DeviceId::new(1)),
+            Action::Effect(EffectKind::Wave),
+            Action::Theme(Choice::System),
+            Action::Quit,
+        ];
+        for action in examples {
+            let listed = match action {
+                Action::Go(_)
+                | Action::Toggle(_)
+                | Action::Palette
+                | Action::Settings
+                | Action::About
+                | Action::Motion
+                | Action::ProfileMenu
+                | Action::Quit => true,
+                Action::Select(_)
+                | Action::Counts(_)
+                | Action::CopyUsb(_)
+                | Action::Effect(_)
+                | Action::Theme(_)
+                | Action::Profile(_) => false,
+            };
+            assert_eq!(plain.contains(&action), listed, "{action:?}");
+        }
+        assert_eq!(plain.len(), Nav::VARIANTS.len() + Side::VARIANTS.len() + 6);
     }
 
     /// Checks that every action with a shortcut is found by each of its shortcuts.
