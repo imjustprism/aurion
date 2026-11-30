@@ -10,3 +10,5 @@ extend-ignore-re = ["(?i)\\b[0-9a-f]{2}( [0-9a-f]{2}){2,}\\b", "(?i)\\b0x[0-9a-f
 # Lian Li hubs send colours in R, B, G order
 rbg = "rbg"
 RBG = "RBG"
+# AMD ADL's AdapterInfo field strUDID (unique device id)
+UDID = "UDID"
