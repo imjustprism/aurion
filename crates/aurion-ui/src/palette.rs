@@ -364,9 +364,18 @@ impl Themes {
     }
 }
 
-/// Returns the built-in themes, "Dark" then "Light".
+/// The built-in themes written as theme files, bundled into the app: each is parsed as a user
+/// theme is, and a test checks every one parses and meets the contrast rules.
+const BUNDLED: [&str; 4] = [
+    include_str!("../themes/midnight.toml"),
+    include_str!("../themes/ember.toml"),
+    include_str!("../themes/contrast.toml"),
+    include_str!("../themes/paper.toml"),
+];
+
+/// Returns the built-in themes: "Dark", "Light", then the bundled theme files in order.
 pub(crate) fn built_in() -> Vec<Theme> {
-    vec![
+    let mut themes = vec![
         Theme {
             name: "Dark".into(),
             palette: DARK,
@@ -375,7 +384,13 @@ pub(crate) fn built_in() -> Vec<Theme> {
             name: "Light".into(),
             palette: LIGHT,
         },
-    ]
+    ];
+    for text in BUNDLED {
+        if let Ok(theme) = parse_theme(text.as_bytes(), &themes) {
+            themes.push(theme);
+        }
+    }
+    themes
 }
 
 /// Returns the theme a file's `bytes` describe, refusing a name that `taken` already has.
@@ -504,7 +519,10 @@ mod tests {
         let dark = themes.get(ThemeId::DEFAULT).map(|theme| theme.name.clone());
         assert_eq!(dark.as_deref(), Some("Dark"));
         let names: Vec<&str> = themes.iter().map(|(_, theme)| &*theme.name).collect();
-        assert_eq!(names, ["Dark", "Light"]);
+        assert_eq!(
+            names,
+            ["Dark", "Light", "Midnight", "Ember", "Contrast", "Paper"]
+        );
         let light = themes.named("LIGHT").and_then(|id| themes.get(id));
         assert_eq!(light.map(|theme| theme.palette), Some(LIGHT));
         assert_eq!(themes.named("Slate"), None);
@@ -668,7 +686,7 @@ mod tests {
     #[test]
     fn the_centre_decides_light_or_dark() {
         let white = parse_theme(
-            b"name = \"Paper\"\nbase = \"dark\"\ncenter = \"#FFFFFF\"\n",
+            b"name = \"Sheet\"\nbase = \"dark\"\ncenter = \"#FFFFFF\"\n",
             &built_in(),
         )
         .unwrap()
