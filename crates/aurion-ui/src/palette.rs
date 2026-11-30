@@ -53,9 +53,11 @@ macro_rules! palette {
 }
 
 palette! {
-    /// A raised surface: the card of a page other than the lights', popovers.
+    /// The window's frame: the titlebar and the rim round the container.
+    window,
+    /// A raised surface: popovers, menus and fields.
     center,
-    /// The window's one tone: the titlebar, the sidebar, the inspector and the page header.
+    /// The container under the titlebar holding the sidebar, the page and the inspector.
     panel,
     /// The stage, dark in every theme because LEDs are judged on black.
     stage,
@@ -117,32 +119,33 @@ const fn channel(value: u8) -> f32 {
     whole / 255.
 }
 
-/// The built-in "Dark" palette: a neutral mid-dark grey scale.
+/// The built-in "Dark" palette: a monochrome near-black scale.
 ///
-/// The window is the base; cards, popovers and inputs sit a step or two lighter, hover and
-/// selection a step above, and the stage is the darkest surface. Midnight keeps the
-/// near-black look.
+/// The window's frame is the base, the container under the titlebar a step lighter, popovers
+/// and fields another step, hover and selection above them, and the stage the darkest
+/// surface; the only hues are the LEDs and the fault colours.
 pub(crate) const DARK: Palette = Palette {
     base: Base::Dark,
-    center: hex(0x23_2323),
-    panel: hex(0x1C_1C1C),
-    stage: hex(0x12_1212),
-    elevated: hex(0x2B_2B2B),
-    selected: hex(0x33_3333),
-    field: hex(0x26_2626),
-    border: hex(0x2E_2E2E),
-    border_soft: hex(0x29_2929),
-    border_strong: hex(0x3E_3E3E),
+    window: hex(0x0A_0A0A),
+    center: hex(0x17_1717),
+    panel: hex(0x11_1111),
+    stage: hex(0x08_0808),
+    elevated: hex(0x1C_1C1C),
+    selected: hex(0x24_2424),
+    field: hex(0x17_1717),
+    border: hex(0x25_2525),
+    border_soft: hex(0x1E_1E1E),
+    border_strong: hex(0x38_3838),
     control: hex(0x7A_7A7A),
     text: hex(0xED_EDED),
-    text_2: hex(0xAD_ADAD),
-    text_3: hex(0x99_9999),
-    text_off: hex(0x5C_5C5C),
+    text_2: hex(0xA8_A8A8),
+    text_3: hex(0x8F_8F8F),
+    text_off: hex(0x5A_5A5A),
     ok: hex(0x3D_D68C),
     warn: hex(0xF5_A623),
     red: hex(0xFF_6166),
     primary: hex(0xED_EDED),
-    on_primary: hex(0x1C_1C1C),
+    on_primary: hex(0x0A_0A0A),
     accent: hex(0xED_EDED),
 };
 
@@ -150,6 +153,7 @@ pub(crate) const DARK: Palette = Palette {
 /// they were when Dark moved to its grey scale.
 pub(crate) const BLACK: Palette = Palette {
     base: Base::Dark,
+    window: hex(0x0A_0A0A),
     center: hex(0x00_0000),
     panel: hex(0x0A_0A0A),
     stage: hex(0x00_0000),
@@ -175,6 +179,7 @@ pub(crate) const BLACK: Palette = Palette {
 /// The built-in "Light" palette: white docks around a dark stage.
 pub(crate) const LIGHT: Palette = Palette {
     base: Base::Light,
+    window: hex(0xF0_F0F0),
     center: hex(0xFF_FFFF),
     panel: hex(0xFA_FAFA),
     stage: hex(0x0A_0A0A),
@@ -516,6 +521,9 @@ pub(crate) fn parse_theme(bytes: &[u8], taken: &[Theme]) -> Result<Theme, ThemeE
             .ok_or_else(|| ThemeError::BadColour(key.clone()))?;
         *slot = colour::to_rgba(colour);
     }
+    if !table.contains_key("window") {
+        palette.window = palette.panel;
+    }
     palette.base = base_of(colour::from_rgba(palette.center));
     if taken
         .iter()
@@ -774,6 +782,24 @@ mod tests {
         );
     }
 
+    /// Checks that a theme file written before the window field keeps its frame in its own
+    /// panel colour, not the base's, while one that sets it keeps its own.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_theme_without_a_window_colour_frames_in_its_panel() {
+        let old = b"name = \"Navy\"\nbase = \"dark\"\npanel = \"#0A0E17\"\n";
+        let navy = parse_theme(old, &built_in()).unwrap().palette;
+        assert_eq!(colour::from_rgba(navy.window), Rgb8::new(10, 14, 23));
+        let set = b"name = \"Rim\"\nbase = \"dark\"\nwindow = \"#010203\"\n";
+        let rim = parse_theme(set, &built_in()).unwrap().palette;
+        assert_eq!(colour::from_rgba(rim.window), Rgb8::new(1, 2, 3));
+        assert_eq!(colour::from_rgba(DARK.window), Rgb8::new(10, 10, 10));
+        assert_eq!(colour::from_rgba(DARK.panel), Rgb8::new(17, 17, 17));
+    }
+
     /// Checks that a theme file can set every colour field of the palette, each to itself.
     ///
     /// # Panics
@@ -781,7 +807,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn every_field_is_reachable_from_a_theme() {
-        assert_eq!(FIELD_NAMES.len(), 20);
+        assert_eq!(FIELD_NAMES.len(), 21);
         for (index, name) in FIELD_NAMES.iter().enumerate() {
             let value = u8::try_from(index).unwrap() + 1;
             let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");

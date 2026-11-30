@@ -507,8 +507,8 @@ mod tests {
             b: value / 255.,
             a: 1.,
         };
-        assert_eq!(label_ink(&crate::palette::LIGHT), grey(153.));
-        assert_eq!(label_ink(&crate::palette::DARK), grey(153.));
+        assert_eq!(label_ink(&crate::palette::LIGHT), grey(143.));
+        assert_eq!(label_ink(&crate::palette::DARK), grey(143.));
         assert_eq!(label_ink(&crate::palette::BLACK), grey(143.));
     }
 
