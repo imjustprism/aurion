@@ -436,11 +436,7 @@ pub(crate) fn settings(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex_col()
         .gap(theme::SPACE_2)
         .children(Section::VARIANTS.iter().copied().map(|section| {
-            let content = |level| {
-                row_content()
-                    .child(row_icon(IconName::Settings, level, cx))
-                    .child(row_name(section.name(), level, cx))
-            };
+            let content = |level| row_content().child(row_name(section.name(), level, cx));
             let id = ElementId::Name(section.name().into());
             list_row((&id, 0), Selection::Unselected, content, screen, cx).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| this.open_doc(Doc::Settings, cx)),
