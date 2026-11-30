@@ -17,7 +17,7 @@ use crate::{
     kit::button::{Height, Variant, button},
     kit::ink::{label_ink, lit},
     leds::{self, Shown},
-    lists::{check_slot, effect_index, preview_lighting, running},
+    lists::{check_slot, effect_index, on_chrome, preview_lighting, running, strip_ink},
     live::{self, Board},
     model::{self, Shared},
     palette::pal,
@@ -69,11 +69,15 @@ fn preview(live: &Board, lighting: Lighting) -> impl IntoElement {
     .h(px(PREVIEW_HEIGHT))
 }
 
-/// Returns a live strip of [`LIST_LEDS`] showing `lighting`, a slot on `live`.
-fn strip(live: &Board, lighting: Lighting) -> impl IntoElement {
-    live::preview_slot(live, lighting, |lighting, at, bounds, window| {
+/// Returns a live strip of [`LIST_LEDS`] showing `lighting`, a slot on `live`, its dark LEDs
+/// in `track` as the effect strips on the chrome draw them.
+fn strip(live: &Board, lighting: Lighting, track: Rgb8) -> impl IntoElement {
+    live::preview_slot(live, lighting, move |lighting, at, bounds, window| {
         let mut leds = [Rgb8::BLACK; LIST_LEDS];
         render::preview(&mut leds, lighting, at, 0);
+        for led in &mut leds {
+            *led = on_chrome(*led, track);
+        }
         let left = point(bounds.origin.x, bounds.center().y);
         leds::paint_strip(&leds, left, LIST_STRIP, Shown::Lit, window);
     })
@@ -86,7 +90,7 @@ fn strip(live: &Board, lighting: Lighting) -> impl IntoElement {
 /// like, the one the selected lights run checked and filled; clicking a row sets its effect
 /// on them.
 pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let colour = preview_colour(screen, cx);
+    let ink = strip_ink(screen, cx);
     let shown = screen.shown(cx).effect;
     let rows = EffectKind::VARIANTS.iter().map(|&effect| {
         let key = ElementId::NamedInteger("effects-page".into(), effect_index(effect));
@@ -105,7 +109,11 @@ pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
             .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
                 this.apply_effect(effect, win, cx);
             }))
-            .child(strip(&screen.live, preview_lighting(effect, colour)))
+            .child(strip(
+                &screen.live,
+                preview_lighting(effect, ink.colour),
+                ink.track,
+            ))
             .child(
                 div()
                     .flex()

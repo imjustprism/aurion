@@ -270,7 +270,7 @@ pub(crate) fn strip_ink(screen: &Lights, cx: &App) -> StripInk {
 
 /// Returns the colour a strip dot of `led` is drawn in on the chrome: `track` while the LED
 /// is too dark to show, as it is otherwise.
-fn on_chrome(led: Rgb8, track: Rgb8) -> Rgb8 {
+pub(crate) fn on_chrome(led: Rgb8, track: Rgb8) -> Rgb8 {
     if leds::displayed(led) == theme::LED_OFF {
         track
     } else {
