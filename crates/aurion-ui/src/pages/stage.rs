@@ -695,7 +695,7 @@ mod tests {
     }
 
     /// Checks the zone label's colour on the stage: the dark stage palette's in a light theme,
-    /// the theme's own in a dark one.
+    /// the theme's own in a dark one, told apart by Contrast, whose own is not Dark's.
     ///
     /// # Panics
     ///
@@ -710,7 +710,11 @@ mod tests {
         };
         assert_eq!(label_ink(&crate::palette::LIGHT), grey(143.));
         assert_eq!(label_ink(&crate::palette::DARK), grey(143.));
-        assert_eq!(label_ink(&crate::palette::BLACK), grey(143.));
+        let contrast = crate::palette::built_in()
+            .into_iter()
+            .find(|theme| theme.name == "Contrast")
+            .unwrap();
+        assert_eq!(label_ink(&contrast.palette), grey(200.));
     }
 
     /// Checks what a press on a device's block does: a device that needs setup opens like a

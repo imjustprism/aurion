@@ -143,7 +143,7 @@ fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
         format!("Not changed: {said}.")
     });
     let chooser = screen.chooser.failed.as_ref().map(ToString::to_string);
-    model.or(chooser).map(|text| {
+    refusal_line(model, chooser).map(|text| {
         Face::Small
             .apply(div(), cx)
             .min_w_0()
@@ -192,6 +192,11 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .children(refused),
         )
         .child(actions(screen))
+}
+
+/// Returns the one refusal the header says: the model's, over the profile chooser's.
+fn refusal_line(model: Option<String>, chooser: Option<String>) -> Option<String> {
+    model.or(chooser)
 }
 
 /// Returns the lights' page's one-line header: a refusal at the left while one is unanswered,
@@ -364,6 +369,20 @@ mod tests {
     use aurion_proto::DeviceId;
 
     use super::*;
+
+    /// Checks that the header says one refusal: the model's over the chooser's, either alone,
+    /// or none.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn one_refusal_is_said() {
+        let said = |text: &str| Some(text.to_owned());
+        assert_eq!(refusal_line(said("model"), said("chooser")), said("model"));
+        assert_eq!(refusal_line(None, said("chooser")), said("chooser"));
+        assert_eq!(refusal_line(None, None), None);
+    }
 
     /// Checks the page body's size: the window less the panels, the titlebar, the frame, the
     /// container's hairline, the header and the sidebar's hairline edge.
