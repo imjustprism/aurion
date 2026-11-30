@@ -8,6 +8,55 @@ to an icon rail, with timed hover fades of our own; no marker bars or nav fills,
 crisper icons; and a component kit with a denser layout. Sections 1 to 3 are kept as written and
 describe the first direction; sections 4 to 8 describe the build as it is now and govern.
 
+**K6, 2026-11-30 (round six, governs over every round below where they differ).** The
+owner approved the K6 renders (hub, port, All lights, minimum window, empty state EM6,
+About AB5) and asked for them built as drawn:
+
+- **Shell.** The 40 px titlebar sits on the window's frame (`window`); under it one
+  container with a 1 px `border` edge, radius 4, inset 4 px from the frame on its sides and
+  bottom, holds the sidebar, the stage and the inspector, split by hairlines. Popovers are
+  not clipped by it.
+- **Window material.** Settings > Appearance has Window material (Opaque, Blurred,
+  Transparent, Mica; default Blurred) and Transparency (Subtle, Default, Strong). See-through,
+  the frame is painted at 90, 85 or 81 % and the container over it so the two together are
+  96.5, 94.5 or 92.5 % solid (`material::alphas`); the stage at 96 %. Opaque paints all three
+  solid. Both are kept in the preferences (`material`, `transparency`); an unknown word keeps
+  the default. The blur is the system's (`WindowBackgroundAppearance`); nothing inside the
+  app blurs, glows or fades in a gradient.
+- **Titlebar.** The mark and "Aurion" (the app menu's button), the drag area, then the page
+  icons (Devices, Effects, Layout) and the inspector toggle, 28 px buttons with 16 px icons,
+  2 px apart and 10 px between groups, then the window buttons. One state language: the
+  shown page or open panel is the same glyph in `text` with no box, the others `text_3`, a
+  faint hover tone under the pointer.
+- **Sidebar.** The device tree, 30 px rows: chevron and name, zones indented by name only.
+  No type icons and no dot on a healthy device; a device that needs setup shows the warn
+  triangle and "Setup" in `warn`; one Aurion cannot drive has its name in `text_3`. The
+  profile chooser fills the sidebar's foot. The tree has no All lights row; All lights is
+  the command palette's "Select All lights", and Look again returns to it.
+- **Stage.** No page title. Fans are drawn as hardware (`hardware.rs`): a rounded square
+  frame with four screws, seven blades in two greys round a hub, and two LED bands, the
+  outer and the hub's, each lit segment by segment with one flat darker step inward. The
+  bodies are painted by the workspace; the bands by the live layer with quads only, so the
+  60 Hz frame allocates nothing and a still effect asks for no frames. A hub shows its
+  ports as named rows (K6); a picked port shows its fans alone (K6p); All lights shows
+  every device bare (K6a), sized by `pages::fit` from 40 to 240 px a fan, scrolling below
+  the minimum window's All lights stage. A board waiting for its counts shows its headers
+  and "LED counts not set" with Set LED counts; a device with no driver is a dim card.
+- **Inspector.** A Lighting | Details switch; "All lights" above it only while nothing is
+  picked. The effect select has no label. Rows: a 84 px label in `text_2`, the control,
+  values right-aligned in tabular figures with a space before the unit ("80 %"). No
+  headings and no boxes; parts are 14 px apart.
+- **Empty and About.** With no device the stage shows the dither picture
+  (`assets/art/empty-panel.png`, 480 px, never scaled), "No supported device is connected"
+  and Look again (EM6). Settings > About is its own page: the banner
+  (`assets/art/hero-banner.png`, cropped to 214 px and centred on its ring), the mark on a
+  48 px tile beside "Aurion" in the Display face, then the facts as key and value (AB5).
+- **What moved.** The palette, sidebar toggle, Settings, About, theme switch, reduced
+  animation and profile actions live in the app menu, the command palette and their
+  shortcuts (Ctrl+Shift+P, Ctrl+B, Ctrl+,); the sidebar's footer strip and nav rows are
+  gone, and the "Sample devices" label left the titlebar for Settings > About (Devices:
+  Samples). Nothing was dropped.
+
 **Shell, 2026-11-30 (round five and its follow-up, governs over round four where they
 differ).** The owner asked for a calmer shell with more icons top and bottom, then for Zed's
 density (slim icon rows, an app menu, a settings window of its own), and then for every
@@ -315,21 +364,21 @@ A theme is a `Palette`: a base (dark or light), a stage frame (edge to edge or i
 colours by role. The active palette is app state; every view reads it through `pal(cx)` and
 nothing else.
 
-| Role | Dark (default) | Light |
+| Role | Dark (default, K6) | Light |
 | --- | --- | --- |
-| centre (cards, popovers), stage | `#232323`, `#121212` | `#FFFFFF`, `#0A0A0A` |
-| panel (the window), field | `#1C1C1C`, `#262626` | `#FAFAFA`, `#FFFFFF` |
-| elevated (hover), selected | `#2B2B2B`, `#333333` | `#F2F2F2`, `#EBEBEB` |
-| border, border soft, border strong | `#2E2E2E`, `#292929`, `#3E3E3E` | `#EAEAEA`, `#EAEAEA`, `#D4D4D4` |
+| window (the frame) | `#0A0A0A` | `#F0F0F0` |
+| centre (cards, popovers), stage | `#171717`, `#080808` | `#FFFFFF`, `#0A0A0A` |
+| panel (the container), field | `#111111`, `#171717` | `#FAFAFA`, `#FFFFFF` |
+| elevated (hover), selected | `#1C1C1C`, `#242424` | `#F2F2F2`, `#EBEBEB` |
+| border, border soft, border strong | `#252525`, `#1E1E1E`, `#383838` | `#EAEAEA`, `#EAEAEA`, `#D4D4D4` |
 | control | `#7A7A7A` | `#8F8F8F` |
-| text, text 2, text 3, off | `#EDEDED`, `#ADADAD`, `#999999`, `#5C5C5C` | `#171717`, `#4D4D4D`, `#6B6B6B`, `#A8A8A8` |
+| text, text 2, text 3, off | `#EDEDED`, `#A8A8A8`, `#8F8F8F`, `#5A5A5A` | `#171717`, `#4D4D4D`, `#6B6B6B`, `#A8A8A8` |
 | ok, warn, red | `#3DD68C`, `#F5A623`, `#FF6166` | `#1F8A4C`, `#A35200`, `#CB2A2F` |
-| primary on primary | `#EDEDED` on `#1C1C1C` | `#171717` on `#FFFFFF` |
+| primary on primary | `#EDEDED` on `#0A0A0A` | `#171717` on `#FFFFFF` |
 
-The Dark contrast, worked out on 2026-11-30 (WCAG 2.1): text 10.8 to 16.0:1 on every fill;
-text 2 5.6 to 8.4:1; text 3 (muted labels) 4.4:1 on selected, 5.0 to 6.6:1 on the others;
-control 3.3 to 4.4:1 on the window, cards, inputs, hover and stage (2.9:1 on selected, where
-no control boundary sits); warn 6.2 to 9.2:1; red 4.3 to 6.4:1. The palette test checks the
+A theme file without `window` frames in its `panel` colour. The fan's own greys (frame,
+edge, blades, hub) are stage constants in `theme.rs`, not theme fields. The palette test
+checks the
 pairs of the contrast rule below for every built-in theme and passes. The built-in Black
 theme (`palette::BLACK`, listed after Dark, its name taken like every built-in's) keeps the
 first Dark's near-black values exactly, so that look stays one choice away; Midnight is the
@@ -377,19 +426,19 @@ blue-tinted theme.
 
 ### 4.2 Type
 
-IBM Plex Sans and IBM Plex Mono, bundled with `OFL.txt`; tabular digits everywhere.
+IBM Plex Sans and IBM Plex Mono (Regular and Medium only), bundled with `OFL.txt`; tabular
+digits everywhere. The main window uses two sizes, 13 and 12, and two weights, 400 and 500,
+in sentence case; the one size past them is Display, on the settings window's About only.
 
 | Face | Family, weight, size/line | Colour | Use |
 | --- | --- | --- | --- |
-| Page | Sans 600, 18/24 | text | a page's title in its header |
-| Title | Sans 600, 15/20 | text | a stage message's heading |
-| Strong | Sans 500, 13/18 | text | the name in the titlebar |
+| Display | Sans 500, 20/26 | text | "Aurion" on Settings > About |
+| Strong | Sans 500, 13/18 | text | the brand, "All lights", button labels |
 | Ui | Sans 400, 13/18 | text | rows, settings, typed words and counts |
-| Label | Sans 500, 12.5/16 | text | button labels, sentence case |
-| Small | Sans 400, 12/16 | text 2 | the header's facts, details, counts, values, fps |
-| Heading | Sans 500, 11/14 | text 3 | section headers, sentence case |
-| Badge | Sans 500, 11/14 | per badge | badges, key caps |
-| Data | Mono 400, 12/16 | text 2 | hex colours and ids (USB id, header names) only |
+| Small | Sans 400, 12/16 | text 2 | the header's facts, details, counts, fps |
+| Heading | Sans 500, 12/16 | text 3 | the few group names left, sentence case |
+| Badge | Sans 500, 12/16 | per badge | badges, key caps |
+| Data | Mono 400, 12/16 | text 2 | slider values, hex colours and ids |
 
 ### 4.3 Size, space, shape, motion
 
