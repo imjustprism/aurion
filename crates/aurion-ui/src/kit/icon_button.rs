@@ -65,7 +65,7 @@ pub(crate) fn action_button(
 
 /// Returns a strip of action buttons keyed after `key`, in `groups`.
 ///
-/// The buttons of a group sit 2 px apart and the groups 12 px apart, each button lit as
+/// The buttons, 28 px square, of a group sit 2 px apart and the groups 10 px apart, each button lit as
 /// [`Action::state`] says. On a column narrower than a group, the group wraps into a column.
 pub(crate) fn strip(
     key: &'static str,
@@ -75,13 +75,19 @@ pub(crate) fn strip(
 ) -> Div {
     let lit = screen.lit();
     let mut index = 0_u64;
-    let mut row = div().flex().flex_wrap().items_center().gap(theme::SPACE_12);
+    let mut row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(theme::GROUP_GAP);
     for group in groups {
         let mut buttons = div().flex().flex_wrap().gap(theme::SPACE_2);
         for action in group {
             let id = ElementId::NamedInteger(key.into(), index);
             index = index.saturating_add(1);
-            buttons = buttons.child(action_button(id, *action, action.state(lit), screen, cx));
+            buttons = buttons.child(
+                action_button(id, *action, action.state(lit), screen, cx).size(theme::TITLE_BUTTON),
+            );
         }
         row = row.child(buttons);
     }

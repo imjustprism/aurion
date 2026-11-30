@@ -988,7 +988,7 @@ impl Render for Lights {
                     .border_color(pal(cx).border)
                     .bg(material::at(pal(cx).panel, self.alphas().container))
                     .overflow_hidden()
-                    .children(left::dock(self, cx))
+                    .children(left::dock(self, window, cx))
                     .child(centre::content(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),
             })

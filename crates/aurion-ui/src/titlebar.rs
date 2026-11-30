@@ -1,10 +1,12 @@
-//! The titlebar: the app menu's button, the mark and name, the profile chooser, a sample
-//! label, and a group of small shortcut buttons: the command palette and the panel toggles.
+//! The titlebar, on the window's frame.
 //!
-//! The quiet label shows while the devices are samples.
+//! At the left sits the app's button (its mark and name, opening the app menu); at the right
+//! the page shortcuts, the inspector's toggle and the window buttons, each a 28 px icon
+//! button in the third text colour, the one that is on in the text colour with no box.
 //!
-//! The buttons are Windows caption areas, so the system moves, minimises, maximises and
-//! closes the window, and double-clicking the drag area maximises it.
+//! The window buttons are Windows caption areas, so the system moves, minimises, maximises and
+//! closes the window, and double-clicking the drag area maximises it. The command palette and
+//! the sidebar's toggle are in the app menu and on their shortcuts.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -16,29 +18,22 @@ use strum::VariantArray as _;
 
 use crate::actions::Action;
 use crate::app::{Lights, Side};
-use crate::chooser::chooser;
-use crate::colour;
 use crate::icons::{MARK, icon};
-use crate::kit::icon_button::{icon_button, strip};
+use crate::kit::icon_button::strip;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
 use crate::kit::tooltip::{Show, Tip};
 use crate::nav::Nav;
 use crate::palette::{Base, pal};
-use crate::selection::Selection;
 use crate::theme::{self, Face};
 use gpui_kit::component::Icon;
 
-/// Returns the titlebar's strip, left to right in its groups: every page, every panel's
-/// toggle, the command palette.
-fn top() -> [Vec<Action>; 3] {
+/// Returns the titlebar's strip, left to right in its groups: every page, then the
+/// inspector's toggle.
+fn top() -> [Vec<Action>; 2] {
     [
         Nav::VARIANTS.iter().map(|nav| Action::Go(*nav)).collect(),
-        Side::VARIANTS
-            .iter()
-            .map(|side| Action::Toggle(*side))
-            .collect(),
-        vec![Action::Palette],
+        vec![Action::Toggle(Side::Right)],
     ]
 }
 
@@ -85,38 +80,38 @@ fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement
     )
 }
 
-/// Returns the app menu's button, bright while its menu is open; its tooltip hides then.
-fn menu_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let tip = Tip::new("Menu").show(match screen.app_menu {
+/// Returns the app's button: its mark and name, opening the app menu; bright while the menu
+/// is open, its tooltip hidden then.
+fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let tip = Tip::new("App menu").show(match screen.app_menu {
         Some(_) => Show::Hidden,
         None => Show::Always,
     });
-    icon_button(
-        "app-menu",
-        (IconName::Menu, theme::ICON, tip),
-        Selection::of(&screen.app_menu.is_some(), &true),
-        screen,
-        cx,
-    )
-    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-        let at = Anchor::of(event);
-        if at.reopens(this.dismissed.take()) {
-            this.app_menu = Some(at);
-        }
-        cx.notify();
-    }))
-}
-
-/// Returns the quiet label saying the devices shown are samples, while there are any: every
-/// device is a sample until the service exists.
-fn sample_label(screen: &Lights, cx: &Context<'_, Lights>) -> Option<impl IntoElement> {
-    (!screen.model.read(cx).devices().is_empty()).then(|| {
-        Face::Small
-            .apply(div().id("sample"), cx)
-            .text_color(pal(cx).text_3)
-            .tooltip(Tip::new("Sample devices: nothing reaches your PC's lights yet").build())
-            .child("Sample devices")
-    })
+    let button = Face::Strong
+        .apply(div().id("app-menu"), cx)
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .h(theme::TITLE_BUTTON)
+        .px(theme::SPACE_8)
+        .rounded(theme::RADIUS)
+        .cursor_pointer()
+        .hover(|style| style.bg(pal(cx).elevated))
+        .child(
+            Icon::default()
+                .path(MARK)
+                .size(theme::MARK)
+                .text_color(pal(cx).text),
+        )
+        .child("Aurion")
+        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+            let at = Anchor::of(event);
+            if at.reopens(this.dismissed.take()) {
+                this.app_menu = Some(at);
+            }
+            cx.notify();
+        }));
+    tip.when_shown(button, |button, tip| button.tooltip(tip.build()))
 }
 
 /// Returns one window button of `area`, drawn with `glyph` and named `name`.
@@ -133,9 +128,9 @@ pub(crate) fn window_button(
         .flex()
         .items_center()
         .justify_center()
-        .w(theme::WINDOW_BUTTON)
-        .h_full()
-        .text_color(pal(cx).text_2)
+        .size(theme::WINDOW_BUTTON)
+        .rounded(theme::RADIUS)
+        .text_color(pal(cx).text_3)
         .hover(move |style| {
             if close {
                 style.bg(theme::CLOSE_HOVER).text_color(pal(cx).text)
@@ -147,8 +142,8 @@ pub(crate) fn window_button(
         .child(icon(glyph, theme::ICON))
 }
 
-/// Returns the titlebar of `screen` in `window`: the mark and name, the profile chooser, the
-/// drag area and the window buttons.
+/// Returns the titlebar of `screen` in `window`: the app's button, the drag area, the
+/// shortcuts and the window buttons.
 pub(crate) fn titlebar(
     screen: &Lights,
     window: &Window,
@@ -162,64 +157,45 @@ pub(crate) fn titlebar(
     div()
         .flex()
         .flex_shrink_0()
+        .items_center()
+        .gap(theme::GROUP_GAP)
         .w_full()
         .h(theme::TITLEBAR)
-        .bg(pal(cx).panel)
-        .child(div().pl(theme::SPACE_6).child(menu_button(screen, cx)))
+        .px(theme::FRAME)
+        .child(app_button(screen, cx))
         .children(screen.app_menu.map(|at| app_menu(at, screen, cx)))
-        .child(
-            div()
-                .id("drag-name")
-                .window_control_area(WindowControlArea::Drag)
-                .flex()
-                .h_full()
-                .items_center()
-                .gap(theme::SPACE_8)
-                .pl(theme::SPACE_6)
-                .pr(theme::SPACE_24)
-                .child(
-                    Icon::default()
-                        .path(MARK)
-                        .size(theme::MARK)
-                        .text_color(colour::to_hsla(screen.accent)),
-                )
-                .child(Face::Strong.apply(div(), cx).child("Aurion")),
-        )
-        .child(chooser(screen, window, cx))
         .child(
             div()
                 .id("drag")
                 .window_control_area(WindowControlArea::Drag)
-                .flex()
-                .items_center()
                 .flex_1()
-                .h_full()
-                .pl(theme::SPACE_12)
-                .children(sample_label(screen, cx)),
+                .h_full(),
         )
+        .child(strip("top", &top(), screen, cx))
         .child(
             div()
-                .px(theme::SPACE_6)
-                .child(strip("top", &top(), screen, cx)),
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_2)
+                .child(window_button(
+                    WindowControlArea::Min,
+                    IconName::Minus,
+                    "Minimise",
+                    cx,
+                ))
+                .child(window_button(
+                    WindowControlArea::Max,
+                    restore,
+                    restore_name,
+                    cx,
+                ))
+                .child(window_button(
+                    WindowControlArea::Close,
+                    IconName::Close,
+                    "Close",
+                    cx,
+                )),
         )
-        .child(window_button(
-            WindowControlArea::Min,
-            IconName::Minus,
-            "Minimise",
-            cx,
-        ))
-        .child(window_button(
-            WindowControlArea::Max,
-            restore,
-            restore_name,
-            cx,
-        ))
-        .child(window_button(
-            WindowControlArea::Close,
-            IconName::Close,
-            "Close",
-            cx,
-        ))
 }
 
 #[cfg(test)]
@@ -246,14 +222,13 @@ mod tests {
         );
     }
 
-    /// Checks the titlebar strip: every page, then every panel's toggle, then the palette;
-    /// and that no action sits in both the titlebar's strip and the sidebar's footer.
+    /// Checks the titlebar strip: every page, then the inspector's toggle.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_top_strip_runs_pages_toggles_tools() {
+    fn the_top_strip_runs_pages_then_the_inspector() {
         assert_eq!(
             top(),
             [
@@ -262,13 +237,8 @@ mod tests {
                     Action::Go(Nav::Effects),
                     Action::Go(Nav::Layout)
                 ],
-                vec![Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
-                vec![Action::Palette],
+                vec![Action::Toggle(Side::Right)],
             ]
         );
-        for base in [Base::Dark, Base::Light] {
-            let footer: Vec<Action> = crate::left::footer_actions(base).concat();
-            assert!(top().concat().iter().all(|action| !footer.contains(action)));
-        }
     }
 }

@@ -186,7 +186,12 @@ pub(crate) const LINE_HEADER: Pixels = px(32.);
 /// radius, so the container's corners sit concentric with the window's 8 px ones.
 pub(crate) const FRAME: Pixels = px(4.);
 /// A window button's width.
-pub(crate) const WINDOW_BUTTON: Pixels = px(46.);
+pub(crate) const WINDOW_BUTTON: Pixels = px(28.);
+/// A titlebar icon button, square: the page shortcuts, the inspector's toggle and the
+/// window buttons alike.
+pub(crate) const TITLE_BUTTON: Pixels = px(28.);
+/// The gap between the titlebar's groups of icon buttons, as the K6 design draws it.
+pub(crate) const GROUP_GAP: Pixels = px(10.);
 /// A page's header: its title over its facts line.
 pub(crate) const HEADER: Pixels = px(64.);
 /// The room between the window's edge or a panel and what a page shows: the header's sides

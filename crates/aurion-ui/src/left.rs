@@ -12,20 +12,20 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    Styled as _, Window, div, px,
 };
 use strum::VariantArray as _;
 
 use crate::actions::Action;
 use crate::app::{Lights, Shown, Side};
+use crate::chooser::chooser;
 use crate::icons::icon;
-use crate::kit::icon_button::strip;
 use crate::kit::ink::{icon_ink, label_ink, lit};
 use crate::kit::tooltip::Tip;
 use crate::lists::{self, device_dot};
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
-use crate::palette::{Base, pal};
+use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::Row;
@@ -137,23 +137,19 @@ fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lig
     )
 }
 
-/// Returns the footer's strip for a theme of `base`, in its groups: the settings window and
-/// About; the theme switch ([`Action::theme_switch`]) and reduced animation; the profile menu.
-pub(crate) fn footer_actions(base: Base) -> [Vec<Action>; 3] {
-    [
-        vec![Action::Settings, Action::About],
-        vec![Action::theme_switch(base), Action::Motion],
-        vec![Action::ProfileMenu],
-    ]
-}
-
-/// Returns the sidebar's footer: the strip of [`footer_actions`], 12 px in from the
-/// sidebar's edges; on the rail each group wraps into the icon column.
-fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    strip("footer", &footer_actions(pal(cx).base), screen, cx)
-        .flex_shrink_0()
-        .px(theme::SPACE_12)
-        .py(theme::SPACE_8)
+/// Returns the sidebar's footer: the profile chooser, while the list shows; on the rail the
+/// profiles are in the app menu and the palette.
+fn footer(open: f32, screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Option<Div> {
+    match body_at(open) {
+        Body::List(faded) => Some(
+            div()
+                .flex_shrink_0()
+                .p(theme::SPACE_8)
+                .opacity(faded)
+                .child(chooser(screen, window, cx)),
+        ),
+        Body::Rail(_) => None,
+    }
 }
 
 /// Returns the panel's inner edge on `side`: a hairline with a wider grab area that resizes
@@ -244,7 +240,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 /// The navigation sits at the top, then, after a gap, the shown list or the rail's device
 /// buttons, and the footer's icon strip at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
-pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
+pub(crate) fn dock(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
     let open = screen.left.open(screen.clock);
     let top = Nav::VARIANTS
         .iter()
@@ -274,7 +270,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .pt(theme::SPACE_8)
                 .child(body(open, screen, cx)),
         )
-        .child(footer(screen, cx));
+        .children(footer(open, screen, window, cx));
     let edge = match screen.left.shown() {
         Shown::Open => resizer(Side::Left, cx).into_any_element(),
         Shown::Closed => div()
@@ -290,26 +286,6 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Choice;
-    use crate::palette::ThemeId;
-
-    /// Checks the footer's groups: the settings window and About, then the theme switch and
-    /// reduced animation, then the profile menu.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn the_footer_holds_settings_and_the_theme_switch() {
-        assert_eq!(
-            footer_actions(Base::Dark),
-            [
-                vec![Action::Settings, Action::About],
-                vec![Action::Theme(Choice::Theme(ThemeId::LIGHT)), Action::Motion],
-                vec![Action::ProfileMenu],
-            ]
-        );
-    }
 
     /// Checks the dock's cross-fade: the list whole when open, the rail whole when closed,
     /// half of each a quarter from either end, and nothing at the swap.
