@@ -25,6 +25,7 @@ mod nav;
 mod pace;
 mod pages;
 mod palette;
+mod panel;
 mod params;
 mod prefs;
 mod profiles;

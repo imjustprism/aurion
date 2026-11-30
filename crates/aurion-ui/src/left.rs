@@ -31,8 +31,8 @@ use crate::workspace::Row;
 /// Returns the left dock's width this frame, between its rail and its full width as its fade
 /// says.
 pub(crate) fn width(screen: &Lights) -> Pixels {
-    let open = screen.left_fade.level(screen.clock, screen.dock_length());
-    px((f32::from(screen.left.width) - theme::RAIL)
+    let open = screen.left.open(screen.clock, screen.dock_length());
+    px((f32::from(screen.left.width()) - theme::RAIL)
         .mul_add(open, theme::RAIL)
         .round())
 }
@@ -63,7 +63,7 @@ fn rail_row(
         .border_color(gpui_kit::transparent_black())
         .focus_visible(|style| style.border_color(pal(cx).border_strong))
         .cursor_pointer()
-        .when(screen.left.shown == Shown::Closed, |row| {
+        .when(screen.left.shown() == Shown::Closed, |row| {
             row.tooltip(tip.build())
         })
         .child(
@@ -201,7 +201,7 @@ fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
 /// rail's device buttons, and Settings at the bottom. Its width fades between the rail and
 /// its full width; only the full dock resizes.
 pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
-    let open = screen.left_fade.level(screen.clock, screen.dock_length());
+    let open = screen.left.open(screen.clock, screen.dock_length());
     let placed = |place| {
         Nav::VARIANTS
             .iter()
@@ -235,7 +235,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
                 .child(body(open, screen, cx)),
         )
         .child(div().py(theme::SPACE_8).children(placed(Place::Bottom)));
-    let edge = match screen.left.shown {
+    let edge = match screen.left.shown() {
         Shown::Open => resizer(Side::Left, cx).into_any_element(),
         Shown::Closed => div()
             .flex_shrink_0()

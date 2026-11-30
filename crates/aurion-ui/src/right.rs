@@ -424,9 +424,9 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 
 /// Returns the room the right dock takes this frame, its edge included: none while hidden,
 /// its full width while open, and between them as its fade says, so the centre never jumps.
-pub(crate) fn room(screen: &Lights) -> f32 {
-    let open = screen.right_fade.level(screen.clock, screen.dock_length());
-    (f32::from(screen.right.width) + 1.) * open
+pub(crate) fn room(screen: &Lights) -> Pixels {
+    let open = screen.right.open(screen.clock, screen.dock_length());
+    (screen.right.width() + theme::HAIRLINE) * open
 }
 
 /// Returns the right dock, or `None` while it is hidden.
@@ -439,7 +439,7 @@ pub(crate) fn dock(
     cx: &Context<'_, Lights>,
 ) -> Option<[AnyElement; 2]> {
     let room = room(screen);
-    if room <= 0. {
+    if room <= px(0.) {
         return None;
     }
     let body = match screen.right_tab {
@@ -450,7 +450,7 @@ pub(crate) fn dock(
         .flex()
         .flex_col()
         .flex_shrink_0()
-        .w(screen.right.width)
+        .w(screen.right.width())
         .h_full()
         .bg(pal(cx).panel)
         .child(header(screen, cx))
@@ -465,7 +465,7 @@ pub(crate) fn dock(
     let clip = div()
         .flex()
         .flex_shrink_0()
-        .w(px((room - 1.).max(0.).round()))
+        .w((room - theme::HAIRLINE).max(px(0.)).round())
         .h_full()
         .overflow_hidden()
         .child(panel);

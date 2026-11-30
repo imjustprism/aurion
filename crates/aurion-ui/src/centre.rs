@@ -163,7 +163,7 @@ fn refusals(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
 /// toggles sit at the right.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let details = Selection::of(
-        &(screen.right.shown, screen.right_tab),
+        &(screen.right.shown(), screen.right_tab),
         &(Shown::Open, RightTab::Details),
     );
     let reduced = Selection::of(&screen.motion, &Motion::Reduced);
@@ -242,8 +242,8 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 /// edges, the titlebar, the header and the card's margins.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
-    let right = crate::right::room(screen);
-    let left = f32::from(left::width(screen)) + 1.;
+    let right = f32::from(crate::right::room(screen));
+    let left = f32::from(left::width(screen) + theme::HAIRLINE);
     let margin = f32::from(theme::GUTTER);
     let chrome = theme::TITLEBAR + theme::HEADER + theme::GUTTER;
     (

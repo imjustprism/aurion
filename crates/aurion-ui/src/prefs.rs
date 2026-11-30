@@ -18,13 +18,13 @@ use strum::{IntoStaticStr, VariantArray};
 use toml::{Table, Value};
 
 use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
-use crate::fade::{End, Fade};
 use crate::files::{self, FileError, from_word, word};
 use crate::model::Pick;
 use crate::names;
 use crate::nav::Nav;
 use crate::pages::layout::units;
 use crate::palette::SYSTEM;
+use crate::panel::Panel;
 use crate::theme;
 use crate::workspace::{Doc, Row};
 
@@ -446,8 +446,8 @@ impl Lights {
         Prefs {
             theme,
             motion: self.motion,
-            left: self.left,
-            right: self.right,
+            left: self.left.dock(),
+            right: self.right.dock(),
             right_tab: self.right_tab,
             nav: self.nav,
             page: self.doc,
@@ -481,16 +481,8 @@ impl Lights {
             self.choice
         };
         self.motion = prefs.motion;
-        self.left = prefs.left;
-        self.right = prefs.right;
-        let settled = |dock: Dock| {
-            Fade::settled(match dock.shown {
-                Shown::Open => End::High,
-                Shown::Closed => End::Low,
-            })
-        };
-        self.left_fade = settled(self.left);
-        self.right_fade = settled(self.right);
+        self.left = Panel::settled(prefs.left);
+        self.right = Panel::settled(prefs.right);
         self.right_tab = prefs.right_tab;
         self.nav = prefs.nav;
         let here = match prefs.page {

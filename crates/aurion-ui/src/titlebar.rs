@@ -24,8 +24,8 @@ use crate::theme::{self, Face};
 /// Returns the toggle for the panel on `side`, bright while the panel is open.
 fn toggle(screen: &Lights, side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
     let (id, shown) = match side {
-        Side::Left => ("toggle-left", screen.left.shown),
-        Side::Right => ("toggle-right", screen.right.shown),
+        Side::Left => ("toggle-left", screen.left.shown()),
+        Side::Right => ("toggle-right", screen.right.shown()),
     };
     let action = Action::Toggle(side);
     let tip = Tip::new(action.label(screen, cx).unwrap_or_default()).keys(action.shortcut());

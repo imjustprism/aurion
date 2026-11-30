@@ -28,7 +28,7 @@ use gpui_kit::{
 use crate::actions::Action;
 use crate::chooser::Chooser;
 use crate::colour;
-use crate::fade::{DOCK_FADE, End, Fade, Fades, Transitions};
+use crate::fade::{DOCK_FADE, Fades, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
@@ -39,6 +39,7 @@ use crate::model::{self, Accent, Pick, Shared};
 use crate::nav::Nav;
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
+use crate::panel::Panel;
 use crate::prefs::{Prefs, Saver};
 use crate::profiles::Shelf;
 use crate::setup::SetupForm;
@@ -279,10 +280,10 @@ pub(crate) struct Lights {
     pub(crate) row: Row,
     /// The devices whose zones show in the tree.
     pub(crate) expanded: HashSet<DeviceId>,
-    /// The left dock.
-    pub(crate) left: Dock,
-    /// The right dock.
-    pub(crate) right: Dock,
+    /// The left dock, and its fade between its rail and its width.
+    pub(crate) left: Panel,
+    /// The right dock, and its fade between hidden and its width.
+    pub(crate) right: Panel,
     /// The right dock's tab.
     pub(crate) right_tab: RightTab,
     /// The dock divider being dragged.
@@ -318,10 +319,6 @@ pub(crate) struct Lights {
     pub(crate) clock: Duration,
     /// The hover, focus and selection colour fades of the controls.
     pub(crate) fades: Fades,
-    /// The left dock's fade between its rail and its full width.
-    pub(crate) left_fade: Fade,
-    /// The right dock's fade between hidden and its full width.
-    pub(crate) right_fade: Fade,
     /// What the window shows.
     pub(crate) page: Page,
     /// Where the Lighting dock's changes go while a device is selected.
@@ -477,8 +474,8 @@ impl Lights {
             doc: Doc::Lights(Pick::All),
             fps: boot.fps,
             row: Row::All,
-            left: defaults.left,
-            right: defaults.right,
+            left: Panel::settled(defaults.left),
+            right: Panel::settled(defaults.right),
             right_tab: defaults.right_tab,
             resizing: None,
             accent: colour::from_rgba(palette::DARK.accent),
@@ -496,8 +493,6 @@ impl Lights {
             epoch: cx.background_executor().now(),
             clock: Duration::ZERO,
             fades: Fades::new(Transitions::of(cx)),
-            left_fade: Fade::settled(End::High),
-            right_fade: Fade::settled(End::High),
             page: boot.page,
             apply_to: ApplyTo::ThisDevice,
             selects: Selects::new(cx),
@@ -582,7 +577,7 @@ impl Lights {
         self.show_nav(nav, cx);
         match nav {
             Nav::Devices | Nav::Effects => {
-                if self.left.shown == Shown::Closed {
+                if self.left.shown() == Shown::Closed {
                     self.toggle_dock(Side::Left, cx);
                 }
                 let page = match nav {
@@ -643,27 +638,22 @@ impl Lights {
     /// Shows or hides the dock on `side`, fading it over [`Self::dock_length`]; the left dock
     /// closes to its rail.
     fn show_dock(&mut self, side: Side, shown: Shown, cx: &mut Context<'_, Self>) {
-        let end = match shown {
-            Shown::Open => End::High,
-            Shown::Closed => End::Low,
-        };
         let now = cx.background_executor().now();
         let clock = now.saturating_duration_since(self.epoch);
         let length = self.dock_length();
-        let (dock, fade) = match side {
-            Side::Left => (&mut self.left, &mut self.left_fade),
-            Side::Right => (&mut self.right, &mut self.right_fade),
+        let panel = match side {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
         };
-        dock.shown = shown;
-        fade.turn(end, clock, length);
+        panel.show(shown, clock, length);
         cx.notify();
     }
 
     /// Opens or closes the dock on `side`.
     pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
         let shown = match side {
-            Side::Left => self.left.shown,
-            Side::Right => self.right.shown,
+            Side::Left => self.left.shown(),
+            Side::Right => self.right.shown(),
         };
         self.show_dock(side, shown.toggled(), cx);
     }
@@ -686,13 +676,13 @@ impl Lights {
         match self.resizing {
             Some(Side::Left) => {
                 let (_, least, most) = theme::LEFT_DOCK;
-                self.left.width = px(x.clamp(least, most).round());
+                self.left.set_width(px(x.clamp(least, most).round()));
                 cx.notify();
             }
             Some(Side::Right) => {
                 let (_, least, most) = theme::RIGHT_DOCK;
                 let width = f32::from(window.viewport_size().width) - x;
-                self.right.width = px(width.clamp(least, most).round());
+                self.right.set_width(px(width.clamp(least, most).round()));
                 cx.notify();
             }
             None => {
@@ -947,7 +937,7 @@ impl Render for Lights {
             })
             .children(lists::device_menu(self, cx))
             .children(finder::finder(self, window, cx));
-        let docks = [self.left_fade, self.right_fade];
+        let docks = [self.left, self.right];
         let moving = docks
             .iter()
             .any(|fade| fade.moving(self.clock, self.dock_length()));
