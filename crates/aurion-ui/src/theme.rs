@@ -90,6 +90,8 @@ enum Ink {
 /// The text styles; there are no others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Face {
+    /// Sans `SemiBold` 18/24 in the text colour: a page's title in its header.
+    Page,
     /// Sans `SemiBold` 15/20 in the text colour: a stage message's heading.
     Title,
     /// Sans Medium 13/18 in the text colour: the brand, a selected or emphasised name.
@@ -114,6 +116,7 @@ impl Face {
     /// Returns the style's family, weight, size and line height in pixels, and colour.
     const fn metrics(self) -> (Family, FontWeight, f32, f32, Ink) {
         match self {
+            Self::Page => (Family::Sans, FontWeight::SEMIBOLD, 18., 24., Ink::Text),
             Self::Title => (Family::Sans, FontWeight::SEMIBOLD, 15., 20., Ink::Text),
             Self::Strong => (Family::Sans, FontWeight::MEDIUM, 13., 18., Ink::Text),
             Self::Ui => (Family::Sans, FontWeight::NORMAL, 13., 18., Ink::Text),
@@ -191,8 +194,11 @@ pub(crate) const TITLEBAR: Pixels = px(32.);
 pub(crate) const WINDOW_BUTTON: Pixels = px(46.);
 /// The tab bar over the centre, and each dock's header row.
 pub(crate) const TAB_BAR: Pixels = px(30.);
-/// The breadcrumb row under the tab bar.
-pub(crate) const TOOLBAR: Pixels = px(28.);
+/// A page's header: its title over its facts line.
+pub(crate) const HEADER: Pixels = px(64.);
+/// The room between the window's edge or a panel and what a page shows: the header's sides
+/// and the stage card's margins.
+pub(crate) const GUTTER: Pixels = px(16.);
 /// A list, tree, menu or option row.
 pub(crate) const ROW: Pixels = px(26.);
 /// A section header, and a key and value row.

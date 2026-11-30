@@ -124,45 +124,52 @@ fn refusals(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
         .collect()
 }
 
-/// Returns the page's header: its title and what the title does not say at the left, the
-/// details and animation toggles at the right.
-fn toolbar(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+/// Returns the page's header, with no line under it.
+///
+/// Its title sits over what the title does not say (or a refusal, in red, while one is
+/// unanswered) at the left; the frame rate when asked for and the details and animation
+/// toggles sit at the right.
+fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let details = Selection::of(
         &(screen.right.shown, screen.right_tab),
         &(Shown::Open, RightTab::Details),
     );
     let reduced = Selection::of(&screen.motion, &Motion::Reduced);
+    let refused = refusals(screen, cx);
+    let facts = refused.is_empty().then(|| {
+        Face::Small
+            .apply(div(), cx)
+            .text_color(pal(cx).text_3)
+            .truncate()
+            .child(crumb(
+                screen.doc,
+                screen.row,
+                screen.model.read(cx),
+                screen.saver.path(),
+            ))
+    });
     div()
         .flex()
         .flex_shrink_0()
         .items_center()
         .gap(theme::SPACE_8)
-        .h(theme::TOOLBAR)
-        .pl(theme::SPACE_12)
-        .pr(theme::SPACE_4)
-        .bg(pal(cx).center)
-        .border_b(theme::HAIRLINE)
-        .border_color(pal(cx).border)
+        .h(theme::HEADER)
+        .px(theme::GUTTER)
         .child(
-            Face::Strong
-                .apply(div(), cx)
-                .flex_shrink_0()
-                .child(title(screen.doc, screen.model.read(cx))),
-        )
-        .child(
-            Face::Small
-                .apply(div(), cx)
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
                 .min_w_0()
-                .truncate()
-                .child(crumb(
-                    screen.doc,
-                    screen.row,
-                    screen.model.read(cx),
-                    screen.saver.path(),
-                )),
+                .child(
+                    Face::Page
+                        .apply(div(), cx)
+                        .truncate()
+                        .child(title(screen.doc, screen.model.read(cx))),
+                )
+                .children(facts)
+                .children(refused),
         )
-        .children(refusals(screen, cx))
-        .child(div().flex_1())
         .children(match screen.fps {
             Fps::Shown => Some(
                 live::fps_slot(&screen.live)
@@ -205,7 +212,7 @@ pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
     let right = crate::right::room(screen);
     let left = f32::from(left::width(screen)) + 1.;
-    let chrome = theme::TITLEBAR + theme::TOOLBAR;
+    let chrome = theme::TITLEBAR + theme::HEADER;
     (
         f32::from(viewport.width) - left - right,
         f32::from(viewport.height - chrome),
@@ -231,7 +238,7 @@ pub(crate) fn centre(
         .flex_1()
         .min_w_0()
         .h_full()
-        .child(toolbar(screen, cx))
+        .child(header(screen, cx))
         .child(
             div()
                 .id("centre-body")
