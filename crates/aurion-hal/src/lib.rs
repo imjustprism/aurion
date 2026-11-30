@@ -1,8 +1,8 @@
-//! Hardware access for Aurion: HID enumeration and transfers, and device pacing.
+//! Hardware access for Aurion: HID enumeration and transfers, GPU I2C, and device pacing.
 //!
 //! The only crate that calls the operating system. Platform code sits behind
 //! `cfg(windows)`; on other platforms every call returns
-//! [`HidError::Unsupported`] until their backends land.
+//! [`HidError::Unsupported`] or [`GpuError::Unsupported`] until their backends land.
 
 use std::fmt;
 use std::io;
@@ -10,9 +10,26 @@ use std::io;
 use aurion_core::{ProductId, ReportKind, Usage, UsagePage, VendorId};
 use thiserror::Error;
 
+pub mod gpu;
+#[cfg(windows)]
+mod gpu_win;
 pub mod pacing;
 #[cfg(windows)]
 mod win;
+
+pub use gpu::{AdapterList, AdlIndex, DisplayAdapter, GpuError, PciBus, parse_pci_ids};
+#[cfg(windows)]
+pub use gpu_win::{AdlI2c, display_adapters};
+
+/// Lists every present PCI display adapter.
+///
+/// # Errors
+///
+/// Always [`GpuError::Unsupported`] on this platform.
+#[cfg(not(windows))]
+pub fn display_adapters() -> Result<AdapterList, GpuError> {
+    Err(GpuError::Unsupported)
+}
 
 /// A HID interface's OS path, as UTF-16 with its terminating NUL.
 #[derive(Clone, PartialEq, Eq, Hash)]

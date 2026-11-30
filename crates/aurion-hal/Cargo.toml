@@ -1,6 +1,6 @@
 [package]
 name = "aurion-hal"
-description = "Hardware access for Aurion: HID transport (Windows first)."
+description = "Hardware access for Aurion: HID transport and GPU I2C (Windows first)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,9 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_Security",
+    "Win32_Devices_Properties",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
 ]
 
 [lints]
