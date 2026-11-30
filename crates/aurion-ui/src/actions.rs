@@ -1,16 +1,18 @@
 //! Every action the app offers, as one table: what it says, its icon, its shortcut and what it
 //! does.
 //!
-//! The command palette lists it, the shortcuts are matched against it, and the navigation
-//! rows, dock toggles and their tooltips read their words and key caps from it.
+//! The command palette lists it, the shortcuts are matched against it, the device menu shows a
+//! device's own actions from it, and the navigation rows, dock toggles and their tooltips read
+//! their words and key caps from it.
 //!
 //! The actions with shortcuts are built from the navigation tabs and the dock sides; the rest
 //! from the devices, effects, themes and profiles on offer. Adding a page, a dock, an effect,
 //! a theme or a profile adds its action with no list here to keep.
 
 use aurion_core::{EffectKind, VariantArray as _};
+use aurion_proto::{Device, DeviceId};
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, Context, Keystroke, SharedString, Window};
+use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window};
 
 use crate::app::{Choice, Lights, Side};
 use crate::model::{self, kind_icon};
@@ -30,6 +32,10 @@ pub(crate) enum Action {
     Palette,
     /// Selects a row of the devices tree: All lights or a device.
     Select(Row),
+    /// Opens a device's LED count form.
+    Counts(DeviceId),
+    /// Copies a device's USB id to the clipboard.
+    CopyUsb(DeviceId),
     /// Gives the selected lights an effect.
     Effect(EffectKind),
     /// Chooses a theme.
@@ -50,7 +56,12 @@ impl Action {
             Self::Toggle(Side::Left) => &["Ctrl+B"],
             Self::Toggle(Side::Right) => &["Ctrl+Alt+B"],
             Self::Palette => &["Ctrl+Shift+P", "Ctrl+K"],
-            Self::Select(_) | Self::Effect(_) | Self::Theme(_) | Self::Profile(_) => &[],
+            Self::Select(_)
+            | Self::Counts(_)
+            | Self::CopyUsb(_)
+            | Self::Effect(_)
+            | Self::Theme(_)
+            | Self::Profile(_) => &[],
         }
     }
 
@@ -81,6 +92,8 @@ impl Action {
             Self::Toggle(Side::Right) => IconName::PanelRight,
             Self::Palette => IconName::Search,
             Self::Select(_) => Nav::Devices.icon(),
+            Self::Counts(_) => IconName::Settings2,
+            Self::CopyUsb(_) => IconName::Copy,
             Self::Effect(_) => Nav::Effects.icon(),
             Self::Theme(_) => IconName::Palette,
             Self::Profile(_) => IconName::Save,
@@ -97,9 +110,10 @@ impl Action {
             Self::Palette => "Open the command palette".to_owned(),
             Self::Select(Row::All) => "Select All lights".to_owned(),
             Self::Select(Row::Device(id) | Row::Zone(id, _)) => {
-                let device = screen.model.read(cx).get(id)?;
-                format!("Select {}", model::friendly_name(device))
+                format!("Select {}", named(screen, id, cx)?)
             }
+            Self::Counts(id) => format!("Set LED counts: {}", named(screen, id, cx)?),
+            Self::CopyUsb(id) => format!("Copy USB id: {}", named(screen, id, cx)?),
             Self::Effect(effect) => format!("Set effect: {}", effect.name()),
             Self::Theme(Choice::System) => format!("Theme: {SYSTEM}"),
             Self::Theme(Choice::Theme(id)) => format!("Theme: {}", screen.themes.get(id)?.name),
@@ -119,6 +133,8 @@ impl Action {
             | Self::Toggle(_)
             | Self::Palette
             | Self::Select(Row::All)
+            | Self::Counts(_)
+            | Self::CopyUsb(_)
             | Self::Effect(_)
             | Self::Theme(_)
             | Self::Profile(_) => self.icon(),
@@ -137,6 +153,18 @@ impl Action {
             Self::Toggle(side) => lights.toggle_dock(side, cx),
             Self::Palette => lights.open_finder(window, cx),
             Self::Select(row) => lights.select(row, window, cx),
+            Self::Counts(id) => lights.open_setup(id, window, cx),
+            Self::CopyUsb(id) => {
+                let usb = lights
+                    .model
+                    .read(cx)
+                    .get(id)
+                    .and_then(|device| device.hardware.as_ref())
+                    .map(model::usb_id);
+                if let Some(usb) = usb {
+                    cx.write_to_clipboard(ClipboardItem::new_string(usb));
+                }
+            }
             Self::Effect(effect) => lights.apply_effect(effect, window, cx),
             Self::Theme(choice) => lights.choose_theme(choice, window, cx),
             Self::Profile(id) => lights.pick_profile(id, window, cx),
@@ -144,15 +172,37 @@ impl Action {
     }
 }
 
+/// Returns the plain name of device `id`, or `None` when it is gone.
+fn named(screen: &Lights, id: DeviceId, cx: &App) -> Option<String> {
+    screen.model.read(cx).get(id).map(model::friendly_name)
+}
+
+/// Returns the actions of `device` itself, with the words its menu shows for each: open it,
+/// set its LED counts when it has strips, copy its USB id when it has one.
+pub(crate) fn of_device(device: &Device) -> impl Iterator<Item = (&'static str, Action)> {
+    let id = device.id();
+    [
+        Some(("Open", Action::Select(Row::Device(id)))),
+        model::has_strips(device).then_some(("Set LED counts", Action::Counts(id))),
+        device
+            .hardware
+            .is_some()
+            .then_some(("Copy USB id", Action::CopyUsb(id))),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// Returns every action the palette lists, with its words, in the table's order: the pages,
-/// the docks, each device, each effect, each theme and each profile.
+/// the docks, each device's own actions, each effect, each theme and each profile.
 pub(crate) fn listed(screen: &Lights, cx: &App) -> Vec<(SharedString, Action)> {
     let devices = screen
         .model
         .read(cx)
         .devices()
         .iter()
-        .map(|device| Action::Select(Row::Device(device.id())));
+        .flat_map(of_device)
+        .map(|(_, action)| action);
     let themes = std::iter::once(Choice::System)
         .chain(screen.themes.iter().map(|(id, _)| Choice::Theme(id)))
         .map(Action::Theme);
@@ -267,6 +317,36 @@ mod tests {
         }
         assert_eq!(Action::Go(Nav::Layout).shortcut(), Some("Ctrl+3"));
         assert_eq!(Action::Effect(EffectKind::Wave).shortcut(), None);
+    }
+
+    /// Checks a device's own actions, which its menu and the palette both read: the hub opens
+    /// and copies its USB id, the board also takes LED counts, the card only opens.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn devices_list_their_own_actions() {
+        let list = crate::sample::devices().unwrap();
+        let words = |id: u32| {
+            of_device(list.get(DeviceId::new(id)).unwrap())
+                .map(|(words, _)| words)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(words(1), ["Open", "Copy USB id"]);
+        assert_eq!(words(2), ["Open", "Set LED counts", "Copy USB id"]);
+        assert_eq!(words(3), ["Open"]);
+        let board: Vec<Action> = of_device(list.get(DeviceId::new(2)).unwrap())
+            .map(|(_, action)| action)
+            .collect();
+        assert_eq!(
+            board,
+            [
+                Action::Select(Row::Device(DeviceId::new(2))),
+                Action::Counts(DeviceId::new(2)),
+                Action::CopyUsb(DeviceId::new(2))
+            ]
+        );
     }
 
     /// Checks the fuzzy match: letters in order match, a word start and a run score more, and

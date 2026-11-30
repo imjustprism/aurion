@@ -7,12 +7,12 @@ use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray
 use aurion_proto::{Device, DeviceId, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled, Window, canvas,
-    div, point, px,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
+    StatefulInteractiveElement as _, Styled, Window, canvas, div, point, px,
 };
 
+use crate::actions;
 use crate::app::Lights;
 use crate::colour;
 use crate::icons::icon;
@@ -219,28 +219,13 @@ pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
 pub(crate) fn device_menu(screen: &Lights, cx: &Context<'_, Lights>) -> Option<AnyElement> {
     let (id, at) = screen.menu?;
     let device = screen.model.read(cx).get(id)?;
-    let mut items = vec![Item {
-        icon: IconName::ArrowRight,
-        label: "Open",
-        run: Box::new(move |this, win, app| this.select(Row::Device(id), win, app)),
-    }];
-    if model::has_strips(device) {
-        items.push(Item {
-            icon: IconName::Settings2,
-            label: "Set LED counts",
-            run: Box::new(move |this, win, app| this.open_setup(id, win, app)),
-        });
-    }
-    if let Some(hardware) = device.hardware.as_ref() {
-        let usb = model::usb_id(hardware);
-        items.push(Item {
-            icon: IconName::Copy,
-            label: "Copy USB id",
-            run: Box::new(move |_, _, app| {
-                app.write_to_clipboard(ClipboardItem::new_string(usb.clone()));
-            }),
-        });
-    }
+    let items = actions::of_device(device)
+        .map(|(label, action)| Item {
+            icon: action.icon(),
+            label,
+            run: Box::new(move |this, win, app| action.run(this, win, app)),
+        })
+        .collect();
     Some(menu(at, items, close_menu, screen, cx))
 }
 

@@ -370,7 +370,9 @@ dragging their inner edge (left 200 to 420, right 260 to 460).
   while hovered, focused or selected; nothing else changes on navigation rows. A selected tree
   row also keeps a faint elevated fill.
 - **Device menu.** Right-click a device row: Open, Set LED counts (devices with strips), Copy USB
-  id (devices with one).
+  id (devices with one). The rows are the device's own actions from the action table
+  (`actions::of_device`), which the palette lists too ("Set LED counts: Gigabyte
+  motherboard"), so the two never differ.
 
 ### 5.3 Centre
 
