@@ -21,27 +21,31 @@ use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
-/// The width of a parameter row's label, so the controls after it line up.
-const LABEL_WIDTH: f32 = 64.;
-/// The width of a slider's value: room for `100%` and `Mixed` in tabular figures, so every
+/// The width of a parameter row's label, so the controls after it line up, as K6 draws it.
+const LABEL_WIDTH: f32 = 84.;
+/// The width of a slider's value: room for `100 %` and `Mixed` in tabular figures, so every
 /// slider in the dock ends on one edge.
-const VALUE_WIDTH: f32 = 36.;
+const VALUE_WIDTH: f32 = 44.;
 
 /// Returns one parameter row: `label` in its column, then `control` taking the rest.
-fn row(label: &'static str, control: impl IntoElement, cx: &Context<'_, Lights>) -> Div {
+pub(crate) fn row(label: &'static str, control: impl IntoElement, cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_8)
+        .gap(theme::SPACE_12)
         .min_h(theme::FIELD)
-        .child(
-            Face::Small
-                .apply(div(), cx)
-                .flex_shrink_0()
-                .w(px(LABEL_WIDTH))
-                .child(label),
-        )
+        .child(label_cell(label, cx))
         .child(div().flex_1().min_w_0().child(control))
+}
+
+/// Returns a parameter's label in its column: the second text colour, sentence case.
+fn label_cell(label: &'static str, cx: &Context<'_, Lights>) -> Div {
+    Face::Ui
+        .apply(div(), cx)
+        .flex_shrink_0()
+        .w(px(LABEL_WIDTH))
+        .text_color(pal(cx).text_2)
+        .child(label)
 }
 
 /// Returns the swatches that set a colour other than the main one, under its label from
@@ -97,10 +101,10 @@ pub(crate) fn slider_row(
     let control = div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_8)
+        .gap(theme::SPACE_12)
         .child(div().flex_1().child(slider))
         .child(
-            Face::Small
+            Face::Data
                 .apply(div(), cx)
                 .flex_shrink_0()
                 .w(px(VALUE_WIDTH))
@@ -199,7 +203,18 @@ fn run_across(chosen: Shared<RunAcross>, screen: &Lights, cx: &Context<'_, Light
         },
         (screen, cx),
     );
-    row("Run across", control, cx)
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_8)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .min_h(theme::FIELD)
+                .child(label_cell("Run across", cx)),
+        )
+        .child(control)
 }
 
 /// Returns the option rows of `effect` with `params`: every step and direction parameter it
@@ -229,7 +244,7 @@ pub(crate) fn options(
         div()
             .flex()
             .flex_col()
-            .gap(theme::SPACE_6)
+            .gap(theme::SPACE_4)
             .children(rows)
             .into_any_element()
     })

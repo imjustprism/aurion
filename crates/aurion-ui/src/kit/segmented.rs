@@ -52,7 +52,7 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
             .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| pick(this, value, win, cx)))
             .child(*label);
         if state.is_selected() {
-            button.bg(pal(cx).elevated)
+            button.bg(pal(cx).border_strong)
         } else {
             button
         }
@@ -64,8 +64,6 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
         .p(theme::SPACE_2)
         .gap(theme::SPACE_2)
         .rounded(theme::RADIUS)
-        .bg(pal(cx).field)
-        .border(theme::HAIRLINE)
-        .border_color(pal(cx).border)
+        .bg(pal(cx).elevated)
         .children(segments)
 }

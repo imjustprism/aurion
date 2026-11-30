@@ -19,7 +19,7 @@ use crate::kit::badge::{self, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::section::{key_code, key_value, padded, section};
+use crate::kit::section::{key_code, key_value};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, labelled, select, wired};
 use crate::kit::slider::slider;
@@ -32,6 +32,8 @@ use crate::params;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
+/// The width of the Lighting and Details switch, as K6 draws it.
+const SWITCH_WIDTH: f32 = 168.;
 /// The colour ring's diameter.
 const RING: f32 = 128.;
 /// The ring's thickness.
@@ -268,10 +270,15 @@ fn colours(
     .children(others)
 }
 
+/// Returns a percentage as the inspector writes it, a space before the unit.
+fn percent_words(percent: u8) -> String {
+    format!("{percent} %")
+}
+
 /// Returns the brightness value shown at the end of its row.
 fn brightness_value(screen: &Lights, cx: &Context<'_, Lights>) -> SharedString {
     match screen.shown(cx).brightness {
-        Shared::Same(level) => format!("{}%", level.percent()).into(),
+        Shared::Same(level) => percent_words(level.percent()).into(),
         Shared::Mixed => "Mixed".into(),
         Shared::None => "\u{2014}".into(),
     }
@@ -299,7 +306,6 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             .flex_col()
             .items_start()
             .gap(theme::SPACE_8)
-            .p(theme::SPACE_12)
             .children(why)
             .child(empty_state(line, None, cx));
     }
@@ -322,20 +328,17 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
     };
     let colour = chosen
         .filter(|(effect, _)| effect.uses(ParamId::Colour))
-        .map(|(effect, params)| {
-            let content = colours((screen, effect, &params), window, cx);
-            section("Colour", None, content, cx)
-        });
-    let options = chosen
-        .and_then(|(effect, params)| params::options((screen, effect, &params), window, cx))
-        .map(|content| section("Options", None, content, cx));
+        .map(|(effect, params)| colours((screen, effect, &params), window, cx));
+    let options =
+        chosen.and_then(|(effect, params)| params::options((screen, effect, &params), window, cx));
     div()
         .flex()
         .flex_col()
-        .child(section("Effect", None, effects(screen, cx), cx))
+        .gap(theme::SPACE_12 + theme::SPACE_2)
+        .child(effects(screen, cx))
         .children(colour)
         .children(options)
-        .child(padded().child(brightness))
+        .child(brightness)
         .children(apply_to(screen, cx))
 }
 
@@ -350,7 +353,7 @@ fn apply_to(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
             screen,
             cx,
         );
-        section("Apply to", None, select, cx)
+        params::row("Apply to", select, cx)
     })
 }
 
@@ -402,28 +405,29 @@ fn details(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex_col()
         .items_start()
         .gap(theme::SPACE_8)
-        .p(theme::SPACE_12)
         .child(div().w_full().children(rows))
         .children(recount)
 }
 
-/// Returns the dock's header, as tall as the page header, its Lighting and Details control
-/// centred on the page title's line.
+/// Returns the dock's head: "All lights" while nothing is selected, then the Lighting and
+/// Details switch.
 fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let all = matches!(screen.pick(), Pick::All)
+        .then(|| Face::Strong.apply(div(), cx).child("All lights"));
     div()
         .flex()
+        .flex_col()
         .flex_shrink_0()
         .items_start()
-        .h(theme::HEADER)
-        .pt(crate::centre::on_title_line(theme::FIELD))
-        .px(theme::SPACE_12)
-        .child(segmented(
+        .gap(theme::SPACE_8)
+        .children(all)
+        .child(div().w(px(SWITCH_WIDTH)).child(segmented(
             "right-tab",
             &choices(RightTab::name),
             screen.right_tab,
             |this, tab, _, cx| this.show_right_tab(tab, cx),
             (screen, cx),
-        ))
+        )))
 }
 
 /// Returns the room the right dock takes this frame, its edge included.
@@ -458,6 +462,9 @@ pub(crate) fn dock(
         .flex_shrink_0()
         .w(screen.right.width())
         .h_full()
+        .gap(theme::SPACE_12 + theme::SPACE_2)
+        .px(theme::GUTTER)
+        .pt(theme::SPACE_12 + theme::SPACE_2)
         .child(header(screen, cx))
         .child(
             div()
@@ -483,6 +490,17 @@ pub(crate) fn dock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks a percentage as the inspector writes it: a space before the unit.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn percentages_keep_a_space_before_the_unit() {
+        assert_eq!(percent_words(100), "100 %");
+        assert_eq!(percent_words(7), "7 %");
+    }
 
     /// Checks where the ring answers: red straight up, a quarter turn to the right, half a
     /// turn down; nothing in the hole or outside the ring.
