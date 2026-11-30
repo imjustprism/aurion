@@ -678,6 +678,11 @@ mod tests {
         let none: Vec<(&str, Vec<&str>)> = Vec::new();
         assert_eq!(names(Category::About, "bluetooth"), none);
         assert_eq!(names(Category::About, &"a".repeat(10_000)), none);
+        let capped = "The window's colours; System follows the Windows light or dark szzz";
+        assert_eq!(
+            names(Category::About, capped),
+            [("Appearance", vec!["Theme"])]
+        );
     }
 
     /// Checks that closing the window forgets it and its search field, so the Settings and

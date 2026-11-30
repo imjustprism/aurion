@@ -773,6 +773,14 @@ mod tests {
         let prefs = parse(old).unwrap();
         assert_eq!(prefs.theme, "Light");
         assert_eq!(prefs.page, Spot::new(Doc::Lights, Pick::All));
+        let old_page = parse(
+            b"theme = \"Paper\"
+page = \"settings\"
+",
+        )
+        .unwrap();
+        assert_eq!(old_page.page, Spot::new(Doc::Lights, Pick::All));
+        assert_eq!(old_page.theme, "Paper");
         let both = parse(b"page = \"layout\"\nactive_tab = \"effects\"\n").unwrap();
         assert_eq!(both.page.doc(), Doc::Layout);
     }
@@ -971,6 +979,7 @@ mod tests {
             "device:4294967296",
             "nav:1",
             "All",
+            "settings",
         ] {
             assert_eq!(doc_of(word), None, "{word}");
         }
