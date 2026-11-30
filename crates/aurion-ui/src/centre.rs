@@ -69,6 +69,7 @@ fn close_button(
                 .group_hover(group, |style| style.opacity(1.))
         })
         .hover(|style| style.bg(pal(cx).selected))
+        .tooltip(Tip::new("Close tab").build())
         .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
             cx.stop_propagation();
             this.close_doc(index, win, cx);

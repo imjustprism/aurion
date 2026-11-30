@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use aurion_core::{Rgb8, RoomPoint};
+use aurion_core::{ParamId, Rgb8, RoomPoint};
 use aurion_proto::{
     Change, Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status,
 };
@@ -31,9 +31,9 @@ use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::select::SelectState;
-use crate::lighting::{LEVELS, level, percent};
+use crate::lighting::{LEVELS, level, percent, swatch_step};
 use crate::live::{self, Board};
-use crate::model::{self, Accent, Pick};
+use crate::model::{self, Accent, Pick, Shared};
 use crate::nav::Nav;
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
@@ -829,27 +829,34 @@ impl Lights {
         cx.stop_propagation();
     }
 
-    /// Handles the swatches' keys: Left and Right move focus to the previous or next preset.
+    /// Handles the swatches' keys: the arrows move focus over the presets of the main colour
+    /// and, under them while the effect takes one, the second colour's, as [`swatch_step`]
+    /// says.
     pub(crate) fn on_swatch_key(
         &self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(at) = self
-            .focus
-            .swatches
-            .iter()
-            .position(|handle| handle.is_focused(window))
-        else {
+        let grid = [&self.focus.swatches, &self.focus.swatches2];
+        let Some(at) = grid.iter().enumerate().find_map(|(row, handles)| {
+            let index = handles
+                .iter()
+                .position(|handle| handle.is_focused(window))?;
+            Some((row, index))
+        }) else {
             return;
         };
-        let next = match event.keystroke.key.as_str() {
-            "right" => at.saturating_add(1),
-            "left" => at.saturating_sub(1),
-            _ => return,
+        let second = matches!(
+            self.shown(cx).effect,
+            Shared::Same(effect) if effect.uses(ParamId::Colour2)
+        );
+        let rows = if second { 2 } else { 1 };
+        let count = self.focus.swatches.len();
+        let Some((row, index)) = swatch_step(at, &event.keystroke.key, (rows, count)) else {
+            return;
         };
-        if let Some(handle) = self.focus.swatches.get(next) {
+        if let Some(handle) = grid.get(row).and_then(|handles| handles.get(index)) {
             window.focus(handle, cx);
         }
         cx.stop_propagation();

@@ -186,6 +186,9 @@ fn colours(
         .flex_col()
         .items_center()
         .gap(theme::SPACE_8)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+            this.on_swatch_key(event, win, cx);
+        }))
         .child(ring(cx.entity(), current, Selection::Selected));
     let swatches = theme::led_presets()
         .into_iter()
@@ -215,9 +218,6 @@ fn colours(
             .flex_wrap()
             .justify_center()
             .gap(theme::SPACE_2)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
-                this.on_swatch_key(event, win, cx);
-            }))
             .children(swatches),
     )
     .child(

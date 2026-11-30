@@ -271,6 +271,18 @@ fn message(title: &'static str, line: String, action: Option<Button>, cx: &App) 
         .child(empty_state(line, action, cx))
 }
 
+/// Returns the quiet button `id` that searches for devices again, under a page's empty state.
+pub(crate) fn look_again(id: &'static str, cx: &Context<'_, Lights>) -> Button {
+    button(
+        id,
+        "Look again",
+        (Variant::Ghost, Height::Compact),
+        Some(IconName::RefreshCw),
+        cx,
+    )
+    .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.look_again(win, cx)))
+}
+
 /// Returns the stage of `area` with no devices: three empty fan outlines and what to check.
 fn empty(area: (f32, f32), cx: &Context<'_, Lights>) -> Div {
     let outline = [Shape::Drawn {
@@ -288,14 +300,7 @@ fn empty(area: (f32, f32), cx: &Context<'_, Lights>) -> Div {
     )
     .w(px(fan))
     .h(px(FAN_GAP.mul_add(2., fan * 3.)));
-    let again = button(
-        "look-again",
-        "Look again",
-        (Variant::Ghost, Height::Compact),
-        Some(IconName::RefreshCw),
-        cx,
-    )
-    .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.look_again(win, cx)));
+    let again = look_again("look-again", cx);
     let sentence = "Check that the hub's USB cable reaches the motherboard.".to_owned();
     div()
         .flex()

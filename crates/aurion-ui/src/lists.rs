@@ -18,10 +18,12 @@ use crate::app::Lights;
 use crate::colour;
 use crate::icons::icon;
 use crate::kit::badge::{Badge, Dot, badge};
+use crate::kit::empty::empty_state;
 use crate::kit::menu::{Item, menu};
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::section_header;
 use crate::kit::swatch::colour_dot;
+use crate::kit::tooltip::Tip;
 use crate::leds;
 use crate::live::{self, Board, Change};
 use crate::model::{self, Shared};
@@ -128,6 +130,7 @@ fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Any
         ))
         .flex_shrink_0()
         .text_color(pal(cx).text_3)
+        .tooltip(Tip::new(if open { "Collapse" } else { "Expand" }).build())
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -389,14 +392,22 @@ pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         }))
 }
 
-/// Returns the layout list: each device with its position on the canvas.
+/// Returns the layout list: each device with its position on the canvas, the one picked on
+/// the canvas chosen; picking a row picks its device there.
 pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let list = screen.model.read(cx);
+    let none = list.devices().is_empty().then(|| {
+        div()
+            .px(theme::SPACE_12 + theme::SPACE_4)
+            .child(empty_state("No devices to place.", None, cx))
+    });
     div()
         .flex()
         .flex_col()
         .gap(theme::SPACE_2)
+        .children(none)
         .children(list.devices().iter().map(|device| {
+            let picked = device.id();
             let at = device.place().unwrap_or_default();
             let place = format!("{}, {}", at.x, at.y);
             let content = |level| {
@@ -411,8 +422,13 @@ pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     )
             };
             let id = ElementId::NamedInteger("layout-row".into(), u64::from(device.id().get()));
-            list_row((&id, 0), Selection::Unselected, content, screen, cx)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_doc(Doc::Layout, cx)))
+            let chosen = Selection::of(&Some(picked), &screen.top);
+            list_row((&id, 0), chosen, content, screen, cx).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.top = Some(picked);
+                    this.open_doc(Doc::Layout, cx);
+                },
+            ))
         }))
 }
 

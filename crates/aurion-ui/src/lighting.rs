@@ -38,6 +38,24 @@ pub(crate) fn level(id: ParamId, value: f32) -> Option<ParamValue> {
     }
 }
 
+/// Returns the swatch the arrow `key` moves to from `at`, as (row, index), in a grid of
+/// `(rows, count)`: Left and Right along the row, Up and Down between rows, stopping at the
+/// edges; `None` for any other key.
+pub(crate) fn swatch_step(
+    (row, index): (usize, usize),
+    key: &str,
+    (rows, count): (usize, usize),
+) -> Option<(usize, usize)> {
+    let (last_row, last) = (rows.saturating_sub(1), count.saturating_sub(1));
+    match key {
+        "right" => Some((row, index.saturating_add(1).min(last))),
+        "left" => Some((row, index.saturating_sub(1))),
+        "down" => Some((row.saturating_add(1).min(last_row), index)),
+        "up" => Some((row.saturating_sub(1), index)),
+        _ => None,
+    }
+}
+
 /// Returns the step of a slider's parameter in `value`, for placing its thumb.
 pub(crate) fn step_of(value: ParamValue) -> Option<u8> {
     match value {
@@ -251,6 +269,25 @@ impl Lights {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks swatch keys over two rows of nine: along a row and between rows, stopping at
+    /// every edge, and a one-row grid never leaving its row.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn arrows_walk_both_swatch_rows() {
+        let grid = (2, 9);
+        assert_eq!(swatch_step((0, 3), "right", grid), Some((0, 4)));
+        assert_eq!(swatch_step((0, 8), "right", grid), Some((0, 8)));
+        assert_eq!(swatch_step((0, 0), "left", grid), Some((0, 0)));
+        assert_eq!(swatch_step((0, 5), "down", grid), Some((1, 5)));
+        assert_eq!(swatch_step((1, 5), "down", grid), Some((1, 5)));
+        assert_eq!(swatch_step((1, 2), "up", grid), Some((0, 2)));
+        assert_eq!(swatch_step((0, 2), "down", (1, 9)), Some((0, 2)));
+        assert_eq!(swatch_step((0, 2), "enter", grid), None);
+    }
 
     /// Checks that slider values round down to whole percents and stay in range.
     ///

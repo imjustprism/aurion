@@ -23,6 +23,7 @@ use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::leds::{self, Shown};
 use crate::model::{self, Shared};
+use crate::pages::stage::look_again;
 use crate::palette::pal;
 use crate::setup::{self, SetupForm};
 use crate::theme::{self, Face};
@@ -343,7 +344,11 @@ pub(crate) fn doc(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) ->
     if screen.model.read(cx).devices().is_empty() {
         return div()
             .p(theme::SPACE_24)
-            .child(empty_state("No devices to place yet.", None, cx))
+            .child(empty_state(
+                "No devices to place yet.",
+                Some(look_again("layout-look-again", cx)),
+                cx,
+            ))
             .into_any_element();
     }
     let fit = fit(centre::body(screen, window));
