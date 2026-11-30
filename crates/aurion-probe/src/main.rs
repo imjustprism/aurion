@@ -389,7 +389,6 @@ fn lianli_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError
     };
     let mut device = LIANLI.open()?;
     let mut pacer = Pacer::new(lianli::MIN_REPORT_GAP);
-    let mut packet = Vec::with_capacity(device.info().lengths.output);
     let mut send = |kind, bytes: &[u8]| {
         pacer.wait();
         device.write(kind, bytes)
@@ -407,8 +406,8 @@ fn lianli_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError
     };
     for port in lianli::Port::ALL {
         for ring in lianli::FanRing::ALL {
-            lianli::ring_colours(port, ring, &frame, &mut packet);
-            send(ReportKind::Output, &packet)?;
+            let colours = lianli::ring_colours(port, ring, &frame);
+            send(ReportKind::Output, colours.bytes())?;
             send(commands, &lianli::apply_static(port, ring))?;
         }
     }

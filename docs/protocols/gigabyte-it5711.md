@@ -126,3 +126,7 @@ Calibration word: byte index of red = bits 16..24, green = 8..16, blue = 0..8. A
 4. Where the owner's Liquid Freezer ARGB plug goes; until something visible sits on a D_LED header, direct colours cannot be confirmed.
 5. Whether the IT5711 needs the controller reset before direct colours or effects show, and whether a static effect shows where direct colours did not.
 6. What the effect registers hold after a reset (OpenRGB names no state), and whether `CC 32 00` (built-in effects on for the onboard zones too) changes LED_C or the chipset accent.
+
+## Aurion's driver (`aurion-drivers` `Board`)
+
+Three units, the owner's headers D_LED1 to D_LED3 (`BOARD_HEADERS`), each one colour as the static built-in effect at brightness `FF`, the path confirmed by eye on 2026-11-29. Start, in order: the controller reset (rows 1-12 above), `CC 60 00` then a feature read of the info reply, `CC 48 00` when flags & 0x02, `CC 31 00`, `CC 32 00`, then a 50 ms settle. A frame sends the static effect of each header whose colour changed, then one `CC 28` apply naming those headers' zones. Restore sends the static effect in `00 00 00` on all three and the apply: lights off, still as the board's own built-in effect. Direct colours are not used; calibration and the flash save (`CC 5E`) are never sent. Pacing: `MIN_REPORT_GAP` 2 ms and `MAX_FRAME_RATE` 10 Hz, Aurion's own cautious choices, unmeasured.

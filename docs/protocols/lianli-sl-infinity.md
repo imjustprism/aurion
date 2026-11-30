@@ -35,3 +35,7 @@ Brightness cap: R + G + B at most 460 per LED (OpenRGB, "manufacturer limits"). 
 2. Is the frame commit `E0 60 00 01` required? Only lian-li-linux sends it.
 3. Real frame rate with all four ports (estimate 10 to 15 fps).
 4. Behaviour with L-Connect 3 running at the same time.
+
+## Aurion's driver (`aurion-drivers` `Hub`)
+
+Four units, one per port: every fan slot of a port shows its port's colour as the static effect, the path `aurion-probe lianli-static` proved. Before the first frame: `E0 10 61 00` (lighting source software) as a feature report. A port that changed gets, inner ring first then outer: its ring colours as an output report (R, B, G, capped at R + G + B 460, zero tail), then `E0 10+sub 01 02 00 00` as a feature report. Restore sends the same four reports per port with every LED `00 00 00`: lights off as the static effect. Pacing: `MIN_REPORT_GAP` 5 ms and `MAX_FRAME_RATE` 10 Hz, Aurion's cautious choice from the 10 to 15 estimate in open question 3. Fans per port are not read from the hub, so the driver claims ports, not fans.

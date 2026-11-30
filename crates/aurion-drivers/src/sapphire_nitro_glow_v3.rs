@@ -11,10 +11,12 @@
 use std::time::Duration;
 
 use aurion_core::{
-    I2cAddress, I2cRegister, PciDeviceId, PciIds, PciSubsystemDeviceId, PciSubsystemVendorId,
-    PciVendorId, Rgb8, SmbusByteRead, SmbusByteWrite,
+    Hz, I2cAddress, I2cRegister, Pacing, PciDeviceId, PciIds, PciSubsystemDeviceId,
+    PciSubsystemVendorId, PciVendorId, Rgb8, SmbusByteRead, SmbusByteWrite,
 };
 use thiserror::Error;
+
+use crate::{Driver, UnitColours};
 
 /// The Sapphire NITRO+ RX 9070 XT: AMD Navi 48 (`1002:7550`) on Sapphire board `1DA2:E489`.
 ///
@@ -352,6 +354,98 @@ pub const fn release(effect: HardwareEffect) -> [SmbusByteWrite; 2] {
     ]
 }
 
+/// The most frames a second Aurion sends: its own cautious choice, as no source gives one and
+/// none was measured. A first frame is five transfers, 25 ms at [`MIN_TRANSFER_GAP`].
+pub const MAX_FRAME_RATE: Hz = Hz::clamped(10);
+/// How fast the card takes writes.
+pub const PACING: Pacing = Pacing {
+    max_rate: MAX_FRAME_RATE,
+    min_gap: MIN_TRANSFER_GAP,
+};
+
+/// What the card's LEDs make of each channel: the share of a full channel that looks as
+/// bright as full blue, out of 255.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WhiteBalance {
+    /// Red's share, out of 255.
+    pub red: u8,
+    /// Green's share, out of 255.
+    pub green: u8,
+    /// Blue's share, out of 255.
+    pub blue: u8,
+}
+
+/// Provisional white balance of the owner's card, from one point.
+///
+/// Source: the owner's eye test 2026-11-30, one point, provisional: `FF FF FF` looked yellow
+/// and `0F 19 FF` (15, 25, 255) looked white. Not calibrated: the card's response is not linear (150, 190, 255 and 70, 110, 255 still
+/// looked yellowish), and this scales each channel by one straight gain.
+pub const WHITE_BALANCE: WhiteBalance = WhiteBalance {
+    red: 15,
+    green: 25,
+    blue: 255,
+};
+
+impl WhiteBalance {
+    /// Returns `colour` with each channel scaled by its share, rounded to the nearest step.
+    #[must_use]
+    pub fn apply(self, colour: Rgb8) -> Rgb8 {
+        let scale = |channel: u8, share: u8| {
+            let scaled = (u16::from(channel) * u16::from(share) + 127) / 255;
+            u8::try_from(scaled).unwrap_or(u8::MAX)
+        };
+        Rgb8::new(
+            scale(colour.r, self.red),
+            scale(colour.g, self.green),
+            scale(colour.b, self.blue),
+        )
+    }
+}
+
+/// The card driven one colour for the whole card through custom mode, white-balanced, and put
+/// back in the state read before the first write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Card {
+    /// The state read before Aurion wrote anything, which [`Driver::restore`] puts back.
+    before: NitroState,
+}
+
+impl Card {
+    /// Returns the driver for a card that was in state `before` when Aurion found it.
+    #[must_use]
+    pub const fn new(before: NitroState) -> Self {
+        Self { before }
+    }
+}
+
+impl Driver for Card {
+    type Packet = SmbusByteWrite;
+    const UNITS: usize = 1;
+    const PACING: Pacing = PACING;
+
+    /// Sends [`static_colour`] for the first frame, then only the three colour writes, as
+    /// OpenRGB's colour update does once the mode is set.
+    fn encode(
+        &self,
+        sent: Option<&UnitColours>,
+        frame: &UnitColours,
+        out: &mut Vec<SmbusByteWrite>,
+    ) {
+        let Some(colour) = frame.colours().first() else {
+            return;
+        };
+        let balanced = WHITE_BALANCE.apply(*colour);
+        match sent {
+            None => out.extend(static_colour(balanced)),
+            Some(_) => out.extend(colour_writes(balanced)),
+        }
+    }
+
+    fn restore(&self, out: &mut Vec<SmbusByteWrite>) {
+        out.extend(restore(&self.before));
+    }
+}
+
 /// Encodes putting back a state read earlier: its colour, then its mode and external control flag.
 ///
 /// With external control off the flag is written before the mode, as OpenRGB
@@ -631,6 +725,68 @@ mod tests {
                 (0x1C, 0x65),
                 (0x10, 0x06),
                 (0x0F, 0x01)
+            ]
+        );
+    }
+
+    /// Checks the provisional white balance: white becomes the owner's 15, 25, 255, each
+    /// channel scales on its own and rounds to the nearest step, and black stays black.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn white_balance_scales_each_channel() {
+        let apply = |r, g, b| WHITE_BALANCE.apply(Rgb8::new(r, g, b));
+        assert_eq!(apply(255, 255, 255), Rgb8::new(15, 25, 255));
+        assert_eq!(apply(200, 100, 40), Rgb8::new(12, 10, 40));
+        assert_eq!(apply(255, 0, 0), Rgb8::new(15, 0, 0));
+        assert_eq!(apply(0, 0, 0), Rgb8::BLACK);
+    }
+
+    /// Checks the card driver: the first frame sets custom mode and the balanced colour, a
+    /// later one writes only the three colour registers, and a restore puts back the state
+    /// read before.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_card_shows_one_balanced_colour() {
+        let before = NitroState {
+            mode: Mode::Rainbow,
+            external: ExternalControl::Off,
+            colour: Rgb8::new(0x00, 0x0C, 0xFF),
+            brightness: RawBrightness(0x04),
+        };
+        let card = Card::new(before);
+        let white = UnitColours::new(&[Rgb8::new(255, 255, 255)]).unwrap();
+        let mut out = Vec::new();
+        card.encode(None, &white, &mut out);
+        assert_eq!(
+            pairs(&out),
+            [
+                (0x0F, 0x00),
+                (0x10, 0x06),
+                (0x1A, 0x0F),
+                (0x1B, 0x19),
+                (0x1C, 0xFF)
+            ]
+        );
+        out.clear();
+        let blue = UnitColours::new(&[Rgb8::new(0, 0, 0x80)]).unwrap();
+        card.encode(Some(&white), &blue, &mut out);
+        assert_eq!(pairs(&out), [(0x1A, 0x00), (0x1B, 0x00), (0x1C, 0x80)]);
+        out.clear();
+        card.restore(&mut out);
+        assert_eq!(
+            pairs(&out),
+            [
+                (0x1A, 0x00),
+                (0x1B, 0x0C),
+                (0x1C, 0xFF),
+                (0x0F, 0x00),
+                (0x10, 0x00)
             ]
         );
     }

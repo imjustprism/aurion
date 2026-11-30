@@ -5,8 +5,12 @@
 
 use std::time::Duration;
 
-use aurion_core::{ProductId, ReportId, Rgb8, Usage, UsagePage, VendorId};
+use aurion_core::{
+    HidId, HidReport, Hz, Pacing, ProductId, ReportId, ReportKind, Rgb8, Usage, UsagePage, VendorId,
+};
 use thiserror::Error;
+
+use crate::{Driver, UnitColours};
 
 /// ITE's USB vendor id.
 pub const VENDOR: VendorId = VendorId(0x048D);
@@ -30,6 +34,26 @@ pub const SUPPORTS_LAMP_ARRAY: u8 = 0x02;
 pub const MAX_HEADER_LEDS: usize = 256;
 /// LEDs one direct-colour packet carries.
 pub const LEDS_PER_PACKET: usize = 19;
+/// The controller's interface.
+pub const HID: HidId = HidId {
+    vendor: VENDOR,
+    product: IT5711,
+    usage_page: USAGE_PAGE,
+    usage: USAGE,
+};
+/// The most frames a second Aurion sends: its own cautious choice, as no source gives one and
+/// none was measured. A frame is at most four reports, 8 ms at [`MIN_REPORT_GAP`].
+pub const MAX_FRAME_RATE: Hz = Hz::clamped(10);
+/// How fast the controller takes writes.
+pub const PACING: Pacing = Pacing {
+    max_rate: MAX_FRAME_RATE,
+    min_gap: MIN_REPORT_GAP,
+};
+/// The ARGB headers of the owner's board (OpenRGB layout `it5711_10`), the ones the static
+/// effect was confirmed on; Aurion lights each one colour.
+pub const BOARD_HEADERS: [Header; 3] = [Header::Dled1, Header::Dled2, Header::Dled3];
+/// What every header shows when the board is put back: lights off, as the static effect.
+pub const RESTORE: Rgb8 = Rgb8::BLACK;
 
 /// Offset of the 28-byte product name in the info reply.
 const NAME_AT: usize = 12;
@@ -465,6 +489,70 @@ pub fn apply_effect(headers: &[Header]) -> [u8; 10] {
     [REPORT_ID.0, 0x28, z0, z1, z2, z3, 0, 0, 0, 0]
 }
 
+/// Returns `bytes` as a feature report, the only kind the controller takes.
+const fn feature<const N: usize>(bytes: [u8; N]) -> HidReport {
+    HidReport::from_array(ReportKind::Feature, bytes)
+}
+
+/// Encodes the controller reset ([`reset_reports`]) as feature reports, sent before anything
+/// else, as `aurion-probe fusion-reset` did before the static effect showed.
+#[must_use]
+pub fn reset() -> [HidReport; 12] {
+    reset_reports().map(feature)
+}
+
+/// Encodes what goes after the info reply and before the first frame.
+///
+/// As `aurion-probe fusion-effect` sent it: `LampArray` off when `info` says the firmware
+/// takes it, beat mode off, then built-in effects on for every zone. The controller then
+/// needs [`EFFECT_SWITCH_SETTLE`] before the first frame.
+pub fn start(info: &DeviceInfo, out: &mut Vec<HidReport>) {
+    if info.support_flags & SUPPORTS_LAMP_ARRAY != 0 {
+        out.push(feature(lamp_array_off()));
+    }
+    out.push(feature(beat_off()));
+    out.push(feature(builtin_effects_off(&[])));
+}
+
+/// Appends the static effects of `colours` on the headers whose colour differs from `sent`, or
+/// on every header without one, then the one apply that names them.
+fn header_reports(sent: Option<&[Rgb8]>, colours: &[Rgb8], out: &mut Vec<HidReport>) {
+    let mut changed = BOARD_HEADERS;
+    let mut count = 0;
+    for ((header, colour), unit) in BOARD_HEADERS.into_iter().zip(colours).zip(0..) {
+        if sent.and_then(|sent| sent.get(unit)) == Some(colour) {
+            continue;
+        }
+        out.push(feature(static_effect(header, *colour, Brightness::FULL)));
+        if let Some(slot) = changed.get_mut(count) {
+            *slot = header;
+            count += 1;
+        }
+    }
+    out.push(feature(apply_effect(
+        changed.get(..count).unwrap_or_default(),
+    )));
+}
+
+/// The owner's board driven one static built-in effect per ARGB header of [`BOARD_HEADERS`],
+/// at full brightness; direct per-LED colours did not show on this board and are not used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Board;
+
+impl Driver for Board {
+    type Packet = HidReport;
+    const UNITS: usize = BOARD_HEADERS.len();
+    const PACING: Pacing = PACING;
+
+    fn encode(&self, sent: Option<&UnitColours>, frame: &UnitColours, out: &mut Vec<HidReport>) {
+        header_reports(sent.map(UnitColours::colours), frame.colours(), out);
+    }
+
+    fn restore(&self, out: &mut Vec<HidReport>) {
+        header_reports(None, &[RESTORE; BOARD_HEADERS.len()], out);
+    }
+}
+
 /// Why direct colours could not be encoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum DirectError {
@@ -851,5 +939,101 @@ mod tests {
             };
             assert_eq!(at, expected);
         }
+    }
+
+    /// Returns the 64-byte static effect report of `register` and `zone` in written-out
+    /// `bgr` bytes at full brightness.
+    fn effect_bytes(register: u8, zone: u8, bgr: [u8; 3]) -> Vec<u8> {
+        let mut bytes = vec![
+            0xCC, register, zone, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0xFF, 0x00,
+        ];
+        bytes.extend(bgr);
+        bytes.resize(REPORT_LEN, 0);
+        bytes
+    }
+
+    /// Checks the board driver's frames and restore.
+    ///
+    /// A first frame sets each header's static effect in blue, green, red order then one apply
+    /// naming all three, a later one only the header that changed, and a restore turns all
+    /// three off; every report is a feature report.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_board_lights_each_header_once() {
+        let colours = [
+            Rgb8::new(0x11, 0x22, 0x33),
+            Rgb8::new(0x44, 0x55, 0x66),
+            Rgb8::new(0x77, 0x88, 0x99),
+        ];
+        let first = UnitColours::new(&colours).unwrap();
+        let bytes = |out: &[HidReport]| -> Vec<Vec<u8>> {
+            assert!(out.iter().all(|r| r.kind() == ReportKind::Feature));
+            out.iter().map(|r| r.bytes().to_vec()).collect()
+        };
+        let mut out = Vec::new();
+        Board.encode(None, &first, &mut out);
+        assert_eq!(
+            bytes(&out),
+            vec![
+                effect_bytes(0x25, 0x20, [0x33, 0x22, 0x11]),
+                effect_bytes(0x26, 0x40, [0x66, 0x55, 0x44]),
+                effect_bytes(0x27, 0x80, [0x99, 0x88, 0x77]),
+                vec![0xCC, 0x28, 0xE0, 0, 0, 0, 0, 0, 0, 0],
+            ]
+        );
+        let mut later = colours;
+        later[1] = Rgb8::new(0x01, 0x02, 0x03);
+        out.clear();
+        Board.encode(Some(&first), &UnitColours::new(&later).unwrap(), &mut out);
+        assert_eq!(
+            bytes(&out),
+            vec![
+                effect_bytes(0x26, 0x40, [0x03, 0x02, 0x01]),
+                vec![0xCC, 0x28, 0x40, 0, 0, 0, 0, 0, 0, 0],
+            ]
+        );
+        out.clear();
+        Board.restore(&mut out);
+        assert_eq!(
+            bytes(&out),
+            vec![
+                effect_bytes(0x25, 0x20, [0, 0, 0]),
+                effect_bytes(0x26, 0x40, [0, 0, 0]),
+                effect_bytes(0x27, 0x80, [0, 0, 0]),
+                vec![0xCC, 0x28, 0xE0, 0, 0, 0, 0, 0, 0, 0],
+            ]
+        );
+    }
+
+    /// Checks the start: the reset as feature reports, then `LampArray` off only when the
+    /// firmware takes it, beat off and built-in effects on everywhere.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_start_follows_the_proven_path() {
+        let resets = reset();
+        assert_eq!(resets[0].bytes(), &[0xCC, 0x20, 0x00, 0x00]);
+        assert_eq!(resets[11].bytes(), &[0xCC, 0x28, 0xFF, 0x07]);
+        let mut info = parse_info(&info_reply()).unwrap();
+        let mut out = Vec::new();
+        start(&info, &mut out);
+        let sent: Vec<&[u8]> = out.iter().map(HidReport::bytes).collect();
+        assert_eq!(
+            sent,
+            [
+                &[0xCC, 0x48, 0x00][..],
+                &[0xCC, 0x31, 0x00],
+                &[0xCC, 0x32, 0x00]
+            ]
+        );
+        info.support_flags = 0x01;
+        out.clear();
+        start(&info, &mut out);
+        assert_eq!(out.len(), 2);
     }
 }

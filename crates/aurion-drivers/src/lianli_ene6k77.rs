@@ -9,7 +9,11 @@
 
 use std::time::Duration;
 
-use aurion_core::{ProductId, ReportId, Rgb8, Usage, UsagePage, VendorId};
+use aurion_core::{
+    HidId, HidReport, Hz, Pacing, ProductId, ReportId, ReportKind, Rgb8, Usage, UsagePage, VendorId,
+};
+
+use crate::{Driver, UnitColours};
 
 /// Lian Li's USB vendor id.
 pub const VENDOR: VendorId = VendorId(0x0CF2);
@@ -33,6 +37,30 @@ pub const OUTER_LEDS: usize = 12;
 pub const LED_SUM_LIMIT: u16 = 460;
 /// The shortest gap between two reports other drivers use without errors.
 pub const MIN_REPORT_GAP: Duration = Duration::from_millis(5);
+/// The hub's control interface.
+pub const HID: HidId = HidId {
+    vendor: VENDOR,
+    product: SL_INFINITY,
+    usage_page: USAGE_PAGE,
+    usage: USAGE,
+};
+/// The most frames a second Aurion sends, its own cautious choice.
+///
+/// The low end of the unmeasured 10 to 15 estimate (open question 3 in the protocol file). A
+/// whole frame is 16 reports, 80 ms at [`MIN_REPORT_GAP`].
+pub const MAX_FRAME_RATE: Hz = Hz::clamped(10);
+/// How fast the hub takes writes.
+pub const PACING: Pacing = Pacing {
+    max_rate: MAX_FRAME_RATE,
+    min_gap: MIN_REPORT_GAP,
+};
+/// The most LEDs the hub drives: every fan slot of every port.
+pub const MAX_LEDS: usize = Port::ALL.len() * FANS_PER_PORT * (INNER_LEDS + OUTER_LEDS);
+/// Bytes in the longest ring colour packet, the outer ring's: report id, channel, then each
+/// fan slot's outer LEDs as three bytes.
+const RING_REPORT_LEN: usize = 2 + FANS_PER_PORT * OUTER_LEDS * 3;
+/// What every port shows when the hub is put back: lights off, as the static effect.
+pub const RESTORE: Rgb8 = Rgb8::BLACK;
 
 /// One of the hub's four fan ports, `0..4`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,22 +195,84 @@ pub const fn apply_static(port: Port, ring: FanRing) -> [u8; 6] {
     ]
 }
 
-/// Encodes the colour packet for `ring` of `port` from `frame` into `out`.
+/// Encodes the colour packet for `ring` of `port` from `frame` as an output report.
 ///
-/// `out` is cleared first and holds report id, channel command, then each
-/// fan's ring LEDs in R, B, G byte order, brightness-limited. The caller pads
-/// it to the device's output report length.
-pub fn ring_colours(port: Port, ring: FanRing, frame: &PortFrame, out: &mut Vec<u8>) {
-    out.clear();
-    out.extend_from_slice(&[REPORT_ID.0, 0x30 + port.channel(ring)]);
-    for fan in &frame.fans {
-        let leds: &[Rgb8] = match ring {
+/// It holds report id, channel command, then each fan's ring LEDs in R, B, G
+/// byte order, brightness-limited, then zeros to the outer ring's length; the
+/// transport pads it with zeros to the device's output report length, so an
+/// inner ring's tail is the same on the wire either way.
+#[must_use]
+pub fn ring_colours(port: Port, ring: FanRing, frame: &PortFrame) -> HidReport {
+    let mut bytes = [0; RING_REPORT_LEN];
+    let leds = frame.fans.iter().flat_map(|fan| -> &[Rgb8] {
+        match ring {
             FanRing::Inner => &fan.inner,
             FanRing::Outer => &fan.outer,
-        };
-        for &led in leds {
-            let c = limit_brightness(led);
-            out.extend_from_slice(&[c.r, c.b, c.g]);
+        }
+    });
+    let colours = leds.flat_map(|&led| {
+        let c = limit_brightness(led);
+        [c.r, c.b, c.g]
+    });
+    let head = [REPORT_ID.0, 0x30 + port.channel(ring)];
+    for (slot, byte) in bytes.iter_mut().zip(head.into_iter().chain(colours)) {
+        *slot = byte;
+    }
+    HidReport::from_array(ReportKind::Output, bytes)
+}
+
+/// Encodes the packet that hands the hub's lighting to software, sent once before the first
+/// frame, as a feature report (open question 1 in the protocol file).
+#[must_use]
+pub const fn start() -> HidReport {
+    HidReport::from_array(
+        ReportKind::Feature,
+        lighting_source(LightingSource::Software),
+    )
+}
+
+/// Appends the four reports that show `colour` on every fan of `port` as a static effect.
+///
+/// Per ring, inner first: its colours as an output report, then the static apply as a
+/// feature report, the order `aurion-probe lianli-static` proved on the owner's hub.
+fn port_reports(port: Port, colour: Rgb8, out: &mut Vec<HidReport>) {
+    let fan = FanColors {
+        inner: [colour; INNER_LEDS],
+        outer: [colour; OUTER_LEDS],
+    };
+    let frame = PortFrame {
+        fans: [fan; FANS_PER_PORT],
+    };
+    for ring in FanRing::ALL {
+        out.push(ring_colours(port, ring, &frame));
+        out.push(HidReport::from_array(
+            ReportKind::Feature,
+            apply_static(port, ring),
+        ));
+    }
+}
+
+/// The SL-Infinity driven one static colour per port: every fan slot of a port shows its
+/// port's colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hub;
+
+impl Driver for Hub {
+    type Packet = HidReport;
+    const UNITS: usize = Port::ALL.len();
+    const PACING: Pacing = PACING;
+
+    fn encode(&self, sent: Option<&UnitColours>, frame: &UnitColours, out: &mut Vec<HidReport>) {
+        for ((port, colour), unit) in Port::ALL.into_iter().zip(frame.colours()).zip(0..) {
+            if sent.and_then(|sent| sent.colours().get(unit)) != Some(colour) {
+                port_reports(port, *colour, out);
+            }
+        }
+    }
+
+    fn restore(&self, out: &mut Vec<HidReport>) {
+        for port in Port::ALL {
+            port_reports(port, RESTORE, out);
         }
     }
 }
@@ -268,16 +358,90 @@ mod tests {
         frame.fans[0].outer[0] = BLUE;
         frame.fans[3].inner[7] = GREEN;
         let port1 = Port::new(1).unwrap();
-        let mut out = Vec::new();
 
-        ring_colours(port1, FanRing::Inner, &frame, &mut out);
-        assert_eq!(out.len(), 2 + 4 * 8 * 3);
+        let inner = ring_colours(port1, FanRing::Inner, &frame);
+        let out = inner.bytes();
+        assert_eq!(inner.kind(), ReportKind::Output);
+        assert_eq!(out.len(), 146);
         assert_eq!(&out[..8], &[0xE0, 0x32, 0x11, 0x00, 0x00, 0x00, 0x00, 0x22]);
-        assert_eq!(&out[out.len() - 3..], &[0x00, 0x00, 0x22]);
+        assert_eq!(&out[95..98], &[0x00, 0x00, 0x22]);
+        assert!(out[98..].iter().all(|&byte| byte == 0));
 
-        ring_colours(port1, FanRing::Outer, &frame, &mut out);
-        assert_eq!(out.len(), 2 + 4 * 12 * 3);
-        assert_eq!(&out[..5], &[0xE0, 0x33, 0x00, 0x33, 0x00]);
+        let outer = ring_colours(port1, FanRing::Outer, &frame);
+        assert_eq!(outer.bytes().len(), 2 + 4 * 12 * 3);
+        assert_eq!(&outer.bytes()[..5], &[0xE0, 0x33, 0x00, 0x33, 0x00]);
+    }
+
+    /// Returns the four reports of the port whose inner channel is `channel`, every LED in the
+    /// written-out bytes `rbg`: inner colours, inner apply, outer colours, outer apply.
+    fn port_bytes(channel: u8, rbg: [u8; 3]) -> Vec<(ReportKind, Vec<u8>)> {
+        let ring = |sub: u8, leds: usize| {
+            let mut bytes = vec![0xE0, 0x30 + sub];
+            bytes.extend(rbg.repeat(leds * 4));
+            bytes.resize(146, 0);
+            (ReportKind::Output, bytes)
+        };
+        let apply = |sub: u8| {
+            let bytes = vec![0xE0, 0x10 + sub, 0x01, 0x02, 0x00, 0x00];
+            (ReportKind::Feature, bytes)
+        };
+        vec![
+            ring(channel, 8),
+            apply(channel),
+            ring(channel + 1, 12),
+            apply(channel + 1),
+        ]
+    }
+
+    /// Returns `reports` as kinds and bytes.
+    fn shown(reports: &[HidReport]) -> Vec<(ReportKind, Vec<u8>)> {
+        reports
+            .iter()
+            .map(|report| (report.kind(), report.bytes().to_vec()))
+            .collect()
+    }
+
+    /// Checks the hub driver's frames, restore and start.
+    ///
+    /// A first frame lights every port, a later one only the port that changed, each colour
+    /// in R, B, G order and capped at 460, and a restore turns every port off; the start
+    /// packet hands lighting to software.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_hub_lights_each_port_once() {
+        let colours = [
+            Rgb8::new(0x10, 0x20, 0x30),
+            Rgb8::new(0x40, 0x50, 0x60),
+            Rgb8::new(0x70, 0x80, 0x90),
+            Rgb8::new(255, 255, 255),
+        ];
+        let first = UnitColours::new(&colours).unwrap();
+        let mut out = Vec::new();
+        Hub.encode(None, &first, &mut out);
+        let mut expected = port_bytes(0, [0x10, 0x30, 0x20]);
+        expected.extend(port_bytes(2, [0x40, 0x60, 0x50]));
+        expected.extend(port_bytes(4, [0x70, 0x90, 0x80]));
+        expected.extend(port_bytes(6, [153, 153, 153]));
+        assert_eq!(shown(&out), expected);
+
+        let mut later = colours;
+        later[2] = Rgb8::new(0x01, 0x02, 0x03);
+        out.clear();
+        Hub.encode(Some(&first), &UnitColours::new(&later).unwrap(), &mut out);
+        assert_eq!(shown(&out), port_bytes(4, [0x01, 0x03, 0x02]));
+
+        out.clear();
+        Hub.restore(&mut out);
+        let off: Vec<_> = [0, 2, 4, 6]
+            .into_iter()
+            .flat_map(|sub| port_bytes(sub, [0, 0, 0]))
+            .collect();
+        assert_eq!(shown(&out), off);
+        assert_eq!(start().bytes(), &[0xE0, 0x10, 0x61, 0x00]);
+        assert_eq!(start().kind(), ReportKind::Feature);
     }
 
     /// Checks that brightness is capped at the sum limit.

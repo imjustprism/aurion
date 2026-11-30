@@ -137,3 +137,13 @@ Same id check and "before" reads; then 0x0F <- 0x00, 0x10 <- the effect (`rainbo
 4. Colour order: ORGB writes R to 0x1A, G to 0x1B, B to 0x1C (`.cpp` ~56-61) but reads them back into its colour as (red, blue, green) (`RGBController_SapphireNitroGlowV3.cpp` ~137-141). Which is right is unconfirmed.
 5. What external control means on the card. By name and by how ORGB uses it (it never writes a colour in that mode), most likely "follow the motherboard ARGB sync header"; unconfirmed.
 6. Whether register writes persist across a power cycle (see Writes).
+
+## Aurion's driver (`aurion-drivers` `Card`)
+
+One unit, the whole card. The first frame sends `static_colour` (0x0F <- 00, 0x10 <- 06, 0x1A, 0x1B, 0x1C); later frames send only 0x1A, 0x1B, 0x1C, as ORGB's colour update does once the mode is set (`SetColor`, `.cpp` ~56-61). Restore sends `restore` of the state read before the first write. 0x3E is never written. Pacing: `MIN_TRANSFER_GAP` 5 ms and `MAX_FRAME_RATE` 10 Hz, both Aurion's own cautious choices, unmeasured.
+
+### White balance (provisional)
+
+Source: the owner's eye test 2026-11-30, one point, provisional. `FF FF FF` looked yellow; `0/0/255` looked dark blue (so the register order R, G, B holds and the blue LED is weak); `150/190/255` and `70/110/255` still looked yellowish; `15/25/255` looked white. So red and green are far brighter than blue, and the response is not linear.
+
+The driver scales each channel by one straight gain before writing it, `WHITE_BALANCE` = red 15/255, green 25/255, blue 255/255, rounded to the nearest step: white `FF FF FF` is written as `0F 19 FF`, and full red `FF 00 00` as `0F 00 00`. One point fixes one gain per channel; it is not a calibration, and colours away from white (pure red or green are written very dim) are not verified by eye.
