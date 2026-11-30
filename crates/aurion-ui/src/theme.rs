@@ -179,7 +179,12 @@ impl Face {
 }
 
 /// The titlebar's height; the window buttons are as tall.
-pub(crate) const TITLEBAR: Pixels = px(32.);
+pub(crate) const TITLEBAR: Pixels = px(40.);
+/// The lights' page header while it has a refusal or the frame rate to say: one line.
+pub(crate) const LINE_HEADER: Pixels = px(32.);
+/// The window frame round the container: its sides and bottom, and the container's corner
+/// radius, so the container's corners sit concentric with the window's 8 px ones.
+pub(crate) const FRAME: Pixels = px(4.);
 /// A window button's width.
 pub(crate) const WINDOW_BUTTON: Pixels = px(46.);
 /// A page's header: its title over its facts line.
@@ -213,13 +218,13 @@ pub(crate) const SWATCH: Pixels = px(16.);
 /// The brand mark.
 pub(crate) const MARK: Pixels = px(16.);
 /// The left dock's width: at opening, at least and at most.
-pub(crate) const LEFT_DOCK: (f32, f32, f32) = (248., 200., 420.);
+pub(crate) const LEFT_DOCK: (f32, f32, f32) = (256., 200., 420.);
 /// The left dock's width closed to its icon rail.
 pub(crate) const RAIL: f32 = 48.;
 /// A rail button and the icon box of a navigation row: its hit area, square.
 pub(crate) const RAIL_BUTTON: Pixels = px(32.);
 /// The right dock's width: at opening, at least and at most.
-pub(crate) const RIGHT_DOCK: (f32, f32, f32) = (288., 260., 460.);
+pub(crate) const RIGHT_DOCK: (f32, f32, f32) = (280., 260., 460.);
 /// The width of a dock divider's grab area.
 pub(crate) const DIVIDER_GRAB: Pixels = px(5.);
 /// The hex colour input's width.

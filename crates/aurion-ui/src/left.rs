@@ -156,14 +156,15 @@ fn footer(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .py(theme::SPACE_8)
 }
 
-/// Returns the panel's inner edge on `side`: a 1 px gap with a wider grab area that resizes
-/// the panel, unseen until the pointer is over it.
+/// Returns the panel's inner edge on `side`: a hairline with a wider grab area that resizes
+/// the panel, shown only while the pointer is over it.
 pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
     div()
         .relative()
         .flex_shrink_0()
         .w(theme::HAIRLINE)
         .h_full()
+        .bg(pal(cx).border)
         .child(
             div()
                 .id(match side {
@@ -175,7 +176,6 @@ pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement 
                 .bottom_0()
                 .left(-(theme::DIVIDER_GRAB / 2.))
                 .w(theme::DIVIDER_GRAB)
-                .rounded(theme::RADIUS_SMALL)
                 .cursor_col_resize()
                 .hover(|style| style.bg(pal(cx).border_strong))
                 .on_mouse_down(
@@ -281,6 +281,7 @@ pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2]
             .flex_shrink_0()
             .w(theme::HAIRLINE)
             .h_full()
+            .bg(pal(cx).border)
             .into_any_element(),
     };
     [panel.into_any_element(), edge]

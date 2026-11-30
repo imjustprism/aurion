@@ -547,7 +547,7 @@ mod tests {
         use gpui_kit::px;
         let press = Anchor::Press(point(px(148.), px(740.)));
         assert_eq!(menu_anchor(Some(press)), press);
-        assert_eq!(menu_anchor(None), Anchor::Under(point(px(8.), px(32.))));
+        assert_eq!(menu_anchor(None), Anchor::Under(point(px(8.), px(40.))));
     }
 
     /// Checks which buttons show as on: the page shown, open panels and popovers, the settings

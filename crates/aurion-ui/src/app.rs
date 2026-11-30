@@ -708,12 +708,13 @@ impl Lights {
         match self.resizing {
             Some(Side::Left) => {
                 let (_, least, most) = theme::LEFT_DOCK;
-                self.left.set_width(px(x.clamp(least, most).round()));
+                let width = x - f32::from(theme::FRAME + theme::HAIRLINE);
+                self.left.set_width(px(width.clamp(least, most).round()));
                 cx.notify();
             }
             Some(Side::Right) => {
                 let (_, least, most) = theme::RIGHT_DOCK;
-                let width = f32::from(window.viewport_size().width) - x;
+                let width = f32::from(window.viewport_size().width - theme::FRAME) - x;
                 self.right.set_width(px(width.clamp(least, most).round()));
                 cx.notify();
             }
@@ -944,7 +945,7 @@ impl Render for Lights {
             .flex()
             .flex_col()
             .size_full()
-            .bg(pal(cx).panel)
+            .bg(pal(cx).window)
             .font_family(cx.theme().font_family.clone())
             .text_color(pal(cx).text)
             .on_key_down(
@@ -963,6 +964,13 @@ impl Render for Lights {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .mx(theme::FRAME)
+                    .mb(theme::FRAME)
+                    .rounded(theme::FRAME)
+                    .border(theme::HAIRLINE)
+                    .border_color(pal(cx).border)
+                    .bg(pal(cx).panel)
+                    .overflow_hidden()
                     .children(left::dock(self, cx))
                     .child(centre::content(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),

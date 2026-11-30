@@ -194,6 +194,33 @@ fn header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(actions(screen))
 }
 
+/// Returns the lights' page's one-line header: a refusal at the left while one is unanswered,
+/// the frame rate at the right when asked for; the page has no title, its drawing says it.
+fn line_header(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .h(theme::LINE_HEADER)
+        .px(theme::GUTTER)
+        .bg(pal(cx).stage)
+        .child(div().flex_1().min_w_0().children(refusal(screen, cx)))
+        .children(frame_rate(screen))
+}
+
+/// Returns the frame rate's slot, painted by the live layer, while `--fps` asks for it.
+fn frame_rate(screen: &Lights) -> Option<gpui_kit::Canvas<()>> {
+    match screen.fps {
+        Fps::Shown => Some(
+            live::fps_slot(&screen.live)
+                .w(FPS_WIDTH)
+                .h(Face::Small.line()),
+        ),
+        Fps::Hidden => None,
+    }
+}
+
 /// Returns the header's right side, centred on the title's line: the frame rate when asked
 /// for. The page's controls live in the strips and the inspector, by their scope.
 fn actions(screen: &Lights) -> Div {
@@ -203,18 +230,12 @@ fn actions(screen: &Lights) -> Div {
         .gap(theme::SPACE_8)
         .h(theme::COMPACT)
         .mt(on_title_line(theme::COMPACT))
-        .children(match screen.fps {
-            Fps::Shown => Some(
-                live::fps_slot(&screen.live)
-                    .w(FPS_WIDTH)
-                    .h(Face::Small.line()),
-            ),
-            Fps::Hidden => None,
-        })
+        .children(frame_rate(screen))
 }
 
 /// Returns the size of the page's body in `window`: the window less the sidebar, the inspector,
-/// the titlebar, the header and the hairline edges between them, as [`body_in`] works out.
+/// the titlebar, the frame, the header and the hairline edges between them, as [`body_in`]
+/// works out.
 pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
     let viewport = window.viewport_size();
     body_in(
@@ -223,18 +244,56 @@ pub(crate) fn body(screen: &Lights, window: &Window) -> (f32, f32) {
             f32::from(left::width(screen)),
             f32::from(crate::right::room(screen)),
         ),
+        f32::from(header_room(screen)),
     )
 }
 
 /// Returns the size of the page's body in a window `viewport` wide and tall, with the sidebar
-/// `left` wide and the inspector taking `right` (its edge included).
+/// `left` wide, the inspector taking `right` (its edge included) and the page's header
+/// `header` tall.
 ///
-/// The body runs from the sidebar's 1 px edge to the inspector and from the header to the
-/// window's bottom.
-fn body_in((width, height): (f32, f32), (left, right): (f32, f32)) -> (f32, f32) {
-    let edge = f32::from(theme::HAIRLINE);
-    let chrome = theme::TITLEBAR + theme::HEADER;
-    (width - left - right - edge, height - f32::from(chrome))
+/// The body runs inside the container (the window less the titlebar, the 4 px frame on the
+/// sides and bottom and the container's hairline), from the sidebar's 1 px edge to the
+/// inspector and from the header down.
+fn body_in((width, height): (f32, f32), (left, right): (f32, f32), header: f32) -> (f32, f32) {
+    let line = f32::from(theme::HAIRLINE);
+    let frame = f32::from(theme::FRAME);
+    let sides = 2_f32.mul_add(frame + line, line);
+    let chrome = 2_f32.mul_add(line, f32::from(theme::TITLEBAR) + frame) + header;
+    (width - left - right - sides, height - chrome)
+}
+
+/// Returns how tall the page's header is: the lights' page has none, so the drawing has the
+/// whole page, unless a refusal or the frame rate needs saying; the other pages keep theirs.
+fn header_room(screen: &Lights) -> Pixels {
+    header_tall(screen.doc, header_needed(screen))
+}
+
+/// Whether the lights' page has something its header must say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Said {
+    /// Nothing: no refusal is waiting and the frame rate is not asked for.
+    Nothing,
+    /// A refusal or the frame rate.
+    Something,
+}
+
+/// Returns whether the lights' page of `screen` has something its header must say.
+const fn header_needed(screen: &Lights) -> Said {
+    match (screen.refusal, &screen.chooser.failed, screen.fps) {
+        (None, None, Fps::Hidden) => Said::Nothing,
+        _ => Said::Something,
+    }
+}
+
+/// Returns how tall the header of page `doc` is while `said` holds: none on the lights' page
+/// with nothing to say, a line's room with something, a full header on every other page.
+const fn header_tall(doc: Doc, said: Said) -> Pixels {
+    match (doc, said) {
+        (Doc::Lights, Said::Nothing) => px(0.),
+        (Doc::Lights, Said::Something) => theme::LINE_HEADER,
+        (Doc::Effects | Doc::Effect(_) | Doc::Layout, _) => theme::HEADER,
+    }
 }
 
 /// Returns the page and the inspector beside it, on the window's one surface: no edge, no
@@ -273,7 +332,11 @@ fn centre(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> impl In
         .flex_1()
         .min_w_0()
         .h_full()
-        .child(header(screen, cx))
+        .children(match (screen.doc, header_needed(screen)) {
+            (Doc::Lights, Said::Nothing) => None,
+            (Doc::Lights, Said::Something) => Some(line_header(screen, cx)),
+            (Doc::Effects | Doc::Effect(_) | Doc::Layout, _) => Some(header(screen, cx)),
+        })
         .child(
             div()
                 .id("centre-body")
@@ -292,19 +355,23 @@ mod tests {
 
     use super::*;
 
-    /// Checks the page body's size: the window less the panels, the titlebar, the header and
-    /// the sidebar's hairline edge.
+    /// Checks the page body's size: the window less the panels, the titlebar, the frame, the
+    /// container's hairline, the header and the sidebar's hairline edge.
     ///
-    /// That is at the opening size with both panels open, and at the smallest with the
-    /// sidebar on its rail and the inspector hidden.
+    /// That is at the opening size with both panels open on the lights' page, which has no
+    /// header, and at the smallest with the sidebar on its rail, the inspector hidden and a
+    /// 64 px header; the header's own height follows the page and what it must say.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn the_body_is_the_window_less_the_chrome() {
-        assert_eq!(body_in((1180., 760.), (248., 289.)), (642., 664.));
-        assert_eq!(body_in((1040., 680.), (48., 0.)), (991., 584.));
+        assert_eq!(body_in((1180., 760.), (256., 281.), 0.), (632., 714.));
+        assert_eq!(body_in((1040., 680.), (48., 0.), 64.), (981., 570.));
+        assert_eq!(header_tall(Doc::Lights, Said::Nothing), px(0.));
+        assert_eq!(header_tall(Doc::Lights, Said::Something), px(32.));
+        assert_eq!(header_tall(Doc::Layout, Said::Nothing), px(64.));
     }
 
     /// Checks the inspector's control against the title line: a 28 px control 10 px down,
