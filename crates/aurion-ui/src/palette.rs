@@ -492,6 +492,11 @@ mod tests {
                 let ratio = contrast(colour::from_rgba(text), colour::from_rgba(surface));
                 assert!(ratio >= 4.5, "{} {name}: {ratio}", theme.name);
             }
+            let label = contrast(
+                colour::from_rgba(crate::theme::STAGE_LABEL),
+                colour::from_rgba(palette.stage),
+            );
+            assert!(label >= 4.5, "{} stage label: {label}", theme.name);
             for surface in [palette.center, palette.panel, palette.field] {
                 let ratio = contrast(
                     colour::from_rgba(palette.control),

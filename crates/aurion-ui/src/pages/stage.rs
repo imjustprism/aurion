@@ -60,7 +60,7 @@ fn label(zone: &Zone, cx: &App) -> Div {
     Face::Small
         .apply(div(), cx)
         .h(px(LINE))
-        .text_color(pal(cx).text_3)
+        .text_color(theme::STAGE_LABEL)
         .child(zone.name().to_owned())
 }
 
@@ -201,7 +201,8 @@ fn placeholder(device: &Device, cx: &App) -> Div {
         .rounded(theme::RADIUS_POPOVER)
         .border(theme::HAIRLINE)
         .border_dashed()
-        .border_color(pal(cx).border)
+        .border_color(pal(cx).border_strong)
+        .bg(pal(cx).panel)
         .text_center()
         .child(model::friendly_name(device))
         .children(why)

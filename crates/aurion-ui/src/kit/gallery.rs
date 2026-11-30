@@ -22,7 +22,7 @@ use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::slider::slider;
-use crate::kit::swatch::{colour_dot, swatch};
+use crate::kit::swatch::{chips, colour_dot, swatch};
 use crate::kit::switch::switch;
 use crate::kit::tooltip::Tip;
 use crate::nav::Nav;
@@ -187,12 +187,12 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         ))
 }
 
-/// Returns the colour swatches, chosen and not, and the colour dots.
+/// Returns the colour swatches, chosen and not, the white one edged where it is close to the
+/// panel, the colour dots and the active theme's preview chips.
 fn colours(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let swatches = theme::led_presets()
         .into_iter()
         .zip(&screen.focus.swatches)
-        .take(4)
         .enumerate()
         .map(|(index, ((name, colour), focus))| {
             let chosen = if index == 0 {
@@ -206,6 +206,7 @@ fn colours(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .children(swatches)
         .child(colour_dot(pal(cx).warn, theme::DOT))
         .child(colour_dot(pal(cx).ok, theme::COLOUR_DOT))
+        .child(chips(pal(cx), cx))
 }
 
 /// Returns the rows: list rows chosen and not, nested, a menu and an empty state.
