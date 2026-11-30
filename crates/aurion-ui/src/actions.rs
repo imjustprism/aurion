@@ -224,8 +224,9 @@ impl Action {
             Self::Palette => lights.open_finder(window, cx),
             Self::Settings => lights.open_settings(cx),
             Self::About => {
-                lights.settings.category = Category::About;
+                lights.settings.turn_to(Category::About);
                 lights.open_settings(cx);
+                cx.notify();
             }
             Self::Motion => lights.toggle_motion(cx),
             Self::ProfileMenu => {

@@ -179,6 +179,17 @@ pub(crate) struct SettingsState {
     pub(crate) category: Category,
     /// The search field, while the window is open.
     query: Option<Entity<InputState>>,
+    /// Whether the search field is to be emptied before the window is next drawn.
+    clear: Clear,
+}
+
+/// Whether the search field is to be emptied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Clear {
+    /// It keeps what is typed.
+    Kept,
+    /// It is emptied before the window is next drawn, so the category chosen shows.
+    Due,
 }
 
 impl SettingsState {
@@ -189,6 +200,21 @@ impl SettingsState {
         match self.window {
             Some(open) if open.window_id() == id => Redraw::Window,
             Some(_) | None => Redraw::App,
+        }
+    }
+
+    /// Shows `category`, emptying the search, so the category shows whatever was typed.
+    pub(crate) fn turn_to(&mut self, category: Category) {
+        self.category = category;
+        self.clear = Clear::Due;
+    }
+
+    /// Returns the search the window shows while `typed` is in its field: none while the
+    /// field is about to be emptied.
+    fn query_shown<'a>(&self, typed: &'a str) -> &'a str {
+        match self.clear {
+            Clear::Kept => typed,
+            Clear::Due => "",
         }
     }
 
@@ -213,6 +239,7 @@ impl Default for SettingsState {
             window: None,
             category: Category::Appearance,
             query: None,
+            clear: Clear::Kept,
         }
     }
 }
@@ -372,11 +399,8 @@ fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Light
         };
         let content = |level| row_content().child(row_name(category.name(), level, cx));
         list_row((&key, 0), chosen, content, screen, cx).on_click(cx.listener(
-            move |this, _: &ClickEvent, win, cx| {
-                this.settings.category = category;
-                if let Some(query) = this.settings.query.clone() {
-                    query.update(cx, |query, cx| query.set_value("", win, cx));
-                }
+            move |this, _: &ClickEvent, _, cx| {
+                this.settings.turn_to(category);
                 cx.notify();
             },
         ))
@@ -550,18 +574,25 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
 }
 
 /// Returns the window's whole body, built over the app's state in `window`.
-fn body(screen: &mut Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+fn body(screen: &mut Lights, window: &mut Window, cx: &mut Context<'_, Lights>) -> AnyElement {
     screen.fades.draw_on(Surface::Settings);
     screen.clock = cx
         .background_executor()
         .now()
         .saturating_duration_since(screen.epoch);
-    let query = screen
+    let typed = screen
         .settings
         .query
         .as_ref()
         .map(|query| query.read(cx).value())
         .unwrap_or_default();
+    let query = screen.settings.query_shown(&typed).to_owned();
+    if screen.settings.clear == Clear::Due {
+        if let Some(field) = screen.settings.query.clone() {
+            field.update(cx, |field, cx| field.set_value("", window, cx));
+        }
+        screen.settings.clear = Clear::Kept;
+    }
     let search = if query.trim().is_empty() {
         Search::Blank
     } else {
@@ -660,11 +691,33 @@ mod tests {
             window: Some(WindowHandle::<SettingsView>::new(WindowId::from(7)).into()),
             category: Category::About,
             query: None,
+            clear: Clear::Kept,
         };
         assert_eq!(state.shown(), Some(Category::About));
         state.forget();
         assert_eq!(state.shown(), None);
         assert!(state.query.is_none());
+    }
+
+    /// Checks that turning to a category, as About does, shows it whatever was typed in the
+    /// search.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn about_shows_about_whatever_was_typed() {
+        let mut state = SettingsState::default();
+        assert_eq!(state.query_shown("licence"), "licence");
+        state.turn_to(Category::About);
+        let typed = state.query_shown("licence");
+        assert_eq!(
+            names(state.category, typed),
+            [(
+                "About",
+                vec!["Version", "Interface", "Fonts", "Icons", "Devices"]
+            )]
+        );
     }
 
     /// Checks what a hover redraws: only the settings window when it is in it, else the app.
@@ -678,6 +731,7 @@ mod tests {
             window: Some(WindowHandle::<SettingsView>::new(WindowId::from(7)).into()),
             category: Category::Appearance,
             query: None,
+            clear: Clear::Kept,
         };
         assert_eq!(state.redraw(WindowId::from(7)), Redraw::Window);
         assert_eq!(state.redraw(WindowId::from(1)), Redraw::App);
