@@ -123,7 +123,8 @@ fn crumb(doc: Doc, (row, target): (Row, Target), list: &DeviceList, saved: Savin
         (Doc::Layout, _) => format!("{} on the layout", devices()),
         (Doc::Settings, _) => match saved {
             Saving::Off => "Not saved: no config folder".to_owned(),
-            Saving::To(_) => "Preferences saved".to_owned(),
+            Saving::NotWritten => "Preferences not written yet".to_owned(),
+            Saving::Saved => "Preferences saved".to_owned(),
             Saving::Failed(cause) => format!("Not saved: {cause}"),
         },
     }
@@ -404,9 +405,18 @@ mod tests {
                 Doc::Settings,
                 (Row::All, Target::AllDevices),
                 &list,
-                Saving::To("C:\\Users\\alice\\AppData\\Roaming\\Aurion\\preferences.toml")
+                Saving::Saved
             ),
             "Preferences saved"
+        );
+        assert_eq!(
+            crumb(
+                Doc::Settings,
+                (Row::All, Target::AllDevices),
+                &list,
+                Saving::NotWritten
+            ),
+            "Preferences not written yet"
         );
         assert_eq!(
             crumb(
@@ -429,7 +439,7 @@ mod tests {
     fn the_breadcrumb_never_repeats_the_tab() {
         let list = crate::sample::devices().unwrap();
         let hub = list.devices().first().unwrap().id();
-        let saved = Saving::To("%APPDATA%\\Aurion\\preferences.toml");
+        let saved = Saving::Saved;
         let at = |doc, row: Row| {
             let target = match row.pick() {
                 Pick::All => Target::AllDevices,

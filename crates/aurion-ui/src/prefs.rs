@@ -367,11 +367,26 @@ pub(crate) struct Saver {
     /// The file as the user is shown it, the account's folders written as `%APPDATA%` or
     /// `%USERPROFILE%`.
     shown: String,
-    /// Why the last write failed, while the last write failed.
-    last_error: Option<String>,
+    /// How the last write went.
+    outcome: Outcome,
+    /// The text whose write failed, written again on the next change or when the window
+    /// closes.
+    unsaved: Option<String>,
     /// The preferences last compared, so a render that changed none of them neither writes
     /// nor serialises them.
     last: Option<Prefs>,
+}
+
+/// How the last write of the preferences went.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Outcome {
+    /// None has finished since the app started.
+    #[default]
+    NotWritten,
+    /// It returned without an error.
+    Saved,
+    /// It failed, for this cause.
+    Failed(String),
 }
 
 /// Whether the preferences are kept, as the Settings page says.
@@ -379,8 +394,10 @@ pub(crate) struct Saver {
 pub(crate) enum Saving<'a> {
     /// There is no config folder, so nothing is kept.
     Off,
-    /// They are written to this file, shown without the account's name.
-    To(&'a str),
+    /// No write has finished since the app started.
+    NotWritten,
+    /// The last write returned without an error.
+    Saved,
     /// The last write failed, for this cause.
     Failed(&'a str),
 }
@@ -429,12 +446,13 @@ impl Saver {
         self.path.as_ref().map(|_| self.shown.as_str())
     }
 
-    /// Returns whether the preferences are kept: off, written to their file, or failing.
+    /// Returns whether the preferences are kept: off, not written yet, saved, or failing.
     pub(crate) fn saving(&self) -> Saving<'_> {
-        match (&self.path, &self.last_error) {
+        match (&self.path, &self.outcome) {
             (None, _) => Saving::Off,
-            (Some(_), Some(cause)) => Saving::Failed(cause),
-            (Some(_), None) => Saving::To(&self.shown),
+            (Some(_), Outcome::NotWritten) => Saving::NotWritten,
+            (Some(_), Outcome::Saved) => Saving::Saved,
+            (Some(_), Outcome::Failed(cause)) => Saving::Failed(cause),
         }
     }
 }
@@ -547,34 +565,51 @@ impl Lights {
                 .background_executor()
                 .spawn(async move { files::write_atomic(&path, due.as_bytes()) })
                 .await;
-            this.update(app, |this, _| {
-                this.saver.pending = None;
-                this.saver.wrote(&written);
+            this.update(app, |this, view| {
+                if let Some((sent, _)) = this.saver.pending.take() {
+                    this.saver.wrote(written, sent);
+                }
+                view.notify();
             })
             .unwrap_or_default();
         });
         self.saver.pending = Some((text, task));
     }
 
-    /// Writes the preferences due to be written at once, as the window closes.
+    /// Writes the preferences due to be written, or those whose write failed, at once, as the
+    /// window closes.
     pub(crate) fn flush_prefs(&mut self) {
-        let (Some(path), Some((text, _))) = (self.saver.path.clone(), self.saver.pending.take())
-        else {
+        let due = self.saver.pending.take().map(|(text, _)| text);
+        let (Some(path), Some(text)) = (
+            self.saver.path.clone(),
+            due.or_else(|| self.saver.unsaved.take()),
+        ) else {
             return;
         };
         let written = files::write_atomic(&path, text.as_bytes());
-        self.saver.wrote(&written);
+        self.saver.wrote(written, text);
     }
 }
 
 impl Saver {
-    /// Records how the last write went, so the Settings page says it, and reports the first
+    /// Records how the write of `text` went, so the Settings page says it: saved, or failed
+    /// with `text` kept to write again on the next change or on close; and reports the first
     /// write that failed, once.
-    fn wrote(&mut self, written: &std::io::Result<()>) {
-        self.last_error = written.as_ref().err().map(ToString::to_string);
-        if let (Err(error), false) = (written, self.failed) {
-            self.failed = true;
-            crate::report(&format!("preferences could not be saved: {error}"));
+    fn wrote(&mut self, written: std::io::Result<()>, text: String) {
+        match written {
+            Ok(()) => {
+                self.outcome = Outcome::Saved;
+                self.unsaved = None;
+            }
+            Err(error) => {
+                if !self.failed {
+                    self.failed = true;
+                    crate::report(&format!("preferences could not be saved: {error}"));
+                }
+                self.outcome = Outcome::Failed(error.to_string());
+                self.unsaved = Some(text);
+                self.written = None;
+            }
         }
     }
 }
@@ -772,11 +807,15 @@ mod tests {
         let elsewhere = std::env::temp_dir().join("shots").join(FILE);
         assert_eq!(shown_path(&elsewhere, env), elsewhere.display().to_string());
         let mut saver = Saver::new(Some(&roaming.join("Aurion")));
-        assert!(matches!(saver.saving(), Saving::To(_)));
-        saver.wrote(&Err(std::io::Error::other("disk full")));
+        assert_eq!(saver.saving(), Saving::NotWritten);
+        saver.written = Some("a".to_owned());
+        saver.wrote(Err(std::io::Error::other("disk full")), "a".to_owned());
         assert_eq!(saver.saving(), Saving::Failed("disk full"));
-        saver.wrote(&Ok(()));
-        assert!(matches!(saver.saving(), Saving::To(_)));
+        assert_eq!(saver.unsaved.as_deref(), Some("a"));
+        assert_eq!(saver.written, None);
+        saver.wrote(Ok(()), "b".to_owned());
+        assert_eq!(saver.saving(), Saving::Saved);
+        assert_eq!(saver.unsaved, None);
         assert_eq!(Saver::new(None).saving(), Saving::Off);
     }
 
