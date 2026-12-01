@@ -2,14 +2,14 @@
 //! the settings window's About.
 //!
 //! Each picture is a bundled PNG of whole-pixel white dots on a transparent ground, decoded
-//! once. The empty card's is laid out at half its size, so on a display at twice the scale
-//! every dot is one device pixel; the About banner at its own size, cropped by its frame.
+//! once. The empty card's 480 px picture is laid out at 200 px, as the boards show it; the
+//! About banner at its own size, cropped by its frame.
 
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Image, ImageFormat};
 
-/// The empty card's picture: rings swept by a scan, [`EMPTY_SIZE`] px square.
+/// The empty card's picture: rings swept by a scan, 480 px square.
 static EMPTY: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
@@ -25,8 +25,6 @@ static ABOUT: LazyLock<Arc<Image>> = LazyLock::new(|| {
     ))
 });
 
-/// The empty card's picture's side, in pixels; it is shown at half that.
-pub(crate) const EMPTY_SIZE: f32 = 480.;
 /// The About banner's size, in pixels.
 pub(crate) const ABOUT_SIZE: (f32, f32) = (960., 320.);
 
@@ -65,7 +63,7 @@ mod tests {
         };
         assert_eq!(
             real(png_size(include_bytes!("../assets/art/empty-panel.png"))),
-            (EMPTY_SIZE, EMPTY_SIZE)
+            (480., 480.)
         );
         assert_eq!(
             real(png_size(include_bytes!("../assets/art/ring-banner.png"))),

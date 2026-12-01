@@ -353,7 +353,11 @@ fn detail(top: Option<Div>, screen: &Lights, window: &Window, cx: &Context<'_, L
         .children(ringed_rows)
         .child(
             div()
-                .mt(theme::SPACE_16)
+                .mt(if ringed {
+                    theme::SPACE_32
+                } else {
+                    theme::SPACE_16
+                })
                 .child(params::brightness(
                     (screen, shown.brightness, slide),
                     window,

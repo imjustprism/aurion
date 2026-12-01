@@ -2,7 +2,9 @@
 //! facts.
 
 use gpui_kit::component::Icon;
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{
+    AnyElement, Context, IntoElement as _, ParentElement as _, Pixels, Styled as _, div, px,
+};
 use strum::VariantArray as _;
 
 use crate::app::Lights;
@@ -18,6 +20,8 @@ const FACT_KEY: f32 = 96.;
 const ABOUT_BANNER: f32 = 168.;
 /// Where the ring sits in the About banner's picture, which the banner centres on it.
 const ABOUT_RING: (f32, f32) = (480., 160.);
+/// The room between the name and the facts, as the board draws it.
+const FACTS_GAP: Pixels = px(20.);
 /// The mark beside the app's name.
 const ABOUT_MARK: f32 = 24.;
 
@@ -92,7 +96,7 @@ pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
                 .px(theme::SPACE_48)
                 .py(theme::SPACE_32)
                 .child(name)
-                .child(div().flex().flex_col().mt(theme::SPACE_16).children(facts)),
+                .child(div().flex().flex_col().mt(FACTS_GAP).children(facts)),
         )
         .into_any_element()
 }

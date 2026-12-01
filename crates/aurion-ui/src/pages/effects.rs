@@ -22,6 +22,9 @@ use crate::theme::{self, Face};
 use crate::workspace::Doc;
 use crate::{colour, leds};
 
+/// The Effects page's line under its title: blank, so its list starts where every other
+/// page's does, as the board sets it.
+const BLANK_LINE: &str = "\u{a0}";
 /// How many LEDs the band of the chosen effect shows across its width.
 const BAND_LEDS: usize = 40;
 
@@ -163,7 +166,7 @@ pub(crate) fn page(
     let (width, _) = centre::body(screen, window);
     editor(
         (
-            head("Effects", None, screen, cx),
+            head("Effects", Some(BLANK_LINE.to_owned()), screen, cx),
             (Some(effect), |this, picked, _, app| {
                 this.open_doc(Doc::Effect(picked), app);
             }),

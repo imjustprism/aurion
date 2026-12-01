@@ -42,7 +42,7 @@ the first direction's reasoning, kept as written for its research.
   narrower than they need with 48 px round them (the minimum window), and the block keeps a
   436 px least height so the title stays put.
 - **States** (`pages/states.rs`), each a short block in the middle of the card: no device
-  (the radar picture at 240 px, "No supported device is connected" and Look again; while the
+  (the radar picture at 200 px, "No supported device is connected" and Look again; while the
   link fails, "The lighting service isn't reachable", what it said, and Start the service,
   which links again and so starts it; while connecting, no action); a device waiting for its
   counts (its name, "Needs its LED counts" and the count form: a row per header with its
@@ -61,10 +61,10 @@ the first direction's reasoning, kept as written for its research.
   it, Ctrl+4 and the command palette do.
 - **Floating layers**: menus, selects and the palette are 12 px radius on the panel colour with
   a 1 px edge, 32 px rows with the icon 12 px before the label and the key hint in the mono
-  11/16 face, groups split by 8 px of space. The app menu opens under the app button: About,
+  11/16 face, groups split by 8 px of space. The app menu, 264 px wide, opens under the app button: About,
   Settings; the theme switch, reduced animation; the command palette, the sidebar; Quit. The
   command palette is 560 px wide, 120 px under the window's top, over a veil of black at 45 %.
-- **Settings window**: its categories (Appearance, General, About, each with its Lucide icon)
+- **Settings window** (760 x 480): its categories (Appearance, General, About, each with its Lucide icon)
   on the frame under the search field, and the chosen category's rows in a card under its
   title, 56 px each, the name over one short line in a 232 px column and the control after.
   About shows the ring banner, the mark, "Aurion" and the version, then the facts.
@@ -307,7 +307,8 @@ the card read alike, in every theme.
 | centre (the card), panel (floating layers) | `#161616`, `#1D1D1D` | `#FFFFFF`, `#FFFFFF` |
 | stage (the layout canvas) | `#080808` | `#0A0A0A` |
 | elevated, selected, field (opaque equivalents of the fills) | `#222222`, `#2B2B2B`, `#222222` | `#F4F4F4`, `#ECECEC`, `#F4F4F4` |
-| border (floating layers' edge), border soft, border strong (focus) | `#2E2E2E`, `#222222`, `#3D3D3D` | `#E3E3E3`, `#ECECEC`, `#CFCFCF` |
+| border (floating layers' edge), border soft, border strong (focus) | `#343434`, `#222222`, `#3D3D3D` | `#E6E6E6`, `#ECECEC`, `#CFCFCF` |
+| edge (the window's own edge, drawn by the window manager) | `#1E1E1E` | `#D8D8D6` |
 | control | `#7A7A7A` | `#8A8A8A` |
 | text, text 2, text 3, off | `#EDEDED`, `#A3A3A3`, `#898989`, `#5A5A5A` | `#171717`, `#5C5C5C`, `#6D6D6D`, `#A8A8A8` |
 | ok, warn, red | `#3DD68C`, `#F5A623`, `#FF6166` | `#1F8A4C`, `#A35200`, `#CB2A2F` |

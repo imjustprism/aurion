@@ -142,7 +142,7 @@ pub(crate) const DARK: Palette = Palette {
     elevated: hex(0x22_2222),
     selected: hex(0x2B_2B2B),
     field: hex(0x22_2222),
-    border: hex(0x2E_2E2E),
+    border: hex(0x34_3434),
     edge: hex(0x1E_1E1E),
     border_soft: hex(0x22_2222),
     border_strong: hex(0x3D_3D3D),
@@ -201,7 +201,7 @@ pub(crate) const LIGHT: Palette = Palette {
     elevated: hex(0xF4_F4F4),
     selected: hex(0xEC_ECEC),
     field: hex(0xF4_F4F4),
-    border: hex(0xE3_E3E3),
+    border: hex(0xE6_E6E6),
     edge: hex(0xD8_D8D6),
     border_soft: hex(0xEC_ECEC),
     border_strong: hex(0xCF_CFCF),
@@ -695,8 +695,10 @@ mod tests {
         assert!(ratio(LIGHT.icon, LIGHT.center) < ratio(LIGHT.text_3, LIGHT.center));
     }
 
-    /// Checks the window's edge, written out: Dark's `#1E1E1E` is white at 7 % over its
-    /// `#0D0D0D` frame, Light's `#D8D8D6` black at 10 % over its `#F0F0EE` frame.
+    /// Checks the window's edge and the floating layers' edge, written out.
+    ///
+    /// As the boards draw them: Dark's `#1E1E1E` white at 7 % over its frame and `#343434`
+    /// white at 10 % over a layer, Light's `#D8D8D6` and `#E6E6E6` black at 10 %.
     ///
     /// # Panics
     ///
@@ -711,6 +713,10 @@ mod tests {
         assert_eq!(DARK.edge, hex(0x1E_1E1E));
         assert!((over(0xF0, 0x00, 0.10) - 216.).abs() < f32::EPSILON);
         assert_eq!(LIGHT.edge, hex(0xD8_D8D6));
+        assert!((over(0x1D, 0xFF, 0.10) - 52.).abs() < f32::EPSILON);
+        assert_eq!(DARK.border, hex(0x34_3434));
+        assert!((over(0xFF, 0x00, 0.10) - 230.).abs() < f32::EPSILON);
+        assert_eq!(LIGHT.border, hex(0xE6_E6E6));
     }
 
     /// Checks theme ids: Dark is the default, every id the list hands out finds its theme in

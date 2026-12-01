@@ -9,6 +9,8 @@ use crate::theme;
 
 /// The least width of a popover.
 const MIN_WIDTH: f32 = 168.;
+/// The app menu's width, as the design draws it.
+const APP_MENU_WIDTH: f32 = 264.;
 
 /// Which popover is open, keying its fade in: each kind its own key, and each device's menu
 /// its own, so opening one where another was fades it in afresh.
@@ -47,6 +49,19 @@ impl Popover {
     }
 }
 
+/// Returns the least width of popover `key`: the app menu's own, else the shared least.
+const fn least_width(key: Popover) -> f32 {
+    match key {
+        Popover::AppMenu => APP_MENU_WIDTH,
+        Popover::Select(_)
+        | Popover::DeviceMenu(_)
+        | Popover::ProfileMenu
+        | Popover::ProfileForm
+        | Popover::Finder
+        | Popover::Kit => MIN_WIDTH,
+    }
+}
+
 /// Returns an empty popover keyed `key`: the raised centre fill inside a hairline, flat.
 ///
 /// It fades in over the colour fade each time it opens and never slides. It occludes the
@@ -57,7 +72,7 @@ pub(crate) fn popover(key: Popover, screen: &Lights, cx: &App) -> Div {
         .occlude()
         .flex()
         .flex_col()
-        .min_w(px(MIN_WIDTH))
+        .min_w(px(least_width(key)))
         .p(theme::SPACE_4)
         .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
@@ -68,6 +83,17 @@ pub(crate) fn popover(key: Popover, screen: &Lights, cx: &App) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the least widths: the app menu 264 px as the board draws it, the rest 168.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_app_menu_is_the_boards_width() {
+        assert!((least_width(Popover::AppMenu) - 264.).abs() < f32::EPSILON);
+        assert!((least_width(Popover::Finder) - 168.).abs() < f32::EPSILON);
+    }
 
     /// Checks that popovers are keyed apart: two devices' menus, the profile menu and form,
     /// and a select whose id names another kind.

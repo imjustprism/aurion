@@ -41,7 +41,7 @@ use crate::theme::{self, Face};
 use crate::titlebar::{Caption, window_button};
 
 /// The window's size when it opens.
-const OPEN: (f32, f32) = (760., 560.);
+const OPEN: (f32, f32) = (760., 480.);
 /// The smallest the window may be made.
 const LEAST: (f32, f32) = (600., 420.);
 /// The width of the column holding the search field and the categories.

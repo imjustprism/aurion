@@ -24,6 +24,8 @@ use crate::theme::{self, Face};
 
 /// The width of a state's block, so its line wraps as the design sets it.
 const BLOCK: f32 = 400.;
+/// The side the empty card's picture is shown at, as the board draws it.
+const PICTURE: f32 = 200.;
 
 /// Returns the quiet button `id` that searches for devices again.
 pub(crate) fn look_again(id: &'static str, cx: &Context<'_, Lights>) -> Button {
@@ -98,11 +100,7 @@ pub(crate) fn empty(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .flex_col()
         .items_center()
         .w(px(BLOCK))
-        .child(
-            img(art::empty())
-                .size(px(art::EMPTY_SIZE / 2.))
-                .opacity(0.85),
-        )
+        .child(img(art::empty()).size(px(PICTURE)).opacity(0.85))
         .child(
             Face::Display
                 .apply(div(), cx)
