@@ -5,7 +5,7 @@ use aurion_core::{EffectKind, Param, ParamId, ParamRange, Rgb8, RunAcross, Varia
 use aurion_proto::{Brightness, Command, Device, DeviceList, Lighting, Target};
 use gpui_kit::{App, Context, KeyDownEvent, Window};
 
-use crate::app::{ApplyTo, Lights, Press};
+use crate::app::{Lights, Press};
 use crate::colour;
 use crate::kit::input::Entry;
 use crate::model::{Pick, Shared, Together, together};
@@ -99,28 +99,12 @@ pub(crate) fn shown_of(list: &DeviceList, pick: Pick) -> Together {
 }
 
 impl Lights {
-    /// Sends the Lighting dock's changes to `target`; choosing every device gives them the
-    /// selected device's lighting first.
-    pub(crate) fn set_apply_to(
-        &mut self,
-        target: ApplyTo,
-        _: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.apply_to = target;
-        match target {
-            ApplyTo::ThisDevice => {}
-            ApplyTo::AllDevices => self.apply_to_all(cx),
-        }
-        cx.notify();
-    }
-
-    /// Returns where the Lighting dock's changes go: the selection, or every device when a
-    /// device is selected and [`ApplyTo::AllDevices`] is chosen.
+    /// Returns where the lights page's changes go: every ready device on All lights, else
+    /// the device the selected row picks.
     pub(crate) const fn target(&self) -> Target {
-        match (self.pick(), self.apply_to) {
-            (Pick::Device(_), ApplyTo::AllDevices) | (Pick::All, _) => Target::AllDevices,
-            (Pick::Device(id), ApplyTo::ThisDevice) => Target::Device(id),
+        match self.pick() {
+            Pick::All => Target::AllDevices,
+            Pick::Device(id) => Target::Device(id),
         }
     }
 
@@ -174,24 +158,17 @@ impl Lights {
         self.sync_controls(window, cx);
     }
 
-    /// Applies `effect` to every device that is ready to light, and shows the selection's
-    /// parameters on the controls.
-    pub(crate) fn apply_effect_to_all(
+    /// Applies `effect` to the lights the Effects page's "Use on" names, and shows the
+    /// selection's parameters on the controls.
+    pub(crate) fn apply_effect_on(
         &mut self,
         effect: EffectKind,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let target = Target::AllDevices;
+        let target = self.use_on;
         self.send(&Command::SetEffect { target, effect }, cx);
         self.sync_controls(window, cx);
-    }
-
-    /// Applies the selected device's whole lighting to every device that is ready to light.
-    pub(crate) fn apply_to_all(&mut self, cx: &mut Context<'_, Self>) {
-        if let Pick::Device(from) = self.pick() {
-            self.send(&Command::ApplyToAll { from }, cx);
-        }
     }
 
     /// Sets `param` on the selected row.
@@ -212,6 +189,16 @@ impl Lights {
             input.set_value(colour::to_hex(colour), window, cx);
         });
         self.hex_entry = Entry::Fine;
+    }
+
+    /// Sets the second colour to `colour` on the selected row.
+    pub(crate) fn set_second_colour(
+        &mut self,
+        colour: Rgb8,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.set_param(Param::Colour2(colour), cx);
     }
 
     /// Applies the fully saturated colour at `hue` turns around the wheel, red at 0.

@@ -1,4 +1,4 @@
-//! The text input and the number input: a 28 px field fill inside a hairline that turns the
+//! The text input and the number input: a 32 px field fill with no edge, a hairline in the
 //! strong border colour while focused and red when its entry was refused.
 
 use aurion_proto::LedCount;
@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::palette::pal;
+use crate::palette::{Fill, fill, pal};
 use crate::theme::{self, Face};
 use crate::workspace::Direction;
 
@@ -100,8 +100,7 @@ pub(crate) fn text_input(
         .bordered(false);
     let input = <Input as Styled>::h_full(input)
         .py(px(0.))
-        .px(theme::SPACE_8)
-        .bg(pal(cx).field)
+        .px(theme::SPACE_12)
         .rounded(theme::RADIUS)
         .text_color(pal(cx).text)
         .text_align(TextAlign::Left);
@@ -112,11 +111,11 @@ pub(crate) fn text_input(
         .flex_shrink_0()
         .rounded(theme::RADIUS)
         .border(theme::HAIRLINE)
-        .bg(pal(cx).field)
+        .bg(fill(pal(cx), Fill::Control))
         .border_color(match (entry, focused) {
             (Entry::Refused, _) => pal(cx).red,
             (Entry::Fine, true) => pal(cx).border_strong,
-            (Entry::Fine, false) => pal(cx).border,
+            (Entry::Fine, false) => gpui_kit::transparent_black().into(),
         })
         .child(input)
 }

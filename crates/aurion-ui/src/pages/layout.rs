@@ -23,7 +23,7 @@ use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
 use crate::leds::{self, Shown};
 use crate::model::{self, Shared};
-use crate::pages::stage::look_again;
+use crate::pages::states::look_again;
 use crate::palette::{on_stage, pal};
 use crate::setup::{self, SetupForm};
 use crate::theme::{self, Face};
@@ -292,7 +292,7 @@ fn block(screen: &Lights, device: &Device, fit: Fit, cx: &Context<'_, Lights>) -
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap(theme::SPACE_6)
+                .gap(theme::SPACE_8)
                 .child(
                     Face::Small
                         .apply(div(), cx)
@@ -415,7 +415,13 @@ fn surface(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEle
             .bg(pal(cx).panel)
             .occlude()
             .child(live::cover(&screen.live).absolute().inset_0())
-            .child(setup::form((open, screen.model.read(cx)), window, cx));
+            .child(Face::Small.apply(div(), cx).child(setup::WHAT_TO_COUNT))
+            .child(setup::form(
+                (open, screen.model.read(cx)),
+                Variant::Primary,
+                window,
+                cx,
+            ));
         Some(block)
     })();
     div()

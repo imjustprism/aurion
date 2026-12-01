@@ -8,7 +8,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::kit::ink::{label_ink, lit};
-use crate::palette::pal;
+use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
@@ -42,7 +42,7 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
             .accessibility_label(*label)
             .flex_1()
             .h_full()
-            .px(theme::SPACE_8)
+            .px(theme::SPACE_12)
             .rounded(theme::RADIUS_SMALL)
             .border(theme::HAIRLINE)
             .border_color(gpui_kit::transparent_black())
@@ -52,7 +52,7 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
             .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| pick(this, value, win, cx)))
             .child(*label);
         if state.is_selected() {
-            button.bg(pal(cx).border_strong)
+            button.bg(fill(pal(cx), Fill::Track))
         } else {
             button
         }
@@ -61,9 +61,8 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
         .flex()
         .flex_shrink_0()
         .h(theme::FIELD)
-        .p(theme::SPACE_2)
-        .gap(theme::SPACE_2)
+        .p(theme::SPACE_4)
         .rounded(theme::RADIUS)
-        .bg(pal(cx).elevated)
+        .bg(fill(pal(cx), Fill::Control))
         .children(segments)
 }

@@ -1,7 +1,8 @@
-//! The bodies of the centre's pages: the stage, an effect's preview, the layout canvas and the
-//! settings.
+//! The pages the content card shows: the lights, the effects, the profiles and the layout
+//! canvas, and the states a light can be in that take its page instead of its controls.
 
 pub(crate) mod effects;
-pub(crate) mod fit;
 pub(crate) mod layout;
-pub(crate) mod stage;
+pub(crate) mod lights;
+pub(crate) mod profiles;
+pub(crate) mod states;

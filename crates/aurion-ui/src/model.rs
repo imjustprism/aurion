@@ -4,7 +4,7 @@
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
     Brightness, CommandError, Control, Device, DeviceId, DeviceKind, DeviceList, Hardware,
-    Lighting, NotReady, ProtoError, Reach, Status, Unit,
+    Lighting, NotReady, ProtoError, Reach, Unit,
 };
 use gpui_kit::assets::IconName;
 
@@ -167,22 +167,29 @@ pub(crate) fn not_driven(device: &Device) -> Option<String> {
     }
 }
 
-/// Returns what `device` itself shows of an effect, such as `shows one colour per port`.
-///
-/// What the service says a user should know of it follows; `None` when it shows every LED as
-/// the preview does and nothing more is said.
-pub(crate) fn reach(device: &Device) -> Option<String> {
+/// Returns the line under `device`'s title: how many units it has and what it shows of an
+/// effect, such as `4 ports, one colour each`, then what the service says a user should know
+/// of it.
+pub(crate) fn units_line(device: &Device) -> String {
+    let units = device.zones().len();
     let shows = match device.reach {
-        Reach::EveryLed => None,
-        Reach::OneColourPer(Unit::Port) => Some("shows one colour per port"),
-        Reach::OneColourPer(Unit::Header) => Some("shows one colour per header"),
-        Reach::OneColourPer(Unit::Card) => Some("shows one colour for the whole card"),
+        Reach::EveryLed => {
+            let leds = device.led_count().map_or_else(String::new, |count| {
+                format!(", {}", counted(count, "LED", "LEDs"))
+            });
+            format!("{}{leds}", counted(units, "zone", "zones"))
+        }
+        Reach::OneColourPer(Unit::Port) => {
+            format!("{}, one colour each", counted(units, "port", "ports"))
+        }
+        Reach::OneColourPer(Unit::Header) => {
+            format!("{}, one colour each", counted(units, "header", "headers"))
+        }
+        Reach::OneColourPer(Unit::Card) => "One colour for the whole card".to_owned(),
     };
-    match (shows, device.caveat.as_deref()) {
-        (None, None) => None,
-        (Some(shows), None) => Some(shows.to_owned()),
-        (None, Some(caveat)) => Some(caveat.to_owned()),
-        (Some(shows), Some(caveat)) => Some(format!("{shows}; {caveat}")),
+    match device.caveat.as_deref() {
+        Some(caveat) => format!("{shows}; {caveat}"),
+        None => shows,
     }
 }
 
@@ -201,82 +208,12 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// Returns the LEDs of `list` that can light: those of the devices ready to light. A device
-/// Aurion cannot drive, or one whose counts are not set, adds none.
-pub(crate) fn lit_leds(list: &DeviceList) -> usize {
-    list.devices()
-        .iter()
-        .filter_map(lit_count)
-        .fold(0, usize::saturating_add)
-}
-
-/// Returns the LEDs of `device` that can light: its count while it is ready to light, else
-/// none.
-pub(crate) fn lit_count(device: &Device) -> Option<usize> {
-    device.ready_lighting().and_then(|_| device.led_count())
-}
-
-/// Returns how many devices of `list` wait for their LED counts.
-pub(crate) fn needing_counts(list: &DeviceList) -> usize {
-    list.devices()
-        .iter()
-        .filter(|device| match device.status() {
-            Status::NeedsSetup => true,
-            Status::Ready | Status::Unsupported | Status::Faulted(_) => false,
-        })
-        .count()
-}
-
 /// Returns whether `device` has a strip, whose LED count the user enters.
 pub(crate) fn has_strips(device: &Device) -> bool {
     device
         .zones()
         .iter()
         .any(|zone| zone.topology().strip().is_some())
-}
-
-/// What the selected lights give the accent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Accent {
-    /// They share one effect that takes a main colour, and that main colour, such as a
-    /// gradient's first colour.
-    Lit(Rgb8),
-    /// They make their own colours, or differ.
-    Many,
-    /// Nothing is lit.
-    Unlit,
-}
-
-/// Returns the accent `effect` and `colour` give.
-fn accent_of(effect: Shared<EffectKind>, colour: Shared<Rgb8>) -> Accent {
-    match (effect, colour) {
-        (Shared::Same(effect), Shared::Same(colour)) if effect.uses(ParamId::Colour) => {
-            Accent::Lit(colour)
-        }
-        (Shared::None, _) => Accent::Unlit,
-        (Shared::Same(_) | Shared::Mixed, _) => Accent::Many,
-    }
-}
-
-/// Returns the accent of `pick` in `list`: the one colour its lights show, many colours, or
-/// nothing lit.
-pub(crate) fn accent(list: &DeviceList, pick: Pick) -> Accent {
-    match pick {
-        Pick::All => {
-            let all = together(list);
-            accent_of(all.effect, all.colour)
-        }
-        Pick::Device(id) => {
-            list.get(id)
-                .and_then(Device::lighting)
-                .map_or(Accent::Unlit, |lighting| {
-                    accent_of(
-                        Shared::Same(lighting.effect),
-                        Shared::Same(lighting.params.colour),
-                    )
-                })
-        }
-    }
 }
 
 /// Returns parameter `param`'s name in a sentence, lower case.
@@ -496,43 +433,6 @@ mod tests {
         );
     }
 
-    /// Checks the accent: the hub's rainbow gives many colours, a solid colour gives that
-    /// colour, and an unsupported device gives nothing lit.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn accent_follows_the_lights() {
-        let mut list = crate::sample::devices().unwrap();
-        assert_eq!(accent(&list, Pick::Device(DeviceId::new(1))), Accent::Many);
-        relight(&mut list, 1, |lighting| lighting.effect = EffectKind::Solid);
-        assert_eq!(
-            accent(&list, Pick::Device(DeviceId::new(1))),
-            Accent::Lit(Rgb8::new(255, 122, 0))
-        );
-        assert_eq!(
-            accent(&list, Pick::All),
-            Accent::Lit(Rgb8::new(255, 122, 0))
-        );
-        assert_eq!(accent(&list, Pick::Device(DeviceId::new(3))), Accent::Unlit);
-    }
-
-    /// Checks the LEDs that can light on the samples: the hub's 240; the card Aurion cannot
-    /// drive adds its one LED to none of them, and the board waiting for counts is counted
-    /// as waiting.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn only_lights_that_can_light_are_counted() {
-        let list = crate::sample::devices().unwrap();
-        assert_eq!(lit_leds(&list), 240);
-        assert_eq!(needing_counts(&list), 1);
-        assert_eq!(lit_leds(&DeviceList::default()), 0);
-    }
-
     /// Checks refusals: each names the device or header by its name, never by its id.
     ///
     /// # Panics
@@ -607,23 +507,26 @@ mod tests {
                 "drove it (the device was removed)"
             ))
         );
-        assert_eq!(get(2).status(), Status::Faulted(aurion_proto::Fault::Lost));
+        assert_eq!(
+            get(2).status(),
+            aurion_proto::Status::Faulted(aurion_proto::Fault::Lost)
+        );
         assert_eq!(
             not_driven(get(3)).as_deref(),
             Some("Aurion can't set the Sapphire graphics card's lights yet")
         );
-        assert_eq!(reach(get(1)), None);
+        assert_eq!(units_line(get(1)), "4 zones, 240 LEDs");
+        assert_eq!(units_line(get(2)), "3 zones");
         let port = get(1).clone().with_reach(Reach::OneColourPer(Unit::Port));
-        assert_eq!(reach(&port).as_deref(), Some("shows one colour per port"));
+        assert_eq!(units_line(&port), "4 ports, one colour each");
+        let header = get(2).clone().with_reach(Reach::OneColourPer(Unit::Header));
+        assert_eq!(units_line(&header), "3 headers, one colour each");
         let card = get(3).clone().with_reach(Reach::OneColourPer(Unit::Card));
-        assert_eq!(
-            reach(&card).as_deref(),
-            Some("shows one colour for the whole card")
-        );
+        assert_eq!(units_line(&card), "One colour for the whole card");
         let warned = card.with_caveat("reds show dim".to_owned());
         assert_eq!(
-            reach(&warned).as_deref(),
-            Some("shows one colour for the whole card; reds show dim")
+            units_line(&warned),
+            "One colour for the whole card; reds show dim"
         );
     }
 }

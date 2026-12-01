@@ -8,8 +8,7 @@ use gpui_kit::{
 };
 
 use crate::actions::Action;
-use crate::app::Side;
-use crate::app::{Lights, Motion, RightTab};
+use crate::app::{Lights, Motion};
 use crate::kit::badge::{Badge, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::empty::empty_state;
@@ -21,22 +20,25 @@ use crate::kit::row::menu_row;
 use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
 use crate::kit::segmented::{choices, segmented};
-use crate::kit::slider::slider;
+use crate::kit::select::{MIXED, Wiring, select};
+use crate::kit::slider::{Slide, slider};
 use crate::kit::swatch::{chips, colour_dot, swatch};
 use crate::kit::switch::switch;
 use crate::kit::tooltip::Tip;
+use crate::lists::{LIST_STRIP, effect_strip, live_effect_strip, strip_ink};
+use crate::model::Shared;
 use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
-use strum::VariantArray as _;
+use aurion_core::{EffectKind, VariantArray as _};
 
 /// The width of one column of the page.
 const COLUMN: f32 = 360.;
 
 /// Returns a line of components with the least room between them.
 fn line() -> Div {
-    div().flex().flex_wrap().items_center().gap(theme::SPACE_6)
+    div().flex().flex_wrap().items_center().gap(theme::SPACE_8)
 }
 
 /// Returns the buttons: each look at both heights, and one led by an icon.
@@ -56,7 +58,7 @@ fn buttons(cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(theme::SPACE_6)
+        .gap(theme::SPACE_8)
         .child(row(Height::Compact, "compact"))
         .child(row(Height::Form, "form"))
         .child(line().child(button(
@@ -81,7 +83,7 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(theme::SPACE_6)
+        .gap(theme::SPACE_8)
         .child(
             line()
                 .child(icon_button(
@@ -94,7 +96,7 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .child(icon_button(
                     "kit-on",
                     (
-                        IconName::Pause,
+                        IconName::ZapOff,
                         theme::ICON,
                         Tip::new("On").keys(Some("Ctrl+P")),
                     ),
@@ -102,16 +104,8 @@ fn marks(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                     screen,
                     cx,
                 ))
-                .children(
-                    Action::Toggle(Side::Left)
-                        .shortcut()
-                        .map(|keys| kbd(keys, cx)),
-                )
-                .children(
-                    Action::Go(Nav::Devices)
-                        .shortcut()
-                        .map(|keys| kbd(keys, cx)),
-                ),
+                .children(Action::Sidebar.shortcut().map(|keys| kbd(keys, cx)))
+                .children(Action::Go(Nav::Lights).shortcut().map(|keys| kbd(keys, cx))),
         )
         .child(line().children(badges))
 }
@@ -125,14 +119,7 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(theme::SPACE_6)
-        .child(segmented(
-            "kit-tabs",
-            &choices(RightTab::name),
-            screen.right_tab,
-            |this, tab, _, cx| this.show_right_tab(tab, cx),
-            (screen, cx),
-        ))
+        .gap(theme::SPACE_8)
         .child(segmented(
             "kit-motion",
             &motion,
@@ -144,11 +131,7 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             },
             (screen, cx),
         ))
-        .child(
-            div()
-                .w(px(COLUMN - 96.))
-                .child(crate::right::effects(screen, cx)),
-        )
+        .child(div().w(px(COLUMN - 96.)).child(effects(screen, cx)))
         .child(
             line()
                 .child(text_input(
@@ -157,25 +140,13 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
                     window,
                     cx,
                 ))
-                .child(switch(
-                    "kit-switch-on",
-                    "On",
-                    Selection::Selected,
-                    screen.accent,
-                    cx,
-                ))
-                .child(switch(
-                    "kit-switch-off",
-                    "Off",
-                    Selection::Unselected,
-                    screen.accent,
-                    cx,
-                )),
+                .child(switch("kit-switch-on", "On", Selection::Selected, cx))
+                .child(switch("kit-switch-off", "Off", Selection::Unselected, cx)),
         )
         .child(slider(
             (&screen.brightness, &screen.focus.brightness),
             "Brightness",
-            screen.accent,
+            Slide::Free,
             window,
             cx,
         ))
@@ -199,7 +170,7 @@ fn colours(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     line()
         .children(swatches)
         .child(colour_dot(pal(cx).warn, theme::DOT))
-        .child(colour_dot(pal(cx).ok, theme::COLOUR_DOT))
+        .child(colour_dot(pal(cx).ok, theme::DOT))
         .child(chips(pal(cx), cx))
 }
 
@@ -252,10 +223,10 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         ))
         .child(
             div()
-                .pt(theme::SPACE_6)
+                .pt(theme::SPACE_8)
                 .child(popover(Popover::Kit, screen, cx).children(menu_rows)),
         )
-        .child(div().pt(theme::SPACE_6).child(empty_state(
+        .child(div().pt(theme::SPACE_8).child(empty_state(
             "No lights found.",
             Some(button(
                 "kit-empty",
@@ -310,4 +281,43 @@ pub(crate) fn page(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
                 .child(section_header("Header alone", None, cx)),
         ]))
         .child(column([section("Rows", None, rows(screen, cx), cx)]))
+}
+
+/// Returns the effect chooser: a select whose trigger shows the chosen effect with its strip
+/// running live, and whose menu shows each effect with its strip; "Mixed" while the devices
+/// differ.
+fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let chosen = match screen.shown(cx).effect {
+        Shared::Same(effect) => Some(effect),
+        Shared::None | Shared::Mixed => None,
+    };
+    let options = EffectKind::VARIANTS
+        .iter()
+        .map(|effect| (SharedString::from(effect.name()), *effect))
+        .collect();
+    let wiring = Wiring {
+        state: |this| &mut this.selects.effect,
+        pick: Lights::apply_effect,
+        trails: Some((
+            |effect, lights, app| {
+                effect_strip(effect, strip_ink(lights.shown(app).colour, app)).into_any_element()
+            },
+            |effect, lights, app| {
+                live_effect_strip(
+                    &lights.live,
+                    (effect, LIST_STRIP),
+                    strip_ink(lights.shown(app).colour, app),
+                )
+                .into_any_element()
+            },
+        )),
+        none: MIXED,
+    };
+    select(
+        "effect",
+        (options, chosen),
+        (&screen.selects.effect, wiring),
+        screen,
+        cx,
+    )
 }

@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 
 use crate::fade::Transitions;
-use crate::palette::{Active, Base, Palette, channel, pal};
+use crate::palette::{Active, Base, Palette, pal};
 
 /// The window close button under the pointer, the Windows convention, in every theme.
 /// `#C42B1C`.
@@ -25,28 +25,6 @@ pub(crate) const CLOSE_HOVER: Rgba = Rgba {
     b: 28. / 255.,
     a: 1.,
 };
-/// A fan's frame on the always-dark stage. `#0E0E0E`.
-pub(crate) const FAN_FRAME: Rgba = grey(14);
-/// A fan's frame edge and screws, a known strip's stub and the card's outline. `#1F1F1F`.
-pub(crate) const FAN_EDGE: Rgba = grey(31);
-/// The darker of a fan's two blade greys. `#151515`.
-pub(crate) const BLADE_DARK: Rgba = grey(21);
-/// The lighter of a fan's two blade greys. `#1C1C1C`.
-pub(crate) const BLADE_LIGHT: Rgba = grey(28);
-/// A fan's hub. `#111111`.
-pub(crate) const FAN_HUB: Rgba = grey(17);
-
-/// Returns the opaque grey of 8-bit `level`.
-const fn grey(level: u8) -> Rgba {
-    let share = channel(level);
-    Rgba {
-        r: share,
-        g: share,
-        b: share,
-        a: 1.,
-    }
-}
-
 /// An LED that is off or too dark to see. The stage is dark in every theme, so this is not a
 /// theme colour. `#1A1A1A`.
 pub(crate) const LED_OFF: Rgb8 = Rgb8::new(26, 26, 26);
@@ -100,40 +78,42 @@ enum Ink {
     Text3,
 }
 
-/// The text styles; there are no others.
+/// The text styles; there are no others. Three sizes of the sans (20/28, 15/22, 13/18) in two
+/// weights, and the mono at 13/18 and 11/16.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Face {
-    /// Sans Medium 20/26 in the text colour: the app's name on the settings window's About,
-    /// the one size past 13 px, and only in that window.
+    /// Sans Medium 20/28 in the text colour: a page's title, and the app's name on About.
     Display,
-    /// Sans Medium 13/18 in the text colour: the brand, a page's title, a stage message's
-    /// heading, a button's label, a selected or emphasised name.
+    /// Sans Medium 15/22 in the text colour: the brand, a button's label, an effect's name.
     Strong,
-    /// Sans Regular 13/18 in the text colour: rows, sentences, typed words.
+    /// Sans Regular 15/22 in the text colour: rows, sentences, labels, typed words.
     Ui,
-    /// Sans Regular 12/16 in the second text colour: the header's facts, details, counts.
+    /// Sans Regular 13/18 in the second text colour: a description, a unit's name, a count.
     Small,
-    /// Sans Medium 12/16 in the third text colour: section headings.
+    /// Sans Medium 13/18 in the third text colour: the few group names left.
     Heading,
-    /// Sans Medium 12/16 in the second text colour: badges.
+    /// Sans Medium 13/18 in the second text colour: badges and segments.
     Badge,
-    /// Mono Regular 12/16 in the second text colour: hex colours, ids such as a USB id or a
-    /// header's printed name, and the inspector's slider values; every other number is set in
-    /// the sans faces' tabular figures.
+    /// Mono Regular 13/18 in the text colour: slider values and hex colours; every other
+    /// number is set in the sans faces' tabular figures.
     Data,
+    /// Mono Regular 11/16 in the third text colour: key hints such as `Ctrl K`, and ids such
+    /// as a header's printed name.
+    Key,
 }
 
 impl Face {
     /// Returns the style's family, weight, size and line height in pixels, and colour.
     const fn metrics(self) -> (Family, FontWeight, f32, f32, Ink) {
         match self {
-            Self::Display => (Family::Sans, FontWeight::MEDIUM, 20., 26., Ink::Text),
-            Self::Strong => (Family::Sans, FontWeight::MEDIUM, 13., 18., Ink::Text),
-            Self::Ui => (Family::Sans, FontWeight::NORMAL, 13., 18., Ink::Text),
-            Self::Small => (Family::Sans, FontWeight::NORMAL, 12., 16., Ink::Text2),
-            Self::Heading => (Family::Sans, FontWeight::MEDIUM, 12., 16., Ink::Text3),
-            Self::Badge => (Family::Sans, FontWeight::MEDIUM, 12., 16., Ink::Text2),
-            Self::Data => (Family::Mono, FontWeight::NORMAL, 12., 16., Ink::Text2),
+            Self::Display => (Family::Sans, FontWeight::MEDIUM, 20., 28., Ink::Text),
+            Self::Strong => (Family::Sans, FontWeight::MEDIUM, 15., 22., Ink::Text),
+            Self::Ui => (Family::Sans, FontWeight::NORMAL, 15., 22., Ink::Text),
+            Self::Small => (Family::Sans, FontWeight::NORMAL, 13., 18., Ink::Text2),
+            Self::Heading => (Family::Sans, FontWeight::MEDIUM, 13., 18., Ink::Text3),
+            Self::Badge => (Family::Sans, FontWeight::MEDIUM, 13., 18., Ink::Text2),
+            Self::Data => (Family::Mono, FontWeight::NORMAL, 13., 18., Ink::Text),
+            Self::Key => (Family::Mono, FontWeight::NORMAL, 11., 16., Ink::Text3),
         }
     }
 
@@ -196,65 +176,58 @@ impl Face {
     }
 }
 
-/// The titlebar's height; its 28 px buttons sit centred in it.
-pub(crate) const TITLEBAR: Pixels = px(40.);
-/// The lights' page header while it has a refusal or the frame rate to say: one line.
-pub(crate) const LINE_HEADER: Pixels = px(32.);
-/// The window frame round the container: its sides and bottom, and the container's corner
-/// radius, so the container's corners sit concentric with the window's 8 px ones.
-pub(crate) const FRAME: Pixels = px(4.);
-/// A window button, square: minimise, maximise and close.
-pub(crate) const WINDOW_BUTTON: Pixels = px(28.);
-/// A titlebar icon button, square: the page shortcuts and the inspector's toggle.
-pub(crate) const TITLE_BUTTON: Pixels = px(28.);
-/// The gap between the titlebar's groups of icon buttons, as the K6 design draws it.
-pub(crate) const GROUP_GAP: Pixels = px(10.);
-/// A page's header: its title over its facts line.
-pub(crate) const HEADER: Pixels = px(64.);
-/// The room between a panel's edge and what it shows: the header's and the inspector's
-/// sides, and the gaps on the About page and the empty stage.
-pub(crate) const GUTTER: Pixels = px(16.);
-/// A list, tree, menu or option row.
-pub(crate) const ROW: Pixels = px(28.);
-/// A row of the sidebar's and the settings window's lists, as the K6 design draws it.
-pub(crate) const LIST_ROW: Pixels = px(30.);
+/// The titlebar's height: the app button, the sidebar's toggle, the search field and the
+/// window buttons, each 32 px tall, centred in it.
+pub(crate) const TITLEBAR: Pixels = px(48.);
+/// A window button: minimise, maximise and close, wider than tall.
+pub(crate) const WINDOW_BUTTON: (Pixels, Pixels) = (px(40.), px(32.));
+/// A titlebar icon button, square: the sidebar's toggle.
+pub(crate) const TITLE_BUTTON: Pixels = px(32.);
+/// The titlebar's search field's width, centred in the window.
+pub(crate) const SEARCH_WIDTH: Pixels = px(320.);
+/// The sidebar's width while it shows; folded, it takes none.
+pub(crate) const SIDEBAR: f32 = 240.;
+/// The room between the window's edge and the card, and between the sidebar and the card.
+pub(crate) const INSET: Pixels = px(8.);
+/// A list, menu or option row, and a control: 32 px on the 4 px grid.
+pub(crate) const ROW: Pixels = px(32.);
+/// A row of the sidebar's and the settings window's lists.
+pub(crate) const LIST_ROW: Pixels = px(32.);
+/// A row of the effect list beside a page's controls.
+pub(crate) const EFFECT_ROW: Pixels = px(36.);
+/// A row of an effect's controls: its label, its control and its value.
+pub(crate) const PARAM_ROW: Pixels = px(40.);
+/// The label column of an effect's control rows.
+pub(crate) const LABEL_COLUMN: Pixels = px(112.);
+/// The control column of an effect's control rows: a slider, a select or the swatches.
+pub(crate) const CONTROL_COLUMN: Pixels = px(244.);
+/// A unit's colour bar: one per port, header or card, as tall as two rows.
+pub(crate) const BAR: Pixels = px(48.);
 /// A section header, and a key and value row.
 pub(crate) const LINE: Pixels = px(24.);
-/// A compact button or icon button, the default in docks, toolbars and bars.
+/// A compact button or icon button, inside a floating layer.
 pub(crate) const COMPACT: Pixels = px(24.);
-/// A button in a form.
-pub(crate) const FORM: Pixels = px(28.);
+/// A button on a page and in a form.
+pub(crate) const FORM: Pixels = px(32.);
 /// An input, a select's trigger and a segmented control.
-pub(crate) const FIELD: Pixels = px(28.);
+pub(crate) const FIELD: Pixels = px(32.);
 /// A badge, and a key cap.
 pub(crate) const BADGE: Pixels = px(18.);
 /// An icon in a row, a header or the titlebar; even, so it centres on
 /// whole pixels.
 pub(crate) const ICON: Pixels = px(16.);
-/// One tree level's indent.
+/// One level's indent in a list.
 pub(crate) const INDENT: Pixels = px(16.);
-/// A status dot, and the live colour dot on a rail button.
-pub(crate) const DOT: Pixels = px(6.);
-/// A device's live colour dot in the tree.
-pub(crate) const COLOUR_DOT: Pixels = px(10.);
-/// A colour swatch.
-pub(crate) const SWATCH: Pixels = px(16.);
+/// A live colour dot, and a status dot.
+pub(crate) const DOT: Pixels = px(8.);
+/// A colour swatch, round.
+pub(crate) const SWATCH: Pixels = px(20.);
 /// The brand mark.
 pub(crate) const MARK: Pixels = px(16.);
-/// The left dock's width: at opening, at least and at most.
-pub(crate) const LEFT_DOCK: (f32, f32, f32) = (256., 200., 420.);
-/// The left dock's width closed to its icon rail.
-pub(crate) const RAIL: f32 = 48.;
-/// A rail button and the icon box of a navigation row: its hit area, square.
-pub(crate) const RAIL_BUTTON: Pixels = px(32.);
-/// The right dock's width: at opening, at least and at most.
-pub(crate) const RIGHT_DOCK: (f32, f32, f32) = (280., 260., 460.);
-/// The width of a dock divider's grab area.
-pub(crate) const DIVIDER_GRAB: Pixels = px(5.);
 /// The hex colour input's width.
 pub(crate) const HEX_INPUT_WIDTH: Pixels = px(96.);
 /// The LED count input's width.
-pub(crate) const COUNT_INPUT_WIDTH: Pixels = px(72.);
+pub(crate) const COUNT_INPUT_WIDTH: Pixels = px(112.);
 /// The size the window opens at.
 pub(crate) const WINDOW_OPEN: (f32, f32) = (1180., 760.);
 /// The smallest the window may be made.
@@ -262,25 +235,31 @@ pub(crate) const WINDOW_MIN: (f32, f32) = (1040., 680.);
 /// A hairline: every border, divider and focus outline.
 pub(crate) const HAIRLINE: Pixels = px(1.);
 
-/// The spacing scale; every gap and padding is one of these.
+/// The spacing scale, on a 4 px base; every gap and padding is one of these. 2 px: inside a
+/// chip.
 pub(crate) const SPACE_2: Pixels = px(2.);
-/// 4 px: between rail buttons and navigation rows, inside a badge's dot gap.
+/// 4 px: between rows of a list, inside a floating layer's edge.
 pub(crate) const SPACE_4: Pixels = px(4.);
-/// 6 px: the least room between two controls.
-pub(crate) const SPACE_6: Pixels = px(6.);
-/// 8 px: a dock's side inset, a row's padding.
+/// 8 px: a row's padding, between a bar and its name.
 pub(crate) const SPACE_8: Pixels = px(8.);
-/// 12 px: a section's padding and a page's gutter.
+/// 12 px: between a row's icon and its name, a field's padding.
 pub(crate) const SPACE_12: Pixels = px(12.);
-/// 24 px: a page's padding.
+/// 16 px: between a control and its value, between groups of rows.
+pub(crate) const SPACE_16: Pixels = px(16.);
+/// 24 px: between a page's title block and what follows, the sidebar's groups.
 pub(crate) const SPACE_24: Pixels = px(24.);
+/// 32 px: between a page's parts.
+pub(crate) const SPACE_32: Pixels = px(32.);
+/// 48 px: between the effect list and the controls, round a page's content.
+pub(crate) const SPACE_48: Pixels = px(48.);
 
 /// The radius scale, small to large: the corner radius of controls (buttons, icon buttons,
 /// inputs, selects, segmented trays, rows and tooltips).
 pub(crate) const RADIUS: Pixels = px(8.);
-/// The corner radius of badges, key caps, swatches and a segmented control's segments.
-pub(crate) const RADIUS_SMALL: Pixels = px(6.);
-/// The corner radius of cards: a page's card, menus, popovers and the stage's blocks.
+/// The corner radius of a chip: badges, key caps and a segmented control's segments.
+pub(crate) const RADIUS_SMALL: Pixels = px(4.);
+/// The corner radius of the content card and of every floating layer: menus, popovers, the
+/// command palette.
 pub(crate) const RADIUS_CARD: Pixels = px(12.);
 
 /// Returns the preset colours, each with its name.

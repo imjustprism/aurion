@@ -1,8 +1,8 @@
-//! The profile chooser at the foot of the sidebar: a select of the profiles with a mark while the lights
-//! differ from the one shown, and a menu to save, save as, rename, duplicate and delete.
+//! The profiles' actions: a menu to save, save as, rename, duplicate and delete, opened from the
+//! app menu, the command palette and the Profiles page.
 //!
-//! Naming a profile and confirming a delete open small popovers where the menu opened; the
-//! window's root draws the menu and the popovers, so they open with the sidebar folded too.
+//! Naming a profile and confirming a delete open small popovers where the menu or the button
+//! that asked opened; the window's root draws the menu and the popovers.
 //! Every change
 //! goes through [`crate::profiles::Shelf`], which writes the files; applying a profile goes
 //! through the model's commands.
@@ -10,7 +10,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
     Styled as _, Subscription, Window, anchored, deferred, div, px,
 };
@@ -20,14 +20,10 @@ use crate::kit::button::{Height, Variant, button};
 use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::{Popover, popover};
-use crate::kit::select::{Wiring, select};
-use crate::kit::swatch::colour_dot;
 use crate::palette::pal;
 use crate::profiles::{ProfileId, ShelfError};
 use crate::theme::{self, Face};
 
-/// What the chooser's select shows while no profile is shown.
-const NO_PROFILE: &str = "No profile";
 /// A naming or confirming popover's width.
 const POPOVER_WIDTH: f32 = 264.;
 
@@ -141,7 +137,12 @@ impl Lights {
     }
 
     /// Opens the naming popover for `ask`, holding the profile's name when renaming, focused.
-    fn start_naming(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(crate) fn start_naming(
+        &mut self,
+        ask: Ask,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let held = match ask {
             Ask::SaveAs => String::new(),
             Ask::Rename(id) => self
@@ -206,18 +207,6 @@ impl Lights {
         self.chooser.menu = None;
         cx.notify();
     }
-}
-
-/// Returns the mark the trigger shows after profile `id`'s name while the lights differ from it.
-fn modified(id: ProfileId, screen: &Lights, cx: &App) -> AnyElement {
-    let differs = screen
-        .shelf
-        .get(id)
-        .is_some_and(|profile| profile.differs(screen.model.read(cx)));
-    div()
-        .flex_shrink_0()
-        .children(differs.then(|| colour_dot(pal(cx).text_2, theme::DOT)))
-        .into_any_element()
 }
 
 /// Returns the menu of actions on the profiles, opened from `at`: saving as new; then, while
@@ -306,7 +295,7 @@ fn answers(
     div()
         .flex()
         .justify_end()
-        .gap(theme::SPACE_6)
+        .gap(theme::SPACE_8)
         .child(
             button(
                 "chooser-cancel",
@@ -383,37 +372,8 @@ fn confirm(id: ProfileId, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .child(answers("Delete", |this, _, cx| this.delete_profile(cx), cx))
 }
 
-/// Returns the chooser: the profile select, filling the sidebar's foot; its menu and popovers
-/// are drawn by [`popovers`].
-pub(crate) fn chooser(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let options = screen
-        .shelf
-        .iter()
-        .map(|(id, profile)| (SharedString::from(profile.name.clone()), id))
-        .collect();
-    let wiring = Wiring {
-        state: |this| &mut this.selects.profile,
-        pick: Lights::pick_profile,
-        trails: Some((|_, _, _| div().into_any_element(), modified)),
-        none: NO_PROFILE,
-    };
-    let picker = select(
-        "profile",
-        (options, screen.shelf.active),
-        (&screen.selects.profile, wiring),
-        screen,
-        cx,
-    );
-    div()
-        .flex()
-        .items_center()
-        .child(div().flex_1().min_w_0().child(picker))
-}
-
-/// Returns the chooser's open popovers: the actions menu and the naming or delete popover.
-///
-/// They are drawn by the window's root, not inside the chooser, so they open whether the
-/// sidebar holding the chooser shows or is folded.
+/// Returns the profiles' open popovers: the actions menu and the naming or delete popover,
+/// drawn by the window's root.
 pub(crate) fn popovers(
     screen: &Lights,
     window: &Window,
@@ -449,11 +409,11 @@ mod tests {
     /// When the check fails.
     #[test]
     fn the_forms_open_where_the_menu_did() {
-        assert_eq!(form_corner(None), point(px(8.), px(40.)));
+        assert_eq!(form_corner(None), point(px(8.), px(44.)));
         let under = Anchor::Under(point(px(300.), px(200.)));
         assert_eq!(form_corner(Some(under)), point(px(300.), px(200.)));
         let press = Anchor::Press(point(px(30.), px(700.)));
-        assert_eq!(form_corner(Some(press)), point(px(30.), px(728.)));
+        assert_eq!(form_corner(Some(press)), point(px(30.), px(732.)));
     }
 
     /// Checks that folding the sidebar closes the actions menu and keeps where it opened, so a

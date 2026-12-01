@@ -62,7 +62,7 @@ pub(crate) fn popover(key: Popover, screen: &Lights, cx: &App) -> Div {
         .rounded(theme::RADIUS_CARD)
         .border(theme::HAIRLINE)
         .border_color(pal(cx).border)
-        .bg(pal(cx).center)
+        .bg(pal(cx).panel)
 }
 
 #[cfg(test)]

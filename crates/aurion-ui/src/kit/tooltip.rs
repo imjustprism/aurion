@@ -76,7 +76,7 @@ impl Tip {
                     .apply(div(), app)
                     .flex()
                     .items_center()
-                    .gap(theme::SPACE_6)
+                    .gap(theme::SPACE_8)
                     .text_color(pal(app).text)
                     .child(text.clone())
                     .children(keys.map(|keys| kbd(keys, app)))

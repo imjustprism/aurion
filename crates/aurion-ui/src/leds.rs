@@ -5,15 +5,12 @@
 //! from the shared model each time the layer paints, so it always shows the newest colours and
 //! an animation frame repaints it without rebuilding the views around it.
 
-use std::f32::consts::TAU;
 use std::ops::Range;
 use std::rc::Rc;
 
-use aurion_core::{Rgb8, layout};
+use aurion_core::Rgb8;
 use aurion_proto::Device;
-use gpui_kit::{
-    App, BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, point, px, size,
-};
+use gpui_kit::{App, BorderStyle, Bounds, Canvas, Pixels, Point, Window, fill, outline, px, size};
 
 use crate::live::{self, Board, Change, Order};
 use crate::{colour, theme};
@@ -24,11 +21,6 @@ pub(crate) const OUTER_DOT: f32 = 0.085;
 pub(crate) const INNER_DOT: f32 = 0.075;
 /// The share of a fan's size its hub ring's diameter is.
 const HUB: f32 = 0.22;
-/// A strip dot's diameter.
-pub(crate) const STRIP_DOT: f32 = 6.;
-/// The distance from one strip dot to the next.
-pub(crate) const STRIP_PITCH: f32 = 10.;
-
 /// Whether a drawing shows the LEDs' colours or only their outlines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shown {
@@ -36,15 +28,6 @@ pub(crate) enum Shown {
     Lit,
     /// Each LED outlined, because Aurion does not know its colour.
     Outline,
-}
-
-/// How a strip of LEDs fits the width it is given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StripFit {
-    /// Every LED as its own dot.
-    Every,
-    /// This many dots, each in the average colour of the LEDs it stands for.
-    Averaged(usize),
 }
 
 /// Returns `count` as an `f32` for layout, holding it at `u16::MAX`.
@@ -57,16 +40,6 @@ pub(crate) fn whole(value: f32) -> usize {
     (0..=usize::from(u16::MAX))
         .find(|step| count_f32(step.saturating_add(1)) > value)
         .unwrap_or(0)
-}
-
-/// Returns how a strip of `count` LEDs fits `width` pixels of dots at [`STRIP_PITCH`].
-pub(crate) fn strip_fit(count: usize, width: f32) -> StripFit {
-    let room = whole((width + STRIP_PITCH - STRIP_DOT) / STRIP_PITCH);
-    if count <= room {
-        StripFit::Every
-    } else {
-        StripFit::Averaged(room)
-    }
 }
 
 /// The narrowest cell a long strip on the Layout page is averaged into, in pixels.
@@ -107,13 +80,6 @@ pub(crate) fn displayed(led: Rgb8) -> Rgb8 {
     }
 }
 
-/// Returns where the centre of LED `index` of `count` on a ring of `radius` sits, relative to
-/// the ring's centre: LED 0 at 12 o'clock, then clockwise, with y growing downward.
-pub(crate) fn ring_offset(index: usize, count: usize, radius: f32) -> (f32, f32) {
-    let angle = TAU * count_f32(index) / count_f32(count.max(1));
-    (radius * angle.sin(), -(radius * angle.cos()))
-}
-
 /// Paints one LED of `diameter` centred at `centre`: a solid dot in its colour, or an outline
 /// when its colour is not known.
 pub(crate) fn paint_led(
@@ -138,65 +104,10 @@ fn ring(centre: Point<Pixels>, diameter: f32, window: &mut Window) {
     );
 }
 
-/// Returns the share of a fan's size `units` layout units are, so a fan drawn at any size
-/// keeps the layout's proportions (`aurion_core::layout`).
-fn share_of_fan(units: i32) -> f32 {
-    let whole = |value: i32| f32::from(i16::try_from(value).unwrap_or(i16::MAX));
-    whole(units) / whole(layout::FAN).max(1.)
-}
-
 /// Paints the body and hub of one fan `fan` across centred at `centre`, as 1 px rings.
 pub(crate) fn paint_fan_body(centre: Point<Pixels>, fan: f32, window: &mut Window) {
     ring(centre, fan, window);
     ring(centre, fan * HUB, window);
-}
-
-/// Paints one fan `fan` across centred at `centre`: its body and hub as rings, then the inner
-/// and outer rings of LEDs at the layout's radii.
-pub(crate) fn paint_fan(
-    centre: Point<Pixels>,
-    fan: f32,
-    (inner, outer): (&[Rgb8], &[Rgb8]),
-    shown: Shown,
-    window: &mut Window,
-) {
-    paint_fan_body(centre, fan, window);
-    for (leds, radius, dot) in [
-        (inner, share_of_fan(layout::INNER_RADIUS), INNER_DOT),
-        (outer, share_of_fan(layout::OUTER_RADIUS), OUTER_DOT),
-    ] {
-        for (index, led) in leds.iter().enumerate() {
-            let (x, y) = ring_offset(index, leds.len(), fan * radius);
-            let lit = match shown {
-                Shown::Lit => Some(*led),
-                Shown::Outline => None,
-            };
-            paint_led(centre + point(px(x), px(y)), fan * dot, lit, window);
-        }
-    }
-}
-
-/// Paints `leds` as a row of solid dots whose left middle is `at`, fitted to `width`.
-pub(crate) fn paint_strip(
-    leds: &[Rgb8],
-    at: Point<Pixels>,
-    width: f32,
-    shown: Shown,
-    window: &mut Window,
-) {
-    let cells = match strip_fit(leds.len(), width) {
-        StripFit::Every => leds.len(),
-        StripFit::Averaged(cells) => cells,
-    };
-    for cell in 0..cells {
-        let led = leds.get(cell_span(cell, cells, leds.len())).map(average);
-        let lit = match shown {
-            Shown::Lit => led,
-            Shown::Outline => None,
-        };
-        let x = STRIP_PITCH.mul_add(count_f32(cell), STRIP_DOT / 2.);
-        paint_led(at + point(px(x), px(0.)), STRIP_DOT, lit, window);
-    }
 }
 
 /// Paints a single light as one flat bar filling `bounds`: in `led`, or outlined when its
@@ -253,20 +164,6 @@ pub(crate) fn dot(live: &Board, device: &Device, diameter: Pixels) -> Canvas<Ord
 mod tests {
     use super::*;
 
-    /// Checks the strip fit: 10 px pitch with 6 px dots, so 25 dots take 246 px and more LEDs
-    /// than fit are averaged into the dots that do.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn strips_fit_then_average() {
-        assert_eq!(strip_fit(25, 246.), StripFit::Every);
-        assert_eq!(strip_fit(26, 246.), StripFit::Averaged(25));
-        assert_eq!(strip_fit(40, 100.), StripFit::Averaged(10));
-        assert_eq!(strip_fit(0, 0.), StripFit::Every);
-    }
-
     /// Checks the Layout page's strip cells: a short strip keeps a cell per LED, a header of
     /// 1024 LEDs across 80 px becomes forty 2 px cells, and a strip with no LEDs none.
     ///
@@ -312,22 +209,5 @@ mod tests {
         assert_eq!(displayed(Rgb8::BLACK), Rgb8::new(26, 26, 26));
         assert_eq!(displayed(Rgb8::new(25, 0, 12)), Rgb8::new(26, 26, 26));
         assert_eq!(displayed(Rgb8::new(80, 0, 0)), Rgb8::new(80, 0, 0));
-    }
-
-    /// Checks that a ring starts at 12 o'clock and runs clockwise: on a 12-LED ring of radius
-    /// 10.5, LED 3 is at 3 o'clock and LED 6 at 6 o'clock.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn rings_start_at_the_top_and_turn_clockwise() {
-        let close = |(x, y): (f32, f32), (ex, ey): (f32, f32)| {
-            (x - ex).abs() < 1e-4 && (y - ey).abs() < 1e-4
-        };
-        assert!(close(ring_offset(0, 12, 10.5), (0., -10.5)));
-        assert!(close(ring_offset(3, 12, 10.5), (10.5, 0.)));
-        assert!(close(ring_offset(6, 12, 10.5), (0., 10.5)));
-        assert!(close(ring_offset(2, 8, 5.), (5., 0.)));
     }
 }

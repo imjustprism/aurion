@@ -4,14 +4,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
     MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, point,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, point,
 };
 
 use crate::app::Lights;
 use crate::kit::kbd;
 use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
-use crate::kit::section::divider;
 use crate::selection::Selection;
 use crate::theme;
 
@@ -53,7 +52,7 @@ impl Anchor {
     /// Returns the place a menu opens from when no button was pressed for it: under the
     /// titlebar's left end.
     pub(crate) fn home() -> Self {
-        Self::Under(point(theme::SPACE_8, theme::TITLEBAR))
+        Self::Under(point(theme::SPACE_8, theme::TITLEBAR - theme::SPACE_4))
     }
 
     /// Returns whether a click from here opens menu `which`: not when the same press just
@@ -88,7 +87,7 @@ pub(crate) struct Dismissed {
 }
 
 /// Returns the menu `which` of `groups` opened from `at`, its corner [`Anchor::corner`], a
-/// hairline between groups; choosing an item, or pressing outside, closes it through `close`.
+/// gap between groups; choosing an item, or pressing outside, closes it through `close`.
 pub(crate) fn menu(
     (which, at): (Popover, Anchor),
     groups: Vec<Vec<Item>>,
@@ -100,7 +99,7 @@ pub(crate) fn menu(
     let mut index = 0_u64;
     for (place, group) in groups.into_iter().enumerate() {
         if place > 0 {
-            rows.push(divider(cx).my(theme::SPACE_4).into_any_element());
+            rows.push(div().flex_shrink_0().h(theme::SPACE_8).into_any_element());
         }
         for item in group {
             let key = ElementId::NamedInteger("menu".into(), index);
@@ -195,12 +194,12 @@ mod tests {
     #[test]
     fn a_menu_opens_below_the_row_pressed() {
         let press = Anchor::Press(point(px(110.), px(404.)));
-        assert_eq!(press.corner(), point(px(110.), px(432.)));
+        assert_eq!(press.corner(), point(px(110.), px(436.)));
         assert_eq!(
             Anchor::Press(point(px(0.), px(0.))).corner(),
-            point(px(0.), px(28.))
+            point(px(0.), px(32.))
         );
-        assert_eq!(Anchor::home(), Anchor::Under(point(px(8.), px(40.))));
+        assert_eq!(Anchor::home(), Anchor::Under(point(px(8.), px(44.))));
         let under = Anchor::Under(point(px(295.), px(28.)));
         assert_eq!(under.corner(), point(px(295.), px(28.)));
         assert!(matches!(

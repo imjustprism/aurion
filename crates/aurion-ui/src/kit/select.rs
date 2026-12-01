@@ -22,7 +22,7 @@ use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
-use crate::palette::pal;
+use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
@@ -170,17 +170,6 @@ pub(crate) struct SelectState {
     pub(crate) listing: Listing,
     /// The trigger's width when it was last laid out, which the menu takes; zero before.
     width: Rc<Cell<Pixels>>,
-    /// How the trigger is drawn.
-    look: Look,
-}
-
-/// How a select's trigger is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Look {
-    /// A field: a hairline box in the field colour.
-    Field,
-    /// A list row led by this icon, with no box: the sidebar's profile chooser.
-    Row(IconName),
 }
 
 impl SelectState {
@@ -190,15 +179,7 @@ impl SelectState {
             focus,
             listing: Listing::new(),
             width: Rc::new(Cell::new(px(0.))),
-            look: Look::Field,
         }
-    }
-
-    /// Returns this select with its trigger drawn as `look` says.
-    #[must_use]
-    pub(crate) const fn look(mut self, look: Look) -> Self {
-        self.look = look;
-        self
     }
 }
 
@@ -316,13 +297,17 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
         .track_focus(&state.focus)
         .w_full()
         .px(theme::SPACE_8)
-        .gap(theme::SPACE_6)
+        .gap(theme::SPACE_8)
         .justify_between()
         .rounded(theme::RADIUS)
         .border(theme::HAIRLINE)
         .cursor_pointer();
-    let (trigger, leading) = dressed(trigger, state.look, cx);
     let trigger = trigger
+        .h(theme::FIELD)
+        .pl(theme::SPACE_12)
+        .border_color(gpui_kit::transparent_black())
+        .bg(fill(pal(cx), Fill::Control))
+        .hover(|style| style.bg(fill(pal(cx), Fill::Selected)))
         .focus_visible(|style| style.border_color(pal(cx).border_strong))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             (wiring.state)(this).listing.toggle(at);
@@ -340,7 +325,6 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
             let step = (wiring.state)(this).listing.key(key, (&keyed, at), now);
             apply(step, (wiring, &values), this, win, cx);
         }))
-        .children(leading)
         .child(div().flex_1().min_w_0().truncate().child(shown))
         .children(trail)
         .child(
@@ -369,33 +353,6 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
         .child(measure.absolute().inset_0())
         .child(trigger)
         .children(open.map(|menu| div().child(menu)))
-}
-
-/// Returns `trigger` drawn as `look` says, with the icon a row look leads with.
-fn dressed(trigger: Button, look: Look, cx: &App) -> (Button, Option<Div>) {
-    match look {
-        Look::Field => (
-            trigger
-                .h(theme::FIELD)
-                .border_color(pal(cx).border)
-                .bg(pal(cx).field)
-                .hover(|style| style.border_color(pal(cx).border_strong)),
-            None,
-        ),
-        Look::Row(glyph) => (
-            trigger
-                .h(theme::LIST_ROW)
-                .gap(theme::SPACE_8)
-                .border_color(gpui_kit::transparent_black())
-                .hover(|style| style.bg(pal(cx).elevated)),
-            Some(
-                div()
-                    .flex_shrink_0()
-                    .text_color(pal(cx).text_2)
-                    .child(icon(glyph, theme::ICON)),
-            ),
-        ),
-    }
 }
 
 /// Returns a select `id` of plain labels over `options`, saying [`MIXED`] while none is

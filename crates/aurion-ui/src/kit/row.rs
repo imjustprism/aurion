@@ -1,6 +1,6 @@
-//! The list row: 30 px, an icon, a name and a trailing slot, bright while hovered or chosen
-//! and filled in the selected tone while chosen, indented when nested; and the menu row
-//! inside a popover.
+//! The list row: 32 px, an icon, a name and a trailing slot, bright while hovered or chosen
+//! and on the selected fill while chosen, indented when nested; and the menu row inside a
+//! popover.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::ink::{icon_ink, label_ink, lit};
-use crate::palette::pal;
+use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
@@ -31,13 +31,15 @@ pub(crate) fn list_row(
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(theme::SPACE_6)
+        .gap(theme::SPACE_8)
         .h(theme::LIST_ROW)
         .mx(theme::SPACE_8)
         .pl(theme::SPACE_8 + indent)
         .pr(theme::SPACE_8)
         .rounded(theme::RADIUS)
-        .when(chosen.is_selected(), |row| row.bg(pal(cx).selected))
+        .when(chosen.is_selected(), |row| {
+            row.bg(fill(pal(cx), Fill::Selected))
+        })
         .cursor_pointer()
         .child(content(level))
 }
@@ -49,7 +51,7 @@ pub(crate) fn row_content() -> Div {
         .flex_1()
         .min_w_0()
         .items_center()
-        .gap(theme::SPACE_6)
+        .gap(theme::SPACE_8)
 }
 
 /// Returns a row's icon, `glyph`, in the icon colour `level` bright.
@@ -86,13 +88,15 @@ pub(crate) fn menu_row(
         .apply(row, cx)
         .flex()
         .items_center()
-        .gap(theme::SPACE_8)
+        .gap(theme::SPACE_12)
         .h(theme::ROW)
         .px(theme::SPACE_8)
         .rounded(theme::RADIUS)
         .cursor_pointer()
         .text_color(label_ink(level, cx))
-        .when(highlight.is_selected(), |row| row.bg(pal(cx).elevated))
+        .when(highlight.is_selected(), |row| {
+            row.bg(fill(pal(cx), Fill::Selected))
+        })
         .children(leading.map(|glyph| {
             div()
                 .text_color(icon_ink(level, cx))

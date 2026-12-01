@@ -1,35 +1,23 @@
-//! The left dock's lists: the devices tree with its context menu, the effects, the devices'
-//! layout positions and the setting groups.
+//! The device menu, and the effect strips the kit page and the Effects page draw.
 
 use std::time::Duration;
 
-use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8, VariantArray as _};
+use aurion_core::{EffectKind, EffectParams, Lighting, Millis, Rgb8};
 use aurion_engine::render;
-use aurion_proto::{Device, DeviceId, Status};
-use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
-    StatefulInteractiveElement as _, Styled, Window, canvas, div, point, px,
+    AnyElement, App, Bounds, Context, IntoElement, Pixels, Styled, Window, canvas, point, px,
 };
 
 use crate::actions;
 use crate::app::Lights;
 use crate::colour;
-use crate::icons::icon;
-use crate::kit::empty::empty_state;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
-use crate::kit::row::{list_row, row_content, row_icon, row_name};
-use crate::kit::swatch::colour_dot;
-use crate::kit::tooltip::Tip;
 use crate::leds;
 use crate::live::{self, Board};
-use crate::model::{self, Shared, kind_icon};
+use crate::model::Shared;
 use crate::palette::pal;
-use crate::selection::Selection;
-use crate::theme::{self, Face};
-use crate::workspace::{Doc, Row};
+use crate::theme::{self};
 
 /// The size of an effect strip on the chrome: how many LEDs, each dot's size and the distance
 /// from one dot to the next, in pixels.
@@ -62,196 +50,10 @@ pub(crate) const LIST_STRIP: StripSize = StripSize {
     dot: 5.,
     pitch: 7.,
 };
-/// The strip of an effect in the Effects page's gallery: sixteen of the stage's strip dots.
-pub(crate) const GALLERY_STRIP: StripSize = StripSize {
-    count: MOST_STRIP_LEDS,
-    dot: leds::STRIP_DOT,
-    pitch: leds::STRIP_PITCH,
-};
 /// The moment of an effect the static strips in the list show.
 const SNAPSHOT: Duration = Duration::from_millis(1200);
 /// The colour the effect strips use when the selected lights share none.
 pub(crate) const STRIP_COLOUR: Rgb8 = Rgb8::new(255, 122, 26);
-
-/// Returns a device's colour dot `size` across: its live colour while it lights, the warning
-/// colour when it needs setup or is not driven now, or grey when it is not supported.
-pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &App) -> AnyElement {
-    match device.status() {
-        Status::Ready => leds::dot(&screen.live, device, size)
-            .flex_shrink_0()
-            .size(size)
-            .into_any_element(),
-        Status::NeedsSetup | Status::Faulted(_) => {
-            colour_dot(pal(cx).warn, size).into_any_element()
-        }
-        Status::Unsupported => colour_dot(pal(cx).text_3, size).into_any_element(),
-    }
-}
-
-/// Returns the key of zone `index` of device `device`, unique over every device and zone: the
-/// id in the high 32 bits, the index in the low.
-fn zone_key(device: DeviceId, index: usize) -> u64 {
-    let index = u32::try_from(index).unwrap_or(u32::MAX);
-    (u64::from(device.get()) << 32) | u64::from(index)
-}
-
-/// Returns tree row `row` holding what `content` makes: selected when the tree has it,
-/// selecting it when clicked, and opening the device menu on a right click.
-fn tree_row(
-    row: Row,
-    content: impl FnOnce(f32) -> Div,
-    screen: &Lights,
-    cx: &Context<'_, Lights>,
-) -> AnyElement {
-    let (id, depth, device) = match row {
-        Row::All => (ElementId::Name("tree-all".into()), 0, None),
-        Row::Device(device) => (
-            ElementId::NamedInteger("tree-device".into(), u64::from(device.get())),
-            0,
-            Some(device),
-        ),
-        Row::Zone(device, index) => (
-            ElementId::NamedInteger("tree-zone".into(), zone_key(device, index)),
-            1,
-            None,
-        ),
-    };
-    list_row(
-        (&id, depth),
-        Selection::of(&row, &screen.row),
-        content,
-        screen,
-        cx,
-    )
-    .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| this.select(row, win, cx)))
-    .on_mouse_down(
-        MouseButton::Right,
-        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-            if let Some(device) = device {
-                this.menu = Some((device, event.position));
-                cx.notify();
-            }
-        }),
-    )
-    .into_any_element()
-}
-
-/// Returns the colour of `device`'s name in the tree: the text colour, or the third text
-/// colour for a device Aurion cannot drive, which is dimmed and carries no mark.
-fn name_ink(device: &Device, cx: &App) -> gpui_kit::Rgba {
-    match device.status() {
-        Status::Ready | Status::NeedsSetup | Status::Faulted(_) => pal(cx).text,
-        Status::Unsupported => pal(cx).text_3,
-    }
-}
-
-/// Returns the fault mark after a device's name while it needs setup or is not driven: the
-/// warn icon and one or two words, in the warn colour; a healthy device carries none.
-fn fault(device: &Device, cx: &App) -> Option<Div> {
-    let words = match device.status() {
-        Status::NeedsSetup => "Setup",
-        Status::Faulted(_) => "Not driven",
-        Status::Ready | Status::Unsupported => return None,
-    };
-    Some(
-        Face::Small
-            .apply(div(), cx)
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap(theme::SPACE_6)
-            .text_color(pal(cx).warn)
-            .child(icon(IconName::TriangleAlert, theme::ICON))
-            .child(words),
-    )
-}
-
-/// Returns the list row of `device`: its chevron, its name, and its fault while it has one.
-fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let id = device.id();
-    let open = screen.expanded.contains(&id);
-    let chevron = div()
-        .id(ElementId::NamedInteger(
-            "chevron".into(),
-            u64::from(id.get()),
-        ))
-        .flex_shrink_0()
-        .text_color(pal(cx).text_3)
-        .tooltip(Tip::new(if open { "Collapse" } else { "Expand" }).build())
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.toggle(id, cx);
-            }),
-        )
-        .child(icon(
-            if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            theme::ICON,
-        ));
-    let content = |_| {
-        row_content()
-            .gap(theme::SPACE_8)
-            .child(chevron)
-            .child(
-                Face::Ui
-                    .apply(div(), cx)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(name_ink(device, cx))
-                    .child(model::friendly_name(device)),
-            )
-            .children(fault(device, cx))
-    };
-    tree_row(Row::Device(id), content, screen, cx)
-}
-
-/// Returns the list row of zone `index` of `device`, indented under it to where the device's
-/// name starts: its name alone.
-fn zone_row(
-    device: &Device,
-    index: usize,
-    screen: &Lights,
-    cx: &Context<'_, Lights>,
-) -> Option<AnyElement> {
-    let zone = device.zones().get(index)?;
-    let content = |level| {
-        row_content()
-            .pl(theme::SPACE_8)
-            .child(row_name(zone.name().to_owned(), level, cx))
-    };
-    Some(tree_row(Row::Zone(device.id(), index), content, screen, cx))
-}
-
-/// Returns the devices list: each device with its zones when open. Nothing selected is All
-/// lights, which the stage shows and a click on its ground chooses.
-pub(crate) fn tree(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
-    let list = screen.model.read(cx);
-    let mut rows: Vec<AnyElement> = Vec::new();
-    for device in list.devices() {
-        rows.push(device_row(device, screen, cx));
-        if screen.expanded.contains(&device.id()) {
-            rows.extend(
-                (0..device.zones().len()).filter_map(|index| zone_row(device, index, screen, cx)),
-            );
-        }
-    }
-    div()
-        .id("tree")
-        .track_focus(&screen.focus.tree)
-        .on_key_down(
-            cx.listener(|this, event: &KeyDownEvent, win, cx| this.on_tree_key(event, win, cx)),
-        )
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .children(rows)
-}
 
 /// Returns the device menu while one is open: open the device, set its LED counts when it
 /// has strips, and copy its USB id when it has one.
@@ -392,92 +194,6 @@ pub(crate) fn live_effect_strip(
     )
 }
 
-/// Returns whether `effect` is the one the selected lights run, `shown`: chosen only while
-/// they all run it, so no effect is marked while they differ or none is ready.
-pub(crate) fn running(effect: EffectKind, shown: Shared<EffectKind>) -> Selection {
-    Selection::of(&Shared::Same(effect), &shown)
-}
-
-/// Returns the trailing slot of an effect row: a check while it is `chosen`, else empty room
-/// of the same width, so what comes before it lines up.
-pub(crate) fn check_slot(chosen: Selection, cx: &App) -> Div {
-    div()
-        .flex_shrink_0()
-        .w(theme::ICON)
-        .text_color(pal(cx).text)
-        .children(
-            chosen
-                .is_selected()
-                .then(|| icon(IconName::Check, theme::ICON)),
-        )
-}
-
-/// Returns the effects list: one row per effect, the one the selected lights run checked,
-/// opening its page.
-pub(crate) fn effects(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let shown = screen.shown(cx);
-    let colour = strip_ink(shown.colour, cx);
-    let active = screen.doc;
-    div().flex().flex_col().gap(theme::SPACE_2).children(
-        EffectKind::VARIANTS
-            .iter()
-            .zip(0_u64..)
-            .map(|(&effect, index)| {
-                let doc = Doc::Effect(effect);
-                let content = |level| {
-                    row_content()
-                        .child(row_name(effect.name(), level, cx))
-                        .child(effect_strip(effect, colour))
-                        .child(check_slot(running(effect, shown.effect), cx))
-                };
-                let id = ElementId::NamedInteger("effect-row".into(), index);
-                list_row((&id, 0), Selection::of(&doc, &active), content, screen, cx).on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| this.open_doc(doc, cx)),
-                )
-            }),
-    )
-}
-
-/// Returns the layout list: each device with its position on the canvas, the one picked on
-/// the canvas chosen; picking a row picks its device there.
-pub(crate) fn layout(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let list = screen.model.read(cx);
-    let none = list.devices().is_empty().then(|| {
-        div()
-            .px(theme::SPACE_12 + theme::SPACE_4)
-            .child(empty_state("No devices to place.", None, cx))
-    });
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .children(none)
-        .children(list.devices().iter().map(|device| {
-            let picked = device.id();
-            let at = device.place().unwrap_or_default();
-            let place = format!("{}, {}", at.x, at.y);
-            let content = |level| {
-                row_content()
-                    .child(row_icon(kind_icon(device.kind), level, cx))
-                    .child(row_name(model::friendly_name(device), level, cx))
-                    .child(
-                        Face::Small
-                            .apply(div(), cx)
-                            .text_color(pal(cx).text_3)
-                            .child(place),
-                    )
-            };
-            let id = ElementId::NamedInteger("layout-row".into(), u64::from(device.id().get()));
-            let chosen = Selection::of(&Some(picked), &screen.top);
-            list_row((&id, 0), chosen, content, screen, cx).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    this.top = Some(picked);
-                    this.open_doc(Doc::Layout, cx);
-                },
-            ))
-        }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,42 +229,7 @@ mod tests {
         assert_eq!(on_chrome(Rgb8::new(26, 0, 0), track), Rgb8::new(26, 0, 0));
     }
 
-    /// Checks the effect marked as running, through what the selection really shows.
-    ///
-    /// That is the hub's own, none for the board that waits for its LED counts though it keeps
-    /// a lighting, and none while lights differ or none is ready.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn only_the_shared_effect_is_marked() {
-        let list = crate::sample::devices().unwrap();
-        let ids: Vec<DeviceId> = list.devices().iter().map(Device::id).collect();
-        let hub = crate::lighting::shown_of(&list, model::Pick::Device(ids[0])).effect;
-        assert_eq!(running(EffectKind::Rainbow, hub), Selection::Selected);
-        assert_eq!(running(EffectKind::Solid, hub), Selection::Unselected);
-        let board = crate::lighting::shown_of(&list, model::Pick::Device(ids[1])).effect;
-        assert!(list.devices()[1].lighting().is_some());
-        assert!(
-            EffectKind::VARIANTS
-                .iter()
-                .all(|effect| running(*effect, board) == Selection::Unselected)
-        );
-        let wave = Shared::Same(EffectKind::Wave);
-        assert_eq!(running(EffectKind::Wave, wave), Selection::Selected);
-        assert_eq!(running(EffectKind::Rainbow, wave), Selection::Unselected);
-        assert_eq!(
-            running(EffectKind::Wave, Shared::Mixed),
-            Selection::Unselected
-        );
-        assert_eq!(
-            running(EffectKind::Solid, Shared::None),
-            Selection::Unselected
-        );
-    }
-
-    /// Checks the strips' sizes, written out: the list's eight dots and the gallery's sixteen.
+    /// Checks the strip's size, written out: eight dots.
     ///
     /// # Panics
     ///
@@ -556,7 +237,6 @@ mod tests {
     #[test]
     fn strips_are_as_wide_as_their_dots() {
         assert!((LIST_STRIP.width() - 54.).abs() < f32::EPSILON);
-        assert!((GALLERY_STRIP.width() - 156.).abs() < f32::EPSILON);
     }
 
     /// Checks a strip's colours on the chrome: every LED of a black solid takes the track, and
@@ -575,21 +255,5 @@ mod tests {
         let lit = preview_lighting(EffectKind::Solid, Rgb8::new(200, 30, 90));
         strip_colours((&lit, track), render::millis(SNAPSHOT), &mut out);
         assert_eq!(out, [Rgb8::new(200, 30, 90); 4]);
-    }
-
-    /// Checks that zone keys never collide: the 65th zone of device 1 and the first of device 2
-    /// differ, as they did not when a device had room for 64 zones.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn zone_keys_are_unique() {
-        assert_eq!(zone_key(DeviceId::new(1), 64), 4_294_967_360);
-        assert_eq!(zone_key(DeviceId::new(2), 0), 8_589_934_592);
-        assert_ne!(
-            zone_key(DeviceId::new(1), 64),
-            zone_key(DeviceId::new(2), 0)
-        );
     }
 }

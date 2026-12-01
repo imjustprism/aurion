@@ -210,15 +210,14 @@ pub(crate) fn finder(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Side;
     use crate::nav::Nav;
     use aurion_core::EffectKind;
 
     /// Returns a small action table.
     fn entries() -> Vec<(SharedString, Action)> {
         [
-            ("Go to Devices", Action::Go(Nav::Devices)),
-            ("Toggle sidebar", Action::Toggle(Side::Left)),
+            ("Go to All lights", Action::Go(Nav::Lights)),
+            ("Toggle sidebar", Action::Sidebar),
             ("Set effect: Rainbow", Action::Effect(EffectKind::Rainbow)),
             (
                 "Set effect: Breathing",

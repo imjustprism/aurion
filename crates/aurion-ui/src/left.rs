@@ -1,272 +1,337 @@
-//! The sidebar: the page's list from [`crate::lists`] and, at its foot, the profile chooser.
+//! The sidebar, on the window's frame with no panel and no edge.
 //!
-//! The titlebar's toggle and Ctrl+B fold it to an icon rail with one button per device; the
-//! profiles are then in the app menu and the command palette.
+//! All lights, each device with its units indented under it and a small live colour dot at
+//! the right, then Effects and Profiles, and Settings at the foot. A selected row is a soft
+//! fill; nothing is boxed. The titlebar's toggle and Ctrl+B fold it away; it fades between
+//! none and its width.
 
-use aurion_proto::Device;
+use aurion_proto::{Device, DeviceId, Status};
 use gpui_kit::assets::IconName;
-use gpui_kit::base::Button;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, Pixels, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Rgba, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use crate::app::{Lights, Shown, Side};
-use crate::chooser::chooser;
+use crate::app::Lights;
 use crate::icons::icon;
-use crate::kit::ink::{icon_ink, label_ink, lit};
-use crate::kit::tooltip::Tip;
-use crate::lists::{self, device_dot};
+use crate::kit::row::{list_row, row_content, row_icon};
+use crate::kit::swatch::colour_dot;
+use crate::leds;
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::Row;
+use crate::workspace::{Doc, Row, units_shown};
 
-/// Returns the left dock's width this frame, between its rail and its full width as its fade
-/// says.
+/// The share of the attention colour in the halo round a needs-you dot, as the design draws
+/// it.
+const HALO: f32 = 0.22;
+/// The halo's width round a needs-you dot, on each side.
+const HALO_WIDTH: Pixels = px(3.);
+/// The widest the active profile's name is at the right of the Profiles row.
+const PROFILE_NAME: Pixels = px(96.);
+
+/// Returns the sidebar's width this frame: none folded away, its full width open, and between
+/// them as its fade says.
 pub(crate) fn width(screen: &Lights) -> Pixels {
-    let open = screen.left.open(screen.clock);
-    px((f32::from(screen.left.width()) - theme::RAIL)
-        .mul_add(open, theme::RAIL)
-        .round())
+    px((theme::SIDEBAR * screen.sidebar.open(screen.clock)).round())
 }
 
-/// Returns a row of the dock's icon column, `key` keying its fade.
-///
-/// It holds `glyph` in a 32 px icon box that never moves, then the tip's text beside it,
-/// clipped by the rail and fading with the dock's opening `open`, and in a tooltip on the
-/// rail. The caller adds what it does.
-fn rail_row(
-    (key, glyph, tip): (&ElementId, IconName, Tip),
-    (chosen, open): (Selection, f32),
+/// Returns a sidebar row keyed `key` with `glyph` (or the room of one) and `words` in `ink`,
+/// then `tail`, selected as `chosen` says; the caller adds what it does.
+fn row(
+    (key, glyph, words): (ElementId, Option<IconName>, SharedString),
+    (ink, tail): (Rgba, Option<AnyElement>),
+    chosen: Selection,
     screen: &Lights,
     cx: &Context<'_, Lights>,
-) -> Button {
-    let (button, level) = lit(Button::new(key.clone()), key, chosen, screen, cx);
-    let name = tip.text();
-    Face::Ui
-        .apply(button, cx)
-        .accessibility_label(name.clone())
-        .relative()
-        .justify_start()
-        .w_full()
-        .h(theme::RAIL_BUTTON)
-        .rounded(theme::RADIUS)
-        .overflow_hidden()
-        .border(theme::HAIRLINE)
-        .border_color(gpui_kit::transparent_black())
-        .focus_visible(|style| style.border_color(pal(cx).border_strong))
-        .cursor_pointer()
-        .when(screen.left.shown() == Shown::Closed, |row| {
-            row.tooltip(tip.build())
+) -> Stateful<Div> {
+    let content = |level: f32| {
+        let lead = glyph.map_or_else(
+            || div().flex_shrink_0().w(theme::ICON),
+            |glyph| row_icon(glyph, level, cx),
+        );
+        row_content()
+            .gap(theme::SPACE_12)
+            .child(lead)
+            .child(
+                Face::Ui
+                    .apply(div(), cx)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(ink)
+                    .child(words),
+            )
+            .children(tail)
+    };
+    list_row((&key, 0), chosen, content, screen, cx)
+}
+
+/// Returns the halo and dot that say a device needs the user, in the attention colour.
+fn needs_you(cx: &App) -> AnyElement {
+    let attention = pal(cx).attention;
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(theme::DOT + HALO_WIDTH * 2.)
+        .rounded_full()
+        .bg(Rgba {
+            a: HALO,
+            ..attention
         })
-        .child(
-            div()
-                .flex()
+        .child(colour_dot(attention, theme::DOT))
+        .into_any_element()
+}
+
+/// Returns what sits at the right of `device`'s row, if anything.
+///
+/// That is its live colour while it lights, the needs-you dot while it waits for its counts,
+/// the unplugged mark while it is not driven, and nothing when Aurion cannot drive it.
+fn device_tail(device: &Device, screen: &Lights, cx: &App) -> Option<AnyElement> {
+    match device.status() {
+        Status::Ready => Some(
+            leds::dot(&screen.live, device, theme::DOT)
                 .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .size(theme::RAIL_BUTTON)
-                .text_color(icon_ink(level, cx))
-                .child(icon(glyph, theme::ICON)),
-        )
-        .child(
+                .size(theme::DOT)
+                .into_any_element(),
+        ),
+        Status::NeedsSetup => Some(needs_you(cx)),
+        Status::Faulted(_) => Some(
             div()
-                .whitespace_nowrap()
-                .text_color(label_ink(level, cx))
-                .opacity(open)
-                .child(name),
-        )
+                .flex_shrink_0()
+                .text_color(pal(cx).text_3)
+                .child(icon(IconName::Unplug, theme::ICON))
+                .into_any_element(),
+        ),
+        Status::Unsupported => None,
+    }
 }
 
-/// Returns `row` inset from the dock's edges.
-fn inset(row: Button) -> Div {
-    div().flex_shrink_0().px(theme::SPACE_8).child(row)
+/// Returns the live colour of unit `index` of `device` as a dot: its first LED, the one colour
+/// the hardware shows for it.
+pub(crate) fn unit_dot(device: &Device, index: usize, screen: &Lights) -> AnyElement {
+    let across = f32::from(theme::DOT);
+    leds::painter(&screen.live, device, move |device, bounds, window, _| {
+        let led = device
+            .zones()
+            .get(index)
+            .and_then(|zone| zone.leds().first().copied())
+            .unwrap_or(theme::LED_OFF);
+        leds::paint_led(bounds.center(), across, Some(led), window);
+    })
+    .flex_shrink_0()
+    .size(theme::DOT)
+    .into_any_element()
 }
 
-/// Where a rail button's live colour dot sits, from its top and left: the icon box's top
-/// right corner, the dot's centre on the 16 px icon's corner.
-const DOT_AT: (Pixels, Pixels) = (px(5.), px(21.));
+/// Returns the key of unit `index` of `device`, unique over every device and unit: the id in
+/// the high 32 bits, the index in the low.
+fn unit_key(device: DeviceId, index: usize) -> u64 {
+    let index = u32::try_from(index).unwrap_or(u32::MAX);
+    (u64::from(device.get()) << 32) | u64::from(index)
+}
 
-/// Returns the rail's button for `device`: its type icon with its live colour as a dot at the
-/// corner, named in a tooltip, selecting it when clicked.
-fn rail_device(device: &Device, open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
-    let row = Row::Device(device.id());
-    let key = ElementId::NamedInteger("rail-device".into(), u64::from(device.id().get()));
-    let tip = Tip::new(model::friendly_name(device));
-    let button = rail_row(
-        (&key, kind_icon(device.kind), tip),
-        (Selection::of(&row, &screen.row), open),
+/// Returns whether `row` is what the card shows: the lights page with that row selected.
+fn on(row: Row, screen: &Lights) -> Selection {
+    Selection::of(&(Doc::Lights, row), &(screen.doc, screen.row))
+}
+
+/// Returns `line` selecting `row` when clicked.
+fn selecting(line: Stateful<Div>, row: Row, cx: &Context<'_, Lights>) -> AnyElement {
+    line.on_click(cx.listener(move |this, _: &ClickEvent, win, cx| this.select(row, win, cx)))
+        .into_any_element()
+}
+
+/// Returns `device`'s row, and its units' rows under it while they show; a click selects the
+/// row, a right click on the device opens its menu.
+fn device_rows(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Vec<AnyElement> {
+    let id = device.id();
+    let ink = match device.status() {
+        Status::Ready | Status::NeedsSetup => pal(cx).text,
+        Status::Unsupported | Status::Faulted(_) => pal(cx).text_3,
+    };
+    let key = ElementId::NamedInteger("side-device".into(), u64::from(id.get()));
+    let head = row(
+        (
+            key,
+            Some(kind_icon(device.kind)),
+            model::friendly_name(device).into(),
+        ),
+        (ink, device_tail(device, screen, cx)),
+        on(Row::Device(id), screen),
         screen,
         cx,
     )
-    .child(
-        div()
-            .absolute()
-            .top(DOT_AT.0)
-            .left(DOT_AT.1)
-            .child(device_dot(device, theme::DOT, screen, cx)),
+    .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            this.menu = Some((id, event.position));
+            cx.notify();
+        }),
     );
-    inset(
-        button
-            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| this.select(row, win, cx))),
+    let mut rows = vec![selecting(head, Row::Device(id), cx)];
+    if units_shown(device, &screen.expanded) {
+        rows.extend(device.zones().iter().enumerate().map(|(index, zone)| {
+            let unit_id = ElementId::NamedInteger("side-unit".into(), unit_key(id, index));
+            let unit = Row::Zone(id, index);
+            let line = row(
+                (unit_id, None, zone.name().to_owned().into()),
+                (pal(cx).text_2, Some(unit_dot(device, index, screen))),
+                on(unit, screen),
+                screen,
+                cx,
+            );
+            selecting(line, unit, cx)
+        }));
+    }
+    rows
+}
+
+/// Returns the lights: All lights and every device with its units, one keyboard stop whose
+/// arrows move the selection; none while there are no devices.
+fn lights(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Stateful<Div>> {
+    let list = screen.model.read(cx);
+    if list.devices().is_empty() {
+        return None;
+    }
+    let all = row(
+        (
+            ElementId::Name("side-all".into()),
+            Some(Nav::Lights.icon()),
+            Nav::Lights.name().into(),
+        ),
+        (pal(cx).text, None),
+        on(Row::All, screen),
+        screen,
+        cx,
+    );
+    let mut rows = vec![selecting(all, Row::All, cx)];
+    for device in list.devices() {
+        rows.extend(device_rows(device, screen, cx));
+    }
+    Some(
+        div()
+            .id("side-lights")
+            .track_focus(&screen.focus.tree)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+                this.on_tree_key(event, win, cx);
+            }))
+            .flex()
+            .flex_col()
+            .pb(theme::SPACE_24)
+            .children(rows),
     )
 }
 
-/// Returns the sidebar's footer: the profile chooser, while the list shows; on the rail the
-/// profiles are in the app menu and the palette.
-fn footer(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
-    match body_at(open) {
-        Body::List(faded) => Some(
-            div()
-                .flex_shrink_0()
-                .p(theme::SPACE_8)
-                .opacity(faded)
-                .child(chooser(screen, cx)),
-        ),
-        Body::Rail(_) => None,
-    }
+/// Returns the row of navigation entry `nav`, with `tail` at its right, opening its page.
+fn nav_row(
+    nav: Nav,
+    tail: Option<AnyElement>,
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> AnyElement {
+    let key = ElementId::Name(format!("side-{}", nav.name()).into());
+    let chosen = Selection::of(&nav, &screen.nav());
+    row(
+        (key, Some(nav.icon()), nav.name().into()),
+        (pal(cx).text, tail),
+        chosen,
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_to(nav, cx)))
+    .into_any_element()
 }
 
-/// Returns the panel's inner edge on `side`: a hairline with a wider grab area that resizes
-/// the panel, shown only while the pointer is over it.
-pub(crate) fn resizer(side: Side, cx: &Context<'_, Lights>) -> impl IntoElement {
-    div()
-        .relative()
-        .flex_shrink_0()
-        .w(theme::HAIRLINE)
-        .h_full()
-        .bg(pal(cx).border)
-        .child(
-            div()
-                .id(match side {
-                    Side::Left => "resize-left",
-                    Side::Right => "resize-right",
-                })
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(-(theme::DIVIDER_GRAB / 2.))
-                .w(theme::DIVIDER_GRAB)
-                .cursor_col_resize()
-                .hover(|style| style.bg(pal(cx).border_strong))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.start_resize(side, cx);
-                    }),
-                ),
-        )
-}
-
-/// How far open the dock is where its list and its rail buttons swap, each faded out there.
-const SWAP: f32 = 0.5;
-
-/// What the dock shows under its navigation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Body {
-    /// The page's list, this opaque.
-    List(f32),
-    /// One button per device, this opaque.
-    Rail(f32),
-}
-
-/// Returns what the dock shows while `open` of the way open: the list past [`SWAP`], else the
-/// rail buttons, each fading out toward the swap so neither comes in with a jump.
-fn body_at(open: f32) -> Body {
-    if open > SWAP {
-        Body::List((open - SWAP) / (1. - SWAP))
-    } else {
-        Body::Rail((SWAP - open) / SWAP)
-    }
-}
-
-/// Returns what the dock shows under its navigation, the dock `open` of the way open, as
-/// [`body_at`] says.
-fn body(open: f32, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    match body_at(open) {
-        Body::List(faded) => {
-            let list = match screen.nav() {
-                Nav::Devices => lists::tree(screen, cx).into_any_element(),
-                Nav::Effects => lists::effects(screen, cx).into_any_element(),
-                Nav::Layout => lists::layout(screen, cx).into_any_element(),
-            };
-            div().opacity(faded).child(list).into_any_element()
-        }
-        Body::Rail(faded) => div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_4)
-            .opacity(faded)
-            .children(
-                screen
-                    .model
-                    .read(cx)
-                    .devices()
-                    .iter()
-                    .map(|device| rail_device(device, open, screen, cx)),
-            )
+/// Returns the active profile's name, quiet at the right of the Profiles row.
+fn active_profile(screen: &Lights, cx: &App) -> Option<AnyElement> {
+    let profile = screen.shelf.active.and_then(|id| screen.shelf.get(id))?;
+    Some(
+        Face::Small
+            .apply(div(), cx)
+            .flex_shrink_0()
+            .max_w(PROFILE_NAME)
+            .truncate()
+            .text_color(pal(cx).text_3)
+            .child(profile.name.clone())
             .into_any_element(),
-    }
+    )
 }
 
-/// Returns the left dock and its edge.
-///
-/// The shown list fills it from the top, or on the rail one button per device, and the
-/// profile chooser sits at the bottom. Its width fades between the rail and its full width;
-/// only the full dock resizes. The pages are reached from the titlebar.
-pub(crate) fn dock(screen: &Lights, cx: &Context<'_, Lights>) -> [AnyElement; 2] {
-    let open = screen.left.open(screen.clock);
+/// Returns the sidebar while it shows any of its width: the lights, Effects and Profiles at
+/// the top and Settings at the foot, at its full width inside a clip that fades with it.
+pub(crate) fn sidebar(screen: &Lights, cx: &Context<'_, Lights>) -> Option<AnyElement> {
+    let room = width(screen);
+    if room <= px(0.) {
+        return None;
+    }
+    let settings = row(
+        (
+            ElementId::Name("side-settings".into()),
+            Some(IconName::Settings),
+            "Settings".into(),
+        ),
+        (pal(cx).text, None),
+        Selection::Unselected,
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(cx)));
     let panel = div()
         .flex()
         .flex_col()
         .flex_shrink_0()
-        .w(width(screen))
+        .w(px(theme::SIDEBAR))
         .h_full()
-        .overflow_hidden()
+        .pb(theme::SPACE_8)
+        .opacity(screen.sidebar.open(screen.clock))
         .child(
             div()
-                .id("left-list")
+                .id("side-list")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .pt(theme::SPACE_8 + theme::SPACE_2)
-                .child(body(open, screen, cx)),
+                .children(lights(screen, cx))
+                .child(nav_row(Nav::Effects, None, screen, cx))
+                .child(nav_row(
+                    Nav::Profiles,
+                    active_profile(screen, cx),
+                    screen,
+                    cx,
+                )),
         )
-        .children(footer(open, screen, cx));
-    let edge = match screen.left.shown() {
-        Shown::Open => resizer(Side::Left, cx).into_any_element(),
-        Shown::Closed => div()
+        .child(settings);
+    Some(
+        div()
             .flex_shrink_0()
-            .w(theme::HAIRLINE)
+            .w(room)
             .h_full()
-            .bg(pal(cx).border)
+            .overflow_hidden()
+            .child(panel)
             .into_any_element(),
-    };
-    [panel.into_any_element(), edge]
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Checks the dock's cross-fade: the list whole when open, the rail whole when closed,
-    /// half of each a quarter from either end, and nothing at the swap.
+    /// Checks the units' keys: unique over devices and units, the device in the high bits.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_list_and_rail_cross_fade() {
-        assert_eq!(body_at(1.), Body::List(1.));
-        assert_eq!(body_at(0.), Body::Rail(1.));
-        assert_eq!(body_at(0.75), Body::List(0.5));
-        assert_eq!(body_at(0.25), Body::Rail(0.5));
-        assert_eq!(body_at(0.5), Body::Rail(0.));
+    fn unit_keys_are_unique() {
+        let one = DeviceId::new(1);
+        let two = DeviceId::new(2);
+        assert_ne!(unit_key(one, 0), unit_key(two, 0));
+        assert_ne!(unit_key(one, 0), unit_key(one, 1));
+        assert_eq!(unit_key(two, 3), (2 << 32) | 3);
     }
 }

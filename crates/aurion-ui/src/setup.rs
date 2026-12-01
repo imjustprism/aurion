@@ -10,7 +10,6 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
-use crate::kit::badge::{Badge, badge};
 use crate::kit::button::{Height, Variant, button};
 use crate::kit::input::{Entry, NumberError, number_input, parse_count, stepped};
 use crate::kit::tooltip::Tip;
@@ -21,8 +20,10 @@ use crate::workspace::Direction;
 
 /// The tooltip of a board's printed header label.
 const LABEL_HINT: &str = "Printed beside this header on the motherboard";
-/// The width of a header's name column.
-const NAME_WIDTH: f32 = 64.;
+/// The width of a header's name column, so the labels and inputs line up.
+const NAME_WIDTH: f32 = 88.;
+/// The width of a header's printed label column.
+const LABEL_WIDTH: f32 = 72.;
 
 /// One header's entry in the form.
 struct CountField {
@@ -154,13 +155,14 @@ impl SetupForm {
 /// Returns one header's row: its name, the label printed beside it, and its count.
 fn field_row(index: usize, field: &CountField, window: &Window, cx: &Context<'_, Lights>) -> Div {
     let label = field.label.as_ref().map(|label| {
-        div()
+        Face::Key
+            .apply(div(), cx)
             .id(ElementId::NamedInteger(
                 "setup-label".into(),
                 u64::try_from(index).unwrap_or(0),
             ))
             .tooltip(Tip::new(LABEL_HINT).build())
-            .child(badge(Badge::Code, label.clone(), cx))
+            .child(label.clone())
     });
     let entry = match field.refused {
         Some(_) => Entry::Refused,
@@ -175,15 +177,14 @@ fn field_row(index: usize, field: &CountField, window: &Window, cx: &Context<'_,
     div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_8)
-        .h(theme::FORM)
+        .h(theme::PARAM_ROW)
         .child(
             Face::Ui
                 .apply(div(), cx)
                 .w(px(NAME_WIDTH))
                 .child(field.name.clone()),
         )
-        .child(div().w(px(NAME_WIDTH)).children(label))
+        .child(div().w(px(LABEL_WIDTH)).children(label))
         .child(number_input(
             (&field.input, entry),
             theme::COUNT_INPUT_WIDTH,
@@ -210,10 +211,14 @@ fn reason(refused: NumberError) -> String {
     }
 }
 
-/// Returns the form: one line on what to count, a row per header, the save button and why the
-/// last save was refused.
+/// What to count, the line a page or popover says over the form.
+pub(crate) const WHAT_TO_COUNT: &str = "Count the LEDs on each header's strip or fan; 0 for none.";
+
+/// Returns the form: a row per header, the save button in the `save` look and why the last
+/// save was refused.
 pub(crate) fn form(
     (form, list): (&SetupForm, &DeviceList),
+    save: Variant,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
@@ -232,33 +237,28 @@ pub(crate) fn form(
                 .text_color(pal(cx).red)
                 .child(line)
         });
-    let fields = div().flex().flex_col().gap(theme::SPACE_6).children(
+    let fields = div().flex().flex_col().children(
         form.fields
             .iter()
             .enumerate()
             .map(|(index, field)| field_row(index, field, window, cx)),
     );
-    let save = button(
-        "save-counts",
-        "Save counts",
-        (Variant::Primary, Height::Form),
-        None,
-        cx,
-    )
-    .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.save_counts(win, cx)));
+    let save = button("save-counts", "Save counts", (save, Height::Form), None, cx)
+        .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.save_counts(win, cx)));
     div()
         .flex()
         .flex_col()
         .items_start()
-        .gap(theme::SPACE_12)
-        .child(
-            Face::Small
-                .apply(div(), cx)
-                .child("Count the LEDs on each header's strip or fan; 0 for none."),
-        )
+        .gap(theme::SPACE_24)
         .child(fields)
-        .child(save)
-        .children(error)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::SPACE_8)
+                .child(save)
+                .children(error),
+        )
 }
 
 #[cfg(test)]

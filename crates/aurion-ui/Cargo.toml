@@ -35,9 +35,5 @@ toml = "0.8"
 [build-dependencies]
 embed-resource = "3"
 
-[[bench]]
-name = "rings"
-harness = false
-
 [lints]
 workspace = true

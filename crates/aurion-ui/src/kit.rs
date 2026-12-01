@@ -16,6 +16,7 @@ pub(crate) mod input;
 pub(crate) mod kbd;
 pub(crate) mod menu;
 pub(crate) mod popover;
+pub(crate) mod ring;
 pub(crate) mod row;
 pub(crate) mod section;
 pub(crate) mod segmented;

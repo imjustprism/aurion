@@ -1,161 +1,208 @@
-//! The effects pages: the gallery of every effect, and one effect's page.
-//!
-//! The gallery shows each effect with a live strip and what it looks like, checking the one
-//! the selected lights run, and sets an effect on them when clicked; an effect's page draws it
-//! live on a fan and a strip with a way to set it on every device that is set up. Every
-//! colour comes from `aurion-engine`.
+//! The Effects page: the effect list, and beside it the chosen effect running live as a band,
+//! its name and one line on it, what it can be set to, and where to use it.
 
-use aurion_core::{EffectKind, Lighting, Rgb8, VariantArray as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, point, px,
-};
-
+use aurion_core::{EffectKind, Rgb8};
 use aurion_engine::render;
-
-use crate::{
-    app::Lights,
-    kit::badge::{Badge, badge},
-    kit::button::{Height, Variant, button},
-    kit::ink::{label_ink, lit},
-    leds::{self, Shown},
-    lists::{
-        GALLERY_STRIP, check_slot, live_effect_strip, preview_colour, preview_lighting, running,
-        strip_ink,
-    },
-    live::{self, Board},
-    model,
-    palette::pal,
-    theme::{self, Face},
+use aurion_proto::Target;
+use gpui_kit::{
+    AnyElement, ClickEvent, Context, Div, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, fill, point, px, size,
 };
 
-/// The preview fan's size.
-const FAN: f32 = 160.;
-/// The LEDs on the preview fan's inner and outer rings, and on its strip.
-const RINGS: (usize, usize, usize) = (8, 12, 24);
-/// The preview's height.
-const PREVIEW_HEIGHT: f32 = 220.;
-/// The preview's width.
-const PREVIEW_WIDTH: f32 = 520.;
-/// The height of each row of the effects list: a name line and a hint line.
-const LIST_ROW: f32 = 48.;
+use crate::app::Lights;
+use crate::centre::{self, head};
+use crate::kit::button::{Height, Variant, button};
+use crate::kit::select::{Wiring, select};
+use crate::lists::{preview_colour, preview_lighting};
+use crate::live;
+use crate::model::{self, Shared};
+use crate::pages::lights::{about, editor};
+use crate::params::row;
+use crate::theme::{self, Face};
+use crate::workspace::Doc;
+use crate::{colour, leds};
 
-/// Returns the colour previews show: the one the ready devices share, or the strips' own.
-fn shown_colour(screen: &Lights, cx: &App) -> Rgb8 {
-    preview_colour(model::together(screen.model.read(cx)).colour)
-}
+/// How many LEDs the band of the chosen effect shows across its width.
+const BAND_LEDS: usize = 40;
 
-/// Returns the live preview of `lighting` on one fan and one strip, a slot on `live`.
-fn preview(live: &Board, lighting: Lighting) -> impl IntoElement {
-    live::preview_slot(live, lighting, |lighting, at, bounds, window| {
-        let mut inner = [Rgb8::BLACK; RINGS.0];
-        let mut outer = [Rgb8::BLACK; RINGS.1];
-        let mut strip = [Rgb8::BLACK; RINGS.2];
-        render::preview(&mut inner, lighting, at, 0);
-        render::preview(&mut outer, lighting, at, 8);
-        render::preview(&mut strip, lighting, at, 20);
-        let middle = f32::from(bounds.size.height) / 2.;
-        let centre = bounds.origin + point(px(24. + FAN / 2.), px(middle));
-        leds::paint_fan(centre, FAN, (&inner, &outer), Shown::Lit, window);
-        let left = bounds.origin + point(px(FAN + 64.), px(middle));
-        leds::paint_strip(&strip, left, PREVIEW_WIDTH - FAN - 88., Shown::Lit, window);
+/// Returns the effect the page shows: the one asked for, else the one the ready devices share,
+/// else the first.
+fn shown(asked: Option<EffectKind>, shared: Shared<EffectKind>) -> EffectKind {
+    asked.unwrap_or(match shared {
+        Shared::Same(effect) => effect,
+        Shared::None | Shared::Mixed => EffectKind::Solid,
     })
-    .w(px(PREVIEW_WIDTH))
-    .h(px(PREVIEW_HEIGHT))
 }
 
-/// Returns the Effects page: one row per effect with its live strip, name and what it looks
-/// like, the one the selected lights run checked and filled; clicking a row sets its effect
-/// on them.
-pub(crate) fn list(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
-    let shown = screen.shown(cx);
-    let ink = strip_ink(shown.colour, cx);
-    let rows = EffectKind::VARIANTS
+/// Returns `effect` running live as a band of [`BAND_LEDS`] cells across the column, in the
+/// colour the ready devices share.
+fn band(effect: EffectKind, screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let colour = preview_colour(model::together(screen.model.read(cx)).colour);
+    let lighting = preview_lighting(effect, colour);
+    live::preview_slot(&screen.live, lighting, |lighting, at, bounds, window| {
+        let mut cells = [Rgb8::BLACK; BAND_LEDS];
+        render::preview(&mut cells, lighting, at, 0);
+        let width = f32::from(bounds.size.width) / leds::count_f32(BAND_LEDS);
+        let height = bounds.size.height;
+        for (index, led) in cells.iter().enumerate() {
+            let left = bounds.origin.x + px((width * leds::count_f32(index)).floor());
+            let cell = gpui_kit::Bounds::new(
+                point(left, bounds.origin.y),
+                size(px(width.ceil() + 1.), height),
+            );
+            window.paint_quad(fill(cell, colour::to_hsla(leds::displayed(*led))));
+        }
+    })
+    .w_full()
+    .h(theme::BAR)
+}
+
+/// Returns what `effect` can be set to, in a few words: its parameters' names, or that it
+/// takes none.
+fn settings_words(effect: EffectKind) -> String {
+    let mut words = String::new();
+    for (index, spec) in effect.params().iter().enumerate() {
+        if index == 0 {
+            words.push_str(spec.label);
+        } else {
+            words.push_str(", ");
+            words.push_str(&spec.label.to_lowercase());
+        }
+    }
+    if words.is_empty() {
+        "Nothing to set".to_owned()
+    } else {
+        words
+    }
+}
+
+/// Returns where Apply can set an effect: every ready device, then each ready device.
+fn targets(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<(SharedString, Target)> {
+    let ready = screen
+        .model
+        .read(cx)
+        .devices()
         .iter()
-        .zip(0_u64..)
-        .map(|(&effect, index)| {
-            let key = ElementId::NamedInteger("effects-page".into(), index);
-            let chosen = running(effect, shown.effect);
-            let (row, level) = lit(div().id(key.clone()), &key, chosen, screen, cx);
-            row.flex()
-                .items_center()
-                .gap(theme::SPACE_12)
-                .min_h(px(LIST_ROW))
-                .py(theme::SPACE_6)
-                .px(theme::SPACE_12)
-                .rounded(theme::RADIUS)
-                .cursor_pointer()
-                .when(chosen.is_selected(), |row| row.bg(pal(cx).elevated))
-                .hover(|style| style.bg(pal(cx).elevated))
-                .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-                    this.apply_effect(effect, win, cx);
-                }))
-                .child(live_effect_strip(
-                    &screen.live,
-                    (effect, GALLERY_STRIP),
-                    ink,
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            Face::Ui
-                                .apply(div(), cx)
-                                .text_color(label_ink(level, cx))
-                                .child(effect.name()),
-                        )
-                        .child(Face::Small.apply(div(), cx).child(effect.hint())),
-                )
-                .child(check_slot(chosen, cx))
+        .filter(|device| device.ready_lighting().is_some())
+        .map(|device| {
+            (
+                model::friendly_name(device).into(),
+                Target::Device(device.id()),
+            )
         });
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .p(theme::SPACE_12)
-        .children(rows)
-        .into_any_element()
+    std::iter::once(("All lights".into(), Target::AllDevices))
+        .chain(ready)
+        .collect()
 }
 
-/// Returns the page of `effect`.
-pub(crate) fn doc(screen: &Lights, effect: EffectKind, cx: &Context<'_, Lights>) -> AnyElement {
-    let users = model::driven(screen.model.read(cx))
-        .filter(|lighting| lighting.effect == effect)
-        .count();
-    let use_line = match users {
-        0 => "Not in use".to_owned(),
-        count => format!("On {}", model::counted(count, "device", "devices")),
+/// Returns the "Use on" row: where to set the effect, and Apply.
+fn use_on(effect: EffectKind, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let wiring = Wiring {
+        state: |this| &mut this.selects.use_on,
+        pick: |this, target, _, app| {
+            this.use_on = target;
+            app.notify();
+        },
+        trails: None,
+        none: "All lights",
     };
-    let lighting = preview_lighting(effect, shown_colour(screen, cx));
-    div()
+    let choose = select(
+        "use-on",
+        (targets(screen, cx), Some(screen.use_on)),
+        (&screen.selects.use_on, wiring),
+        screen,
+        cx,
+    );
+    let apply = button(
+        "apply-effect",
+        "Apply",
+        (Variant::Primary, Height::Form),
+        None,
+        cx,
+    )
+    .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+        this.apply_effect_on(effect, win, cx);
+    }));
+    row(
+        "Use on",
+        div().w_full().child(choose),
+        Some(apply.into_any_element()),
+        cx,
+    )
+}
+
+/// Returns the Effects page with `asked` chosen, or the effect the lights share.
+pub(crate) fn page(
+    screen: &Lights,
+    asked: Option<EffectKind>,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> AnyElement {
+    let effect = shown(asked, model::together(screen.model.read(cx)).effect);
+    let detail = div()
         .flex()
         .flex_col()
-        .items_start()
-        .gap(theme::SPACE_12)
-        .p(theme::SPACE_24)
         .child(
             div()
-                .rounded(theme::RADIUS_CARD)
-                .bg(pal(cx).stage)
-                .child(preview(&screen.live, lighting)),
+                .rounded(theme::RADIUS)
+                .overflow_hidden()
+                .child(band(effect, screen, cx)),
         )
-        .child(badge(Badge::Neutral, use_line, cx))
-        .child(Face::Small.apply(div(), cx).child(effect.hint()))
+        .child(div().mt(theme::SPACE_32).child(about(effect, cx)))
         .child(
-            button(
-                "apply-effect",
-                "Apply to all devices",
-                (Variant::Primary, Height::Compact),
-                None,
-                cx,
-            )
-            .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
-                this.apply_effect_to_all(effect, win, cx);
-            })),
-        )
-        .into_any_element()
+            div()
+                .mt(theme::SPACE_16)
+                .child(row(
+                    "Settings",
+                    Face::Ui.apply(div(), cx).child(settings_words(effect)),
+                    None,
+                    cx,
+                ))
+                .child(use_on(effect, screen, cx)),
+        );
+    let (width, _) = centre::body(screen, window);
+    editor(
+        (
+            head("Effects", None, screen, cx),
+            (Some(effect), |this, picked, _, app| {
+                this.open_doc(Doc::Effect(picked), app);
+            }),
+        ),
+        detail,
+        width,
+        (screen, cx),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks which effect the page shows: the one asked for, else the shared one, else Solid.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_page_shows_the_effect_asked_for() {
+        let rainbow = Shared::Same(EffectKind::Rainbow);
+        assert_eq!(shown(Some(EffectKind::Wave), rainbow), EffectKind::Wave);
+        assert_eq!(shown(None, rainbow), EffectKind::Rainbow);
+        assert_eq!(shown(None, Shared::Mixed), EffectKind::Solid);
+    }
+
+    /// Checks the words for what an effect can be set to: Solid's one colour, Rainbow's
+    /// parameters in order with the first capitalised.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn settings_are_named_in_a_few_words() {
+        assert_eq!(settings_words(EffectKind::Solid), "Colour");
+        assert_eq!(
+            settings_words(EffectKind::Rainbow),
+            "Speed, direction, spread"
+        );
+    }
 }

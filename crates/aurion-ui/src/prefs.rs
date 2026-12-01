@@ -1,11 +1,11 @@
-//! The UI preferences kept between runs: the theme, the docks, LED animation, the page shown,
-//! and where the window was.
+//! The UI preferences kept between runs: the theme, whether the sidebar shows, LED animation,
+//! the page shown, and where the window was.
 //!
 //! They live in one TOML file in the per-user config folder. The file is untrusted: it is read
 //! capped, every value is checked and held to its range, and a value that is not one is left at
 //! its default, so a hand-edited or damaged file never stops the app. A file that cannot be read
 //! as TOML at all gives the defaults and one line on stderr. The app writes it whole, through a
-//! file beside it, [`WRITE_DELAY`] after the last change, so dragging a dock edge writes once.
+//! file beside it, [`WRITE_DELAY`] after the last change, so a run of changes writes once.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use gpui_kit::{Bounds, Context, Pixels, Task, Window, WindowBounds, point, px, s
 use strum::{IntoStaticStr, VariantArray};
 use toml::{Table, Value};
 
-use crate::app::{Choice, Dock, Lights, Motion, RightTab, Shown};
+use crate::app::{Choice, Lights, Motion, Shown};
 use crate::files::{self, FileError, Settled, Ticket, Tickets, Written, from_word, word};
 use crate::material::{Material, Transparency};
 use crate::model::Pick;
@@ -82,12 +82,8 @@ pub(crate) struct Prefs {
     pub(crate) material: Material,
     /// How much of it shows through.
     pub(crate) transparency: Transparency,
-    /// The left dock.
-    pub(crate) left: Dock,
-    /// The right dock.
-    pub(crate) right: Dock,
-    /// The right dock's tab.
-    pub(crate) right_tab: RightTab,
+    /// Whether the sidebar shows.
+    pub(crate) sidebar: Shown,
     /// Where the user was; checked against the devices when applied. The navigation's
     /// highlight follows from its page, so it is not kept.
     pub(crate) page: Spot,
@@ -97,14 +93,6 @@ pub(crate) struct Prefs {
     pub(crate) profile: Option<String>,
 }
 
-/// Returns a dock open at the opening width of `(width, least, most)`.
-fn open_dock((width, _, _): (f32, f32, f32)) -> Dock {
-    Dock {
-        shown: Shown::Open,
-        width: px(width),
-    }
-}
-
 impl Default for Prefs {
     fn default() -> Self {
         Self {
@@ -112,9 +100,7 @@ impl Default for Prefs {
             motion: Motion::Full,
             material: Material::Blurred,
             transparency: Transparency::Default,
-            left: open_dock(theme::LEFT_DOCK),
-            right: open_dock(theme::RIGHT_DOCK),
-            right_tab: RightTab::Lighting,
+            sidebar: Shown::Open,
             page: Spot::new(Doc::Lights, Pick::All),
             window: None,
             profile: None,
@@ -193,9 +179,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Prefs, PrefsError> {
         motion: word_of(&table, "motion").unwrap_or(defaults.motion),
         material: word_of(&table, "material").unwrap_or(defaults.material),
         transparency: word_of(&table, "transparency").unwrap_or(defaults.transparency),
-        left: dock(table.get("left"), theme::LEFT_DOCK, defaults.left),
-        right: dock(table.get("right"), theme::RIGHT_DOCK, defaults.right),
-        right_tab: word_of(&table, "right_tab").unwrap_or(defaults.right_tab),
+        sidebar: word_of(&table, "sidebar").unwrap_or(defaults.sidebar),
         page: text_of(&table, "page")
             .and_then(doc_of)
             .unwrap_or(defaults.page),
@@ -229,23 +213,6 @@ fn pixels_of(table: &Table, key: &str, (low, high): (i16, i16)) -> Option<f32> {
 /// Returns the pixels `value` as the nearest whole number, for writing.
 fn whole(value: Pixels) -> i64 {
     i64::from(units(value))
-}
-
-/// Returns a dock from the table `value`, its width held to the `(opening, least, most)` of
-/// `range`, each part that is not one left as in `fallback`.
-fn dock(value: Option<&Value>, (_, least, most): (f32, f32, f32), fallback: Dock) -> Dock {
-    let Some(table) = value.and_then(Value::as_table) else {
-        return fallback;
-    };
-    let range = (whole(px(least)), whole(px(most)));
-    let bounds = (
-        i16::try_from(range.0).unwrap_or(0),
-        i16::try_from(range.1).unwrap_or(0),
-    );
-    Dock {
-        shown: word_of(table, "shown").unwrap_or(fallback.shown),
-        width: pixels_of(table, "width", bounds).map_or(fallback.width, px),
-    }
 }
 
 /// Returns where the window was from the table `value`: its size held between the smallest the
@@ -291,6 +258,7 @@ fn doc_word(spot: Spot) -> String {
         },
         Doc::Effects => "effects".to_owned(),
         Doc::Effect(effect) => format!("effect:{}", word(effect)),
+        Doc::Profiles => "profiles".to_owned(),
         Doc::Layout => "layout".to_owned(),
     }
 }
@@ -323,21 +291,13 @@ const SETTLE: Duration = Duration::from_secs(2);
 ///
 /// The TOML writer's error, which a table of plain values does not give.
 pub(crate) fn to_toml(prefs: &Prefs) -> Result<String, toml::ser::Error> {
-    let dock = |dock: Dock| {
-        let mut table = Table::new();
-        table.insert("width".to_owned(), Value::Integer(whole(dock.width)));
-        table.insert("shown".to_owned(), word(dock.shown).into());
-        Value::Table(table)
-    };
     let mut table = Table::new();
     table.insert("theme".to_owned(), prefs.theme.clone().into());
     table.insert("motion".to_owned(), word(prefs.motion).into());
     table.insert("material".to_owned(), word(prefs.material).into());
     table.insert("transparency".to_owned(), word(prefs.transparency).into());
-    table.insert("right_tab".to_owned(), word(prefs.right_tab).into());
+    table.insert("sidebar".to_owned(), word(prefs.sidebar).into());
     table.insert("page".to_owned(), doc_word(prefs.page).into());
-    table.insert("left".to_owned(), dock(prefs.left));
-    table.insert("right".to_owned(), dock(prefs.right));
     if let Some(name) = &prefs.profile {
         table.insert("profile".to_owned(), name.clone().into());
     }
@@ -495,9 +455,7 @@ impl Lights {
             motion: self.motion,
             material: self.material,
             transparency: self.transparency,
-            left: self.left.dock(),
-            right: self.right.dock(),
-            right_tab: self.right_tab,
+            sidebar: self.sidebar.shown(),
             page: Spot::new(self.doc, self.row.pick()),
             window: self.place,
             profile: self
@@ -508,7 +466,7 @@ impl Lights {
         }
     }
 
-    /// Shows what `prefs` keep: the theme, the docks, LED animation and the page; a page whose
+    /// Shows what `prefs` keep: the theme, the sidebar, LED animation and the page; a page whose
     /// device is gone gives All lights, and a theme no longer on offer is reported and left at
     /// the default.
     pub(crate) fn restore(
@@ -532,9 +490,7 @@ impl Lights {
         self.material = prefs.material;
         self.transparency = prefs.transparency;
         let length = self.dock_length();
-        self.left = Panel::settled(prefs.left, length);
-        self.right = Panel::settled(prefs.right, length);
-        self.right_tab = prefs.right_tab;
+        self.sidebar = Panel::settled(prefs.sidebar, length);
 
         if let Some(id) = prefs
             .profile
@@ -668,15 +624,7 @@ mod tests {
             motion: Motion::Reduced,
             material: Material::Mica,
             transparency: Transparency::Strong,
-            left: Dock {
-                shown: Shown::Closed,
-                width: px(300.),
-            },
-            right: Dock {
-                shown: Shown::Closed,
-                width: px(400.),
-            },
-            right_tab: RightTab::Details,
+            sidebar: Shown::Closed,
             page: Spot::new(Doc::Effect(EffectKind::ColourCycle), Pick::All),
             window: Some(WindowPlace {
                 bounds: Bounds::new(point(px(-1200.), px(40.)), size(px(1300.), px(800.))),
@@ -707,9 +655,9 @@ mod tests {
 
     /// Checks hostile values, each left at or held to what is allowed.
     ///
-    /// Widths are held to each dock's range; an unknown word, a float, and a page that is
-    /// negative, past `u32`, an unknown effect or empty keep their defaults; unknown keys are
-    /// passed over.
+    /// An unknown word or a number where a word goes, and a page that is negative, past
+    /// `u32`, an unknown effect or empty keep their defaults; unknown keys, such as the docks
+    /// of earlier versions, are passed over.
     ///
     /// # Panics
     ///
@@ -719,15 +667,12 @@ mod tests {
         let text = format!(
             "glow = true\nmotion = \"fast\"\nnav = 7\ntheme = \"{long}\"\n\
              page = \"device:\"\n\
-             [left]\nwidth = 0\nshown = \"closed\"\n[right]\nwidth = 100000\nshown = 1\n",
+             sidebar = 1\n[left]\nwidth = 0\nshown = \"closed\"\n",
             long = "a".repeat(65),
         );
         let prefs = parse(text.as_bytes()).unwrap();
         let defaults = Prefs::default();
-        assert_eq!(prefs.left.width, px(200.));
-        assert_eq!(prefs.left.shown, Shown::Closed);
-        assert_eq!(prefs.right.width, px(460.));
-        assert_eq!(prefs.right.shown, Shown::Open);
+        assert_eq!(prefs.sidebar, Shown::Open);
         assert_eq!(prefs.motion, Motion::Full);
         assert_eq!(prefs.theme, "Dark");
         assert_eq!(prefs.page, defaults.page);
@@ -742,8 +687,8 @@ mod tests {
             .unwrap();
             assert_eq!(read.page, defaults.page, "{page}");
         }
-        let float = parse(b"[left]\nwidth = 250.5\n").unwrap();
-        assert_eq!(float.left.width, defaults.left.width);
+        let folded = parse(b"sidebar = \"closed\"\n").unwrap();
+        assert_eq!(folded.sidebar, Shown::Closed);
     }
 
     /// Checks a window place: one off every display, or with a part missing, is not kept; one
@@ -1023,6 +968,7 @@ mod tests {
             at(Doc::Effect(EffectKind::ColourCycle), Pick::All),
             at(Doc::Layout, Pick::All),
             at(Doc::Effects, Pick::All),
+            at(Doc::Profiles, Pick::All),
         ] {
             assert_eq!(doc_of(&doc_word(spot)), Some(spot));
         }

@@ -2,10 +2,9 @@
 //! does.
 //!
 //! The command palette lists it, the shortcuts are matched against it, the device menu shows a
-//! device's own actions from it, and the titlebar's page and panel buttons, the app menu and
-//! their tooltips read their words and key caps from it.
+//! device's own actions from it, and the app menu reads its words and key hints from it.
 //!
-//! The page and panel actions are built from the navigation entries and the panel sides, and
+//! The page actions are built from the navigation entries, and
 //! the rest from the devices, effects, themes and profiles on offer, so adding one of those
 //! adds its action with no list to keep. The app's own commands, the variants with no value,
 //! are listed once, in [`Action::plain`]; a test matches every variant, so a new one cannot
@@ -16,13 +15,12 @@ use aurion_proto::{Device, DeviceId};
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, ClipboardItem, Context, Keystroke, SharedString, Window};
 
-use crate::app::{Choice, Lights, Motion, Shown, Side};
+use crate::app::{Choice, Lights, Motion};
 use crate::kit::menu::Anchor;
 use crate::model::{self, kind_icon};
 use crate::nav::Nav;
 use crate::palette::{Base, SYSTEM, ThemeId};
 use crate::profiles::ProfileId;
-use crate::selection::Selection;
 use crate::settings::Category;
 use crate::workspace::Row;
 
@@ -31,8 +29,8 @@ use crate::workspace::Row;
 pub(crate) enum Action {
     /// Shows a navigation entry's page.
     Go(Nav),
-    /// Opens or closes the dock on a side.
-    Toggle(Side),
+    /// Fold the sidebar away or open it.
+    Sidebar,
     /// Opens the command palette.
     Palette,
     /// Opens the settings window, or brings it to the front.
@@ -64,13 +62,13 @@ impl Action {
     /// shown.
     pub(crate) const fn keys(self) -> &'static [&'static str] {
         match self {
-            Self::Go(Nav::Devices) => &["Ctrl+1"],
+            Self::Go(Nav::Lights) => &["Ctrl+1"],
             Self::Go(Nav::Effects) => &["Ctrl+2"],
-            Self::Go(Nav::Layout) => &["Ctrl+3"],
+            Self::Go(Nav::Profiles) => &["Ctrl+3"],
+            Self::Go(Nav::Layout) => &["Ctrl+4"],
             Self::Settings => &["Ctrl+,"],
-            Self::Toggle(Side::Left) => &["Ctrl+B"],
-            Self::Toggle(Side::Right) => &["Ctrl+Alt+B"],
-            Self::Palette => &["Ctrl+Shift+P", "Ctrl+K"],
+            Self::Sidebar => &["Ctrl+B"],
+            Self::Palette => &["Ctrl+K", "Ctrl+Shift+P"],
             Self::Select(_)
             | Self::Counts(_)
             | Self::CopyUsb(_)
@@ -81,33 +79,6 @@ impl Action {
             | Self::About
             | Self::Motion
             | Self::ProfileMenu => &[],
-        }
-    }
-
-    /// Returns whether the action's button shows in the selected tone while `lit` holds: a
-    /// page while it is shown, a panel, popover or window while it is open, reduced
-    /// animation while it is on; the rest never.
-    pub(crate) fn state(self, lit: Lit) -> Selection {
-        let open = |shown: Shown| Selection::of(&shown, &Shown::Open);
-        match self {
-            Self::Go(nav) => Selection::of(&nav, &lit.nav),
-            Self::Toggle(Side::Left) => open(lit.left),
-            Self::Toggle(Side::Right) => open(lit.right),
-            Self::Palette => open(lit.finder),
-            Self::ProfileMenu => open(lit.profile_menu),
-            Self::Settings => match lit.settings {
-                Some(Category::Appearance | Category::General) => Selection::Selected,
-                Some(Category::About) | None => Selection::Unselected,
-            },
-            Self::About => Selection::of(&lit.settings, &Some(Category::About)),
-            Self::Motion => Selection::of(&lit.motion, &Motion::Reduced),
-            Self::Quit
-            | Self::Theme(_)
-            | Self::Profile(_)
-            | Self::Effect(_)
-            | Self::Select(_)
-            | Self::CopyUsb(_)
-            | Self::Counts(_) => Selection::Unselected,
         }
     }
 
@@ -128,18 +99,15 @@ impl Action {
     /// Returns every action that acts on no one device, effect, theme or profile: each page,
     /// each panel and the app's own commands, quitting last.
     fn plain() -> impl Iterator<Item = Self> {
-        Nav::VARIANTS
-            .iter()
-            .map(|nav| Self::Go(*nav))
-            .chain(Side::VARIANTS.iter().map(|side| Self::Toggle(*side)))
-            .chain([
-                Self::Palette,
-                Self::Settings,
-                Self::About,
-                Self::Motion,
-                Self::ProfileMenu,
-                Self::Quit,
-            ])
+        Nav::VARIANTS.iter().map(|nav| Self::Go(*nav)).chain([
+            Self::Sidebar,
+            Self::Palette,
+            Self::Settings,
+            Self::About,
+            Self::Motion,
+            Self::ProfileMenu,
+            Self::Quit,
+        ])
     }
 
     /// Returns the actions that have shortcuts: those of [`Action::plain`] whose
@@ -157,19 +125,18 @@ impl Action {
     pub(crate) fn icon(self) -> IconName {
         match self {
             Self::Go(nav) => nav.icon(),
-            Self::Toggle(Side::Left) => IconName::PanelLeft,
-            Self::Toggle(Side::Right) => IconName::PanelRight,
+            Self::Sidebar => IconName::PanelLeft,
             Self::Palette => IconName::Search,
             Self::Settings => IconName::Settings,
             Self::About => IconName::Info,
-            Self::Motion => IconName::Pause,
-            Self::Select(_) => Nav::Devices.icon(),
-            Self::Counts(_) => IconName::Settings2,
+            Self::Motion => IconName::ZapOff,
+            Self::Select(_) => Nav::Lights.icon(),
+            Self::Counts(_) => IconName::CircuitBoard,
             Self::CopyUsb(_) => IconName::Copy,
             Self::Effect(_) => Nav::Effects.icon(),
-            Self::Theme(_) => IconName::Contrast,
+            Self::Theme(_) => IconName::Sun,
             Self::Profile(_) | Self::ProfileMenu => IconName::Layers,
-            Self::Quit => IconName::Close,
+            Self::Quit => IconName::LogOut,
         }
     }
 
@@ -177,10 +144,9 @@ impl Action {
     pub(crate) fn label(self, screen: &Lights, cx: &App) -> Option<String> {
         Some(match self {
             Self::Go(nav) => format!("Go to {}", nav.name()),
-            Self::Toggle(Side::Left) => "Toggle sidebar".to_owned(),
-            Self::Toggle(Side::Right) => "Toggle lighting dock".to_owned(),
-            Self::Palette => "Open the command palette".to_owned(),
-            Self::Settings => "Open settings".to_owned(),
+            Self::Sidebar => "Toggle sidebar".to_owned(),
+            Self::Palette => "Command palette".to_owned(),
+            Self::Settings => "Settings".to_owned(),
             Self::About => "About Aurion".to_owned(),
             Self::Motion => motion_label(screen.motion).to_owned(),
             Self::ProfileMenu => "Profile actions".to_owned(),
@@ -193,7 +159,7 @@ impl Action {
             Self::Effect(effect) => format!("Set effect: {}", effect.name()),
             Self::Theme(Choice::System) => format!("Theme: {SYSTEM}"),
             Self::Theme(Choice::Theme(id)) => format!("Theme: {}", screen.themes.get(id)?.name),
-            Self::Profile(id) => format!("Profile: {}", screen.shelf.get(id)?.name),
+            Self::Profile(id) => format!("Switch profile: {}", screen.shelf.get(id)?.name),
             Self::Quit => "Quit Aurion".to_owned(),
         })
     }
@@ -207,7 +173,7 @@ impl Action {
                 .get(id)
                 .map_or_else(|| self.icon(), |device| kind_icon(device.kind)),
             Self::Go(_)
-            | Self::Toggle(_)
+            | Self::Sidebar
             | Self::Palette
             | Self::Settings
             | Self::About
@@ -233,7 +199,7 @@ impl Action {
     ) {
         match self {
             Self::Go(nav) => lights.go_to(nav, cx),
-            Self::Toggle(side) => lights.toggle_dock(side, cx),
+            Self::Sidebar => lights.toggle_sidebar(cx),
             Self::Palette => lights.open_finder(window, cx),
             Self::Settings => lights.open_settings(cx),
             Self::About => {
@@ -277,25 +243,6 @@ const fn motion_label(motion: Motion) -> &'static str {
         Motion::Full => "Reduce LED animation",
         Motion::Reduced => "Restore full LED animation",
     }
-}
-
-/// What the buttons of the strips show as on: where the user is and what is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Lit {
-    /// The navigation entry of the page shown.
-    pub(crate) nav: Nav,
-    /// Whether the sidebar shows.
-    pub(crate) left: Shown,
-    /// Whether the inspector shows.
-    pub(crate) right: Shown,
-    /// Whether the command palette is open.
-    pub(crate) finder: Shown,
-    /// Whether the profile menu is open.
-    pub(crate) profile_menu: Shown,
-    /// The settings window's category while it is open.
-    pub(crate) settings: Option<Category>,
-    /// How the previews animate.
-    pub(crate) motion: Motion,
 }
 
 /// Returns the plain name of device `id`, or `None` when it is gone.
@@ -404,8 +351,8 @@ pub(crate) fn score(label: &str, query: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    /// Checks the shortcuts: each page's and dock's, the palette's two, and a key with an
-    /// extra or a missing modifier running nothing.
+    /// Checks the shortcuts: each page's and the sidebar's, the palette's two, and a key with
+    /// an extra or a missing modifier running nothing.
     ///
     /// # Panics
     ///
@@ -413,12 +360,12 @@ mod tests {
     #[test]
     fn shortcuts_find_their_actions() {
         let key = |written: &'static str| Action::of_keystroke(&Keystroke::parse(written).unwrap());
-        assert_eq!(key("ctrl-1"), Some(Action::Go(Nav::Devices)));
-        assert_eq!(key("ctrl-3"), Some(Action::Go(Nav::Layout)));
+        assert_eq!(key("ctrl-1"), Some(Action::Go(Nav::Lights)));
+        assert_eq!(key("ctrl-3"), Some(Action::Go(Nav::Profiles)));
+        assert_eq!(key("ctrl-4"), Some(Action::Go(Nav::Layout)));
         assert_eq!(key("ctrl-,"), Some(Action::Settings));
-        assert_eq!(key("ctrl-4"), None);
-        assert_eq!(key("ctrl-b"), Some(Action::Toggle(Side::Left)));
-        assert_eq!(key("ctrl-alt-b"), Some(Action::Toggle(Side::Right)));
+        assert_eq!(key("ctrl-b"), Some(Action::Sidebar));
+        assert_eq!(key("ctrl-alt-b"), None);
         assert_eq!(key("ctrl-shift-p"), Some(Action::Palette));
         assert_eq!(key("ctrl-k"), Some(Action::Palette));
         assert_eq!(key("ctrl-p"), None);
@@ -444,7 +391,8 @@ mod tests {
                 "{keys}"
             );
         }
-        assert_eq!(Action::Go(Nav::Layout).shortcut(), Some("Ctrl+3"));
+        assert_eq!(Action::Go(Nav::Layout).shortcut(), Some("Ctrl+4"));
+        assert_eq!(Action::Palette.shortcut(), Some("Ctrl+K"));
         assert_eq!(Action::Effect(EffectKind::Wave).shortcut(), None);
     }
 
@@ -461,7 +409,7 @@ mod tests {
         let plain: Vec<Action> = Action::plain().collect();
         let examples = [
             Action::Go(Nav::Effects),
-            Action::Toggle(Side::Right),
+            Action::Sidebar,
             Action::Palette,
             Action::Settings,
             Action::About,
@@ -477,7 +425,7 @@ mod tests {
         for action in examples {
             let listed = match action {
                 Action::Go(_)
-                | Action::Toggle(_)
+                | Action::Sidebar
                 | Action::Palette
                 | Action::Settings
                 | Action::About
@@ -493,7 +441,7 @@ mod tests {
             };
             assert_eq!(plain.contains(&action), listed, "{action:?}");
         }
-        assert_eq!(plain.len(), Nav::VARIANTS.len() + Side::VARIANTS.len() + 6);
+        assert_eq!(plain.len(), Nav::VARIANTS.len() + 7);
     }
 
     /// Checks that every action with a shortcut is found by each of its shortcuts.
@@ -575,66 +523,6 @@ mod tests {
         assert_eq!(motion_label(Motion::Reduced), "Restore full LED animation");
     }
 
-    /// Checks which buttons show as on: the page shown, open panels and popovers, the settings
-    /// window split between Settings and About by its category, and reduced animation.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn buttons_light_for_what_is_open() {
-        let lit = Lit {
-            nav: Nav::Effects,
-            left: Shown::Open,
-            right: Shown::Closed,
-            finder: Shown::Closed,
-            profile_menu: Shown::Open,
-            settings: Some(Category::About),
-            motion: Motion::Reduced,
-        };
-        let on: Vec<Action> = [
-            Action::Go(Nav::Devices),
-            Action::Go(Nav::Effects),
-            Action::Toggle(Side::Left),
-            Action::Toggle(Side::Right),
-            Action::Palette,
-            Action::ProfileMenu,
-            Action::Settings,
-            Action::About,
-            Action::Motion,
-            Action::Quit,
-        ]
-        .into_iter()
-        .filter(|action| action.state(lit).is_selected())
-        .collect();
-        assert_eq!(
-            on,
-            [
-                Action::Go(Nav::Effects),
-                Action::Toggle(Side::Left),
-                Action::ProfileMenu,
-                Action::About,
-                Action::Motion
-            ]
-        );
-        let general = Lit {
-            settings: Some(Category::General),
-            ..lit
-        };
-        assert!(Action::Settings.state(general).is_selected());
-        let appearance = Lit {
-            settings: Some(Category::Appearance),
-            ..lit
-        };
-        assert!(Action::Settings.state(appearance).is_selected());
-        let closed = Lit {
-            settings: None,
-            ..lit
-        };
-        assert!(!Action::Settings.state(closed).is_selected());
-        assert!(!Action::About.state(general).is_selected());
-    }
-
     /// Checks the fuzzy match: letters in order match, a word start and a run score more, and
     /// letters out of order or missing do not match.
     ///
@@ -645,7 +533,7 @@ mod tests {
     fn queries_match_letters_in_order() {
         assert_eq!(score("Set effect: Rainbow", "rain"), Some(24));
         assert_eq!(score("Toggle sidebar", "ts"), Some(18));
-        assert!(score("Go to Layout", "lay") > score("Toggle lighting dock", "lay"));
+        assert!(score("Go to Layout", "lay") > score("Toggle sidebar", "lay"));
         assert_eq!(score("Theme: Light", "thx"), None);
         assert_eq!(score("Go to Effects", "sg"), None);
         assert_eq!(score("Anything", ""), Some(0));

@@ -1,15 +1,15 @@
-//! The dither art the app shows: on the stage while no device is connected, and at the top of
+//! The dither art the app shows: over the card while no device is connected, and at the top of
 //! the settings window's About.
 //!
-//! Each picture is a bundled PNG of whole-pixel dots, decoded once and laid out at its own size
-//! in logical pixels, so at 100% display scale every dot is one device pixel; on a display
-//! scaled past that, the window scales the picture with everything else and its dots soften.
+//! Each picture is a bundled PNG of whole-pixel white dots on a transparent ground, decoded
+//! once. The empty card's is laid out at half its size, so on a display at twice the scale
+//! every dot is one device pixel; the About banner at its own size, cropped by its frame.
 
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Image, ImageFormat};
 
-/// The empty stage's picture: rings swept by a scan, [`EMPTY_SIDE`] px square.
+/// The empty card's picture: rings swept by a scan, [`EMPTY_SIZE`] px square.
 static EMPTY: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
@@ -21,17 +21,16 @@ static EMPTY: LazyLock<Arc<Image>> = LazyLock::new(|| {
 static ABOUT: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
-        include_bytes!("../assets/art/hero-banner.png").to_vec(),
+        include_bytes!("../assets/art/ring-banner.png").to_vec(),
     ))
 });
 
-/// The empty stage picture's side, in pixels: small enough that it and the stage's padding fit
-/// the stage at the minimum window with both panels open.
-pub(crate) const EMPTY_SIDE: f32 = 428.;
+/// The empty card's picture's side, in pixels; it is shown at half that.
+pub(crate) const EMPTY_SIZE: f32 = 480.;
 /// The About banner's size, in pixels.
 pub(crate) const ABOUT_SIZE: (f32, f32) = (960., 320.);
 
-/// Returns the empty stage's picture.
+/// Returns the empty card's picture.
 pub(crate) fn empty() -> Arc<Image> {
     Arc::clone(&EMPTY)
 }
@@ -53,24 +52,23 @@ mod tests {
         (word(16), word(20))
     }
 
-    /// Checks that the bundled pictures are the sizes the views lay them out at, so none is
-    /// scaled at 100% display scale.
+    /// Checks that the bundled pictures are the sizes the views lay them out by.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_pictures_are_shown_at_their_own_size() {
+    fn the_pictures_are_the_sizes_laid_out() {
         let real = |(width, height): (u32, u32)| {
             let side = |value: u32| f32::from(u16::try_from(value).unwrap());
             (side(width), side(height))
         };
         assert_eq!(
             real(png_size(include_bytes!("../assets/art/empty-panel.png"))),
-            (EMPTY_SIDE, EMPTY_SIDE)
+            (EMPTY_SIZE, EMPTY_SIZE)
         );
         assert_eq!(
-            real(png_size(include_bytes!("../assets/art/hero-banner.png"))),
+            real(png_size(include_bytes!("../assets/art/ring-banner.png"))),
             ABOUT_SIZE
         );
     }

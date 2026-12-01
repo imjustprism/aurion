@@ -1,12 +1,10 @@
-//! The switch: a 28 by 16 px track whose knob sits right, on the accent, when it is on.
+//! The switch: a 28 by 16 px track whose knob sits right, on the text colour, when it is on.
 
-use aurion_core::Rgb8;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{App, InteractiveElement as _, ParentElement as _, Pixels, Styled as _, div, px};
 
-use crate::colour;
-use crate::palette::pal;
+use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
 use crate::theme;
 
@@ -18,13 +16,7 @@ const SWITCH_HEIGHT: Pixels = px(16.);
 const SWITCH_INSET: Pixels = px(3.);
 
 /// Returns a switch named `name`, on when `state` is selected; the caller adds what it does.
-pub(crate) fn switch(
-    id: &'static str,
-    name: &'static str,
-    state: Selection,
-    accent: Rgb8,
-    cx: &App,
-) -> Button {
+pub(crate) fn switch(id: &'static str, name: &'static str, state: Selection, cx: &App) -> Button {
     let on = state.is_selected();
     let knob = SWITCH_HEIGHT - SWITCH_INSET * 2.;
     Button::new(id)
@@ -41,12 +33,12 @@ pub(crate) fn switch(
             if on {
                 switch
                     .justify_end()
-                    .bg(colour::to_hsla(accent))
-                    .border_color(colour::to_hsla(accent))
+                    .bg(pal(cx).text)
+                    .border_color(pal(cx).text)
             } else {
                 switch
                     .justify_start()
-                    .bg(pal(cx).field)
+                    .bg(fill(pal(cx), Fill::Control))
                     .border_color(pal(cx).control)
             }
         })

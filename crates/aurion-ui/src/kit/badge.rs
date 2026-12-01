@@ -49,7 +49,7 @@ pub(crate) fn badge(badge: Badge, text: impl Into<SharedString>, cx: &App) -> Di
         .flex_shrink_0()
         .items_center()
         .h(theme::BADGE)
-        .px(theme::SPACE_6)
+        .px(theme::SPACE_8)
         .rounded(theme::RADIUS_SMALL)
         .bg(fill)
         .text_color(ink)

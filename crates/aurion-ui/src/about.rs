@@ -96,7 +96,7 @@ pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
                     div()
                         .flex()
                         .items_center()
-                        .gap(theme::GUTTER)
+                        .gap(theme::SPACE_16)
                         .child(tile)
                         .child(Face::Display.apply(div(), cx).child("Aurion")),
                 )

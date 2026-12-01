@@ -1,56 +1,150 @@
-//! The Lighting dock's parameter controls, rendered for any effect from its descriptors alone.
+//! An effect's control rows, rendered for any effect from its descriptors alone: each row its
+//! label in a 112 px column, its control in a 244 px column and its value 16 px after it.
 //!
-//! A second colour gets a swatch row, each step parameter a slider with its value, and the
-//! direction a segmented control. The main colour has the ring, in [`crate::right`].
+//! The main colour gets the presets and the hex field, any other colour a row of presets, each
+//! step parameter a slider with its value, the direction a select, and what the effect runs
+//! across a segmented control; brightness has a row of its own.
 
 use aurion_core::{
-    Direction, EffectKind, EffectParams, Param, ParamSpec, RunAcross, VariantArray as _,
+    Direction, EffectKind, EffectParams, Param, ParamSpec, Rgb8, RunAcross, VariantArray as _,
 };
+use aurion_proto::Brightness;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, Window, div,
 };
 
 use crate::app::Lights;
+use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{labelled, wired};
-use crate::kit::slider::slider;
+use crate::kit::slider::{Slide, slider};
 use crate::kit::swatch::swatch;
 use crate::model::Shared;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
-/// The width of a parameter row's label, so the controls after it line up, as K6 draws it.
-const LABEL_WIDTH: f32 = 84.;
-/// The width of a slider's value: room for `100 %` and `Mixed` in tabular figures, so every
-/// slider in the dock ends on one edge.
-const VALUE_WIDTH: f32 = 44.;
+/// What a preset does when chosen: sets a colour on the lights shown.
+type Pick = fn(&mut Lights, Rgb8, &mut Window, &mut Context<'_, Lights>);
 
-/// Returns one parameter row: `label` in its column, then `control` taking the rest.
-pub(crate) fn row(label: &'static str, control: impl IntoElement, cx: &Context<'_, Lights>) -> Div {
+/// Returns one control row: `label` in its column, then `control` in its column, then `value`
+/// when there is one.
+pub(crate) fn row(
+    label: &'static str,
+    control: impl IntoElement,
+    value: Option<AnyElement>,
+    cx: &Context<'_, Lights>,
+) -> Div {
     div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_12)
-        .min_h(theme::FIELD)
-        .child(label_cell(label, cx))
-        .child(div().flex_1().min_w_0().child(control))
+        .min_h(theme::PARAM_ROW)
+        .child(
+            Face::Ui
+                .apply(div(), cx)
+                .flex_shrink_0()
+                .w(theme::LABEL_COLUMN)
+                .text_color(pal(cx).text_2)
+                .child(label),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .w(theme::CONTROL_COLUMN)
+                .child(control),
+        )
+        .children(value.map(|value| div().ml(theme::SPACE_16).child(value)))
 }
 
-/// Returns a parameter's label in its column: the second text colour, sentence case.
-fn label_cell(label: &'static str, cx: &Context<'_, Lights>) -> Div {
-    Face::Ui
+/// Returns a slider's value as its row shows it: the value face, quiet when the slider is
+/// fixed.
+fn value(words: SharedString, slide: Slide, cx: &Context<'_, Lights>) -> AnyElement {
+    let ink = match slide {
+        Slide::Free => pal(cx).text,
+        Slide::Fixed => pal(cx).text_3,
+    };
+    Face::Data
         .apply(div(), cx)
-        .flex_shrink_0()
-        .w(px(LABEL_WIDTH))
-        .text_color(pal(cx).text_2)
-        .child(label)
+        .whitespace_nowrap()
+        .text_color(ink)
+        .child(words)
+        .into_any_element()
 }
 
-/// Returns the swatches that set a colour other than the main one, under its label from
-/// `spec`; `None` when the screen has no swatch row for it.
+/// Returns the presets keyed `key` with `current` ringed, spread across the control column,
+/// each focused through its handle in `handles` and running `pick` with its colour.
+pub(crate) fn presets(
+    (key, current, handles): (&'static str, Rgb8, &[FocusHandle; 9]),
+    pick: Pick,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let swatches = theme::led_presets()
+        .into_iter()
+        .zip(handles)
+        .zip(0_u64..)
+        .map(|(((name, colour), focus), index)| {
+            let chosen = Selection::of(&current, &colour);
+            let element = ElementId::NamedInteger(key.into(), index);
+            swatch((element, name, colour), focus, chosen, cx).on_click(
+                cx.listener(move |this, _: &ClickEvent, win, cx| pick(this, colour, win, cx)),
+            )
+        });
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w(theme::CONTROL_COLUMN)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+            this.on_swatch_key(event, win, cx);
+        }))
+        .children(swatches)
+}
+
+/// Returns the hex field showing and setting the main colour.
+pub(crate) fn hex_field(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
+    div().child(text_input(
+        (&screen.hex, screen.hex_entry, Script::Hex),
+        theme::HEX_INPUT_WIDTH,
+        window,
+        cx,
+    ))
+}
+
+/// Returns the line saying the hex field's last entry was not a colour, while it was refused.
+pub(crate) fn hex_refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
+    (screen.hex_entry == Entry::Refused).then(|| {
+        Face::Small
+            .apply(div(), cx)
+            .text_color(pal(cx).red)
+            .child("Six hex digits, such as #FF7A1A.")
+    })
+}
+
+/// Returns the main colour's row: the presets across the control column and the hex field
+/// after it, with the refusal of a bad entry under them.
 pub(crate) fn colour_row(
+    (screen, current): (&Lights, Rgb8),
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let presets = presets(
+        ("colour", current, &screen.focus.swatches),
+        Lights::apply_colour,
+        cx,
+    );
+    let hex = hex_field(screen, window, cx).into_any_element();
+    div()
+        .flex()
+        .flex_col()
+        .child(row("Colour", presets, Some(hex), cx))
+        .children(hex_refusal(screen, cx).map(|line| line.ml(theme::LABEL_COLUMN)))
+}
+
+/// Returns the presets row of a colour other than the main one, labelled as `spec` says;
+/// `None` when the page has no swatches for it.
+fn other_colour(
     (screen, spec, params): (&Lights, &ParamSpec, &EffectParams),
     cx: &Context<'_, Lights>,
 ) -> Option<Div> {
@@ -60,81 +154,30 @@ pub(crate) fn colour_row(
         .colour_rows
         .iter()
         .find(|(row, _)| *row == id)?;
-    let current = params.get(id).colour()?;
+    let Param::Colour2(current) = params.get(id) else {
+        return None;
+    };
     let key: &'static str = id.into();
-    let swatches = theme::led_presets()
-        .into_iter()
-        .zip(handles)
-        .zip(0_u64..)
-        .filter_map(|(((name, colour), focus), index)| {
-            let param = Param::of_colour(id, colour)?;
-            let chosen = Selection::of(&current, &colour);
-            let element = ElementId::NamedInteger(key.into(), index);
-            Some(swatch((element, name, colour), focus, chosen, cx).on_click(
-                cx.listener(move |this, _: &ClickEvent, _, cx| this.set_param(param, cx)),
-            ))
-        });
-    let row = div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_6)
-        .child(Face::Small.apply(div(), cx).child(spec.label))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .justify_center()
-                .gap(theme::SPACE_2)
-                .children(swatches),
-        );
-    Some(row)
+    let presets = presets((key, current, handles), Lights::set_second_colour, cx);
+    Some(row(spec.label, presets, None, cx))
 }
 
-/// Returns a slider row: `label` in its column, then `slider`, then `value` right-aligned in
-/// its own column, so the label, slider ends and values of every slider row line up.
-pub(crate) fn slider_row(
-    label: &'static str,
-    slider: impl IntoElement,
-    value: SharedString,
-    cx: &Context<'_, Lights>,
-) -> Div {
-    let control = div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_12)
-        .child(div().flex_1().child(slider))
-        .child(
-            Face::Data
-                .apply(div(), cx)
-                .flex_shrink_0()
-                .w(px(VALUE_WIDTH))
-                .text_color(pal(cx).text)
-                .text_right()
-                .child(value),
-        );
-    row(label, control, cx)
-}
-
-/// Returns the slider row of step parameter `spec`, showing its value at the right.
+/// Returns the slider row of step parameter `spec`, its value after it.
 fn steps(
-    (screen, spec, value): (&Lights, &ParamSpec, u8),
+    (screen, spec, step): (&Lights, &ParamSpec, u8),
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Option<Div> {
-    let found = screen.steps.iter().find(|step| step.id == spec.id())?;
+    let found = screen.steps.iter().find(|each| each.id == spec.id())?;
     let control = slider(
         (&found.state, &found.focus),
         spec.label,
-        screen.accent,
+        Slide::Free,
         window,
         cx,
     );
-    Some(slider_row(
-        spec.label,
-        control,
-        value.to_string().into(),
-        cx,
-    ))
+    let shown = value(step.to_string().into(), Slide::Free, cx);
+    Some(row(spec.label, control, Some(shown), cx))
 }
 
 /// Returns the directions a select offers while the effect runs as `run` says: every one
@@ -182,7 +225,7 @@ fn direction(
         screen,
         cx,
     );
-    row(spec.label, control, cx)
+    row(spec.label, div().w_full().child(control), None, cx)
 }
 
 /// Returns the segmented row that runs the effect along each device or across the whole
@@ -203,28 +246,17 @@ fn run_across(chosen: Shared<RunAcross>, screen: &Lights, cx: &Context<'_, Light
         },
         (screen, cx),
     );
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_8)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .min_h(theme::FIELD)
-                .child(label_cell("Run across", cx)),
-        )
-        .child(control)
+    row("Run across", control.w_full(), None, cx)
 }
 
-/// Returns the option rows of `effect` with `params`: every step and direction parameter it
-/// declares, in its order, then what it runs across when where an LED sits changes it; `None`
-/// when it has none.
+/// Returns the rows of `effect` with `params` after its main colour: every other colour, step
+/// and direction it declares, in its order, then what it runs across when where an LED sits
+/// changes it.
 pub(crate) fn options(
     (screen, effect, params): (&Lights, EffectKind, &EffectParams),
     window: &Window,
     cx: &Context<'_, Lights>,
-) -> Option<AnyElement> {
+) -> Vec<Div> {
     let mut rows: Vec<Div> = effect
         .params()
         .iter()
@@ -234,20 +266,46 @@ pub(crate) fn options(
                 steps((screen, spec, step), window, cx)
             }
             Param::Direction(chosen) => Some(direction(spec, chosen, screen, cx)),
-            Param::Colour(_) | Param::Colour2(_) => None,
+            Param::Colour2(_) => other_colour((screen, spec, params), cx),
+            Param::Colour(_) => None,
         })
         .collect();
     if effect.spatial() {
         rows.push(run_across(screen.shown(cx).run, screen, cx));
     }
-    (!rows.is_empty()).then(|| {
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_4)
-            .children(rows)
-            .into_any_element()
-    })
+    rows
+}
+
+/// Returns a brightness as its row writes it: `80%`, as the design does.
+pub(crate) fn percent_words(percent: u8) -> String {
+    format!("{percent}%")
+}
+
+/// Returns the brightness row: its slider, `slide` saying whether this device can change it,
+/// and its value; "Mixed" while the devices differ.
+pub(crate) fn brightness(
+    (screen, shared, slide): (&Lights, Shared<Brightness>, Slide),
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let words: SharedString = match shared {
+        Shared::Same(level) => percent_words(level.percent()).into(),
+        Shared::Mixed => "Mixed".into(),
+        Shared::None => "\u{2014}".into(),
+    };
+    let control = div()
+        .w_full()
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+            this.on_brightness_key(event, win, cx);
+        }))
+        .child(slider(
+            (&screen.brightness, &screen.focus.brightness),
+            "Brightness",
+            slide,
+            window,
+            cx,
+        ));
+    row("Brightness", control, Some(value(words, slide, cx)), cx)
 }
 
 #[cfg(test)]
@@ -266,5 +324,16 @@ mod tests {
         let along = [Direction::Forward, Direction::Backward];
         assert_eq!(directions(Shared::Same(RunAcross::EachDevice)), along);
         assert_eq!(directions(Shared::Mixed), along);
+    }
+
+    /// Checks a percentage as its row writes it: the number and the sign, no space.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn percentages_are_written_as_the_design_does() {
+        assert_eq!(percent_words(100), "100%");
+        assert_eq!(percent_words(7), "7%");
     }
 }

@@ -1,10 +1,10 @@
 //! The workspace's own model, kept apart from the views so it can be tested: the page the
-//! centre shows, and the rows of the devices tree.
+//! card shows, and the rows of the sidebar's lights.
 
 use std::collections::HashSet;
 
 use aurion_core::EffectKind;
-use aurion_proto::{DeviceId, DeviceList};
+use aurion_proto::{Device, DeviceId, DeviceList, Status};
 
 use crate::model::Pick;
 use crate::nav::Nav;
@@ -13,12 +13,15 @@ use crate::nav::Nav;
 /// is, which the navigation's highlight is read from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Doc {
-    /// The stage of the lights the tree's selected row picks: All lights or one device.
+    /// The controls of the lights the sidebar's selected row picks: All lights, one device
+    /// or one of its units.
     Lights,
-    /// Every effect, each with a live preview.
+    /// The effects, the one the selected lights run chosen.
     Effects,
-    /// One effect's live preview.
+    /// The effects, `0` chosen.
     Effect(EffectKind),
+    /// The saved profiles.
+    Profiles,
     /// The layout canvas.
     Layout,
 }
@@ -40,7 +43,7 @@ impl Spot {
     pub(crate) const fn new(doc: Doc, pick: Pick) -> Self {
         let pick = match doc {
             Doc::Lights => pick,
-            Doc::Effects | Doc::Effect(_) | Doc::Layout => Pick::All,
+            Doc::Effects | Doc::Effect(_) | Doc::Profiles | Doc::Layout => Pick::All,
         };
         Self { doc, pick }
     }
@@ -60,8 +63,9 @@ impl Doc {
     /// Returns the navigation entry the page belongs to, the one its row highlights.
     pub(crate) const fn nav(self) -> Nav {
         match self {
-            Self::Lights => Nav::Devices,
+            Self::Lights => Nav::Lights,
             Self::Effects | Self::Effect(_) => Nav::Effects,
+            Self::Profiles => Nav::Profiles,
             Self::Layout => Nav::Layout,
         }
     }
@@ -70,8 +74,9 @@ impl Doc {
 /// Returns the page navigation entry `nav` shows.
 pub(crate) const fn page_of(nav: Nav) -> Doc {
     match nav {
-        Nav::Devices => Doc::Lights,
+        Nav::Lights => Doc::Lights,
         Nav::Effects => Doc::Effects,
+        Nav::Profiles => Doc::Profiles,
         Nav::Layout => Doc::Layout,
     }
 }
@@ -82,7 +87,7 @@ pub(crate) fn kept_on<T>(from: Doc, to: Doc, said: Option<T>) -> Option<T> {
     said.filter(|_| from == to)
 }
 
-/// A row of the devices tree.
+/// A row of the sidebar's lights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Row {
     /// The `All lights` root.
@@ -103,19 +108,25 @@ impl Row {
     }
 }
 
-/// Returns the rows of the devices tree for `list`, top to bottom, as the tree draws them.
+/// Returns the rows of the sidebar's lights for `list`, top to bottom, as the sidebar draws them.
 ///
-/// Each device comes with the zones of the `expanded` ones under it. All lights has no row;
-/// it is what nothing selected shows, and the arrows from it go to the first row.
+/// All lights, then each device with the units of the `expanded` ones under it; a device that
+/// is not ready to light shows none, since its units take no lighting yet.
 pub(crate) fn rows(list: &DeviceList, expanded: &HashSet<DeviceId>) -> Vec<Row> {
-    let mut rows = Vec::new();
+    let mut rows = vec![Row::All];
     for device in list.devices() {
         rows.push(Row::Device(device.id()));
-        if expanded.contains(&device.id()) {
+        if units_shown(device, expanded) {
             rows.extend((0..device.zones().len()).map(|index| Row::Zone(device.id(), index)));
         }
     }
     rows
+}
+
+/// Returns whether the sidebar shows `device`'s units: while it is `expanded` and ready to
+/// light.
+pub(crate) fn units_shown(device: &Device, expanded: &HashSet<DeviceId>) -> bool {
+    expanded.contains(&device.id()) && device.status() == Status::Ready
 }
 
 /// Returns the row one above (`up`) or below the row `at` in `rows`, staying put at the ends;
@@ -166,8 +177,9 @@ mod tests {
     /// When the check fails.
     #[test]
     fn each_entry_shows_its_page() {
-        assert_eq!(page_of(Nav::Devices), Doc::Lights);
+        assert_eq!(page_of(Nav::Lights), Doc::Lights);
         assert_eq!(page_of(Nav::Effects), Doc::Effects);
+        assert_eq!(page_of(Nav::Profiles), Doc::Profiles);
         assert_eq!(page_of(Nav::Layout), Doc::Layout);
         for nav in <Nav as strum::VariantArray>::VARIANTS {
             assert_eq!(page_of(*nav).nav(), *nav);
@@ -197,38 +209,40 @@ mod tests {
     }
 
     /// Checks that each page's navigation entry follows from the page alone: the lights under
-    /// Devices, an effect's page under Effects.
+    /// All lights, an effect's page under Effects.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn the_page_names_its_navigation_entry() {
-        assert_eq!(Doc::Lights.nav(), Nav::Devices);
+        assert_eq!(Doc::Lights.nav(), Nav::Lights);
+        assert_eq!(Doc::Profiles.nav(), Nav::Profiles);
         assert_eq!(Doc::Effects.nav(), Nav::Effects);
         assert_eq!(Doc::Effect(EffectKind::Wave).nav(), Nav::Effects);
         assert_eq!(Doc::Layout.nav(), Nav::Layout);
     }
 
-    /// Checks the tree's rows: zones show only under an expanded device, and the arrows stop
-    /// at the ends.
+    /// Checks the sidebar's rows: All lights first, units only under an expanded device that
+    /// is ready, never under one waiting for counts or lost, and the arrows stop at the ends.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
     fn tree_rows_follow_expansion() {
-        let list = crate::sample::devices().unwrap();
+        let mut list = crate::sample::devices().unwrap();
         let hub = DeviceId::new(1);
         let closed = rows(&list, &HashSet::new());
-        assert_eq!(closed.len(), 3);
-        assert_eq!(closed[0], Row::Device(hub));
+        assert_eq!(closed.len(), 4);
+        assert_eq!(closed[..2], [Row::All, Row::Device(hub)]);
+        let board = DeviceId::new(2);
+        assert_eq!(rows(&list, &HashSet::from([board])).len(), 4);
         let open = rows(&list, &HashSet::from([hub]));
-        assert_eq!(open[0], Row::Device(hub));
-        assert_eq!(open.get(1), Some(&Row::Zone(hub, 0)));
-        assert_eq!(open.len(), 7);
-        assert_eq!(step(&open, Row::All, Direction::Up), Row::Device(hub));
-        assert_eq!(step(&open, Row::All, Direction::Down), Row::Zone(hub, 0));
+        assert_eq!(open.get(2), Some(&Row::Zone(hub, 0)));
+        assert_eq!(open.len(), 8);
+        assert_eq!(step(&open, Row::All, Direction::Up), Row::All);
+        assert_eq!(step(&open, Row::All, Direction::Down), Row::Device(hub));
         assert_eq!(
             step(&open, Row::Device(hub), Direction::Down),
             Row::Zone(hub, 0)
@@ -238,5 +252,20 @@ mod tests {
             Row::Device(DeviceId::new(3))
         );
         assert_eq!(Row::Zone(hub, 2).pick(), Pick::Device(hub));
+        let faulted = Device::new(
+            hub,
+            "UNI HUB SL-Infinity".to_owned(),
+            "Lian Li".to_owned(),
+            aurion_proto::DeviceKind::FanHub,
+            aurion_proto::Control::Faulted {
+                fault: aurion_proto::Fault::Lost,
+                lighting: aurion_proto::Lighting::of(EffectKind::Solid),
+            },
+        );
+        list = DeviceList::new(vec![faulted]).unwrap();
+        assert_eq!(
+            rows(&list, &HashSet::from([hub])),
+            [Row::All, Row::Device(hub)]
+        );
     }
 }

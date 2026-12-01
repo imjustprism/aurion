@@ -1,44 +1,40 @@
 //! The app's root view and its state.
 //!
-//! The window: the titlebar, the sidebar with the navigation and the devices list, the centre
-//! showing one page under its header, and the right "Lighting" inspector.
-//! This view owns the page shown and the list's selection, the docks, the state of the lighting controls
-//! and the layout drag, and shares the in-memory model with the live layer of [`crate::live`],
-//! which paints the LEDs. It is drawn as a cached view: it rebuilds only when its state changes.
+//! The window: the titlebar, the sidebar on the window's frame, and beside it the content card
+//! showing one page. This view owns the page shown and the sidebar's selection, the sidebar's
+//! fold, the state of the lighting controls and the layout drag, and shares the in-memory
+//! model with the live layer of [`crate::live`], which paints the LEDs. It is drawn as a cached
+//! view: it rebuilds only when its state changes.
 
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aurion_core::{ParamId, Rgb8, RoomPoint};
+use aurion_core::{ParamId, RoomPoint};
 use aurion_proto::{
-    Change, Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status,
+    Change, Command, CommandError, Device, DeviceId, DeviceList, ProtoError, Status, Target,
 };
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent,
-    ParentElement as _, Pixels, Point, Render, ScrollHandle, Styled as _, Subscription, Window,
-    WindowAppearance, div, px,
+    AnyWindowHandle, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, Render, Styled as _, Subscription, Window, WindowAppearance, div,
 };
 
-use crate::actions::{Action, Lit};
+use crate::actions::Action;
 use crate::chooser::{self, Chooser};
-use crate::colour;
 use crate::fade::{DOCK_FADE, Fades, Surface, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
 use crate::kit::menu::{Anchor, Dismissed};
-use crate::kit::select::{Look, SelectState};
+use crate::kit::select::SelectState;
 use crate::lighting::{colour_params, level, percent, step_params, swatch_step};
 use crate::live::{self, Board};
 use crate::material::{self, Material, Transparency};
-use crate::model::{self, Accent, Pick, Shared};
+use crate::model::{Pick, Shared};
 use crate::nav::Nav;
 use crate::pages::layout::{self, units};
 use crate::palette::{self, Palette, ThemeId, Themes, pal};
@@ -104,26 +100,6 @@ pub(crate) struct Boot {
     pub(crate) transitions: Transitions,
 }
 
-/// Where the Lighting dock's changes go while a device is selected; [`VariantArray::VARIANTS`]
-/// lists them in the order the "Apply to" select does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
-pub(crate) enum ApplyTo {
-    /// The selected device.
-    ThisDevice,
-    /// Every device that is ready to light.
-    AllDevices,
-}
-
-impl ApplyTo {
-    /// Returns the choice's words in the "Apply to" select.
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::ThisDevice => "This device",
-            Self::AllDevices => "All devices",
-        }
-    }
-}
-
 /// The selects' states.
 pub(crate) struct Selects {
     /// The theme choice in Settings.
@@ -132,13 +108,11 @@ pub(crate) struct Selects {
     pub(crate) material: SelectState,
     /// The transparency choice in Settings.
     pub(crate) transparency: SelectState,
-    /// The Lighting dock's "Apply to" target.
-    pub(crate) apply: SelectState,
-    /// The effect choice in the Lighting dock, and on the kit page.
+    /// Where the Effects page sets its effect.
+    pub(crate) use_on: SelectState,
+    /// The effect choice on the kit page.
     pub(crate) effect: SelectState,
-    /// The profile chooser in the titlebar.
-    pub(crate) profile: SelectState,
-    /// The direction choice in the Lighting dock.
+    /// The direction choice among an effect's controls.
     pub(crate) direction: SelectState,
 }
 
@@ -150,30 +124,21 @@ impl Selects {
             theme: state(),
             material: state(),
             transparency: state(),
-            apply: state(),
+            use_on: state(),
             effect: state(),
-            profile: state().look(Look::Row(gpui_kit::assets::IconName::Layers)),
             direction: state(),
         }
     }
 }
 
-/// A side of the window with a dock; [`VariantArray::VARIANTS`] lists them left first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
-pub(crate) enum Side {
-    /// The left dock.
-    Left,
-    /// The right dock.
-    Right,
-}
-
-/// Whether a dock shows; its `&'static str` is the word the preference file writes for it.
+/// Whether the sidebar shows; its `&'static str` is the word the preference file writes for
+/// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
 #[strum(serialize_all = "snake_case")]
 pub(crate) enum Shown {
-    /// The dock shows.
+    /// It shows.
     Open,
-    /// The dock is hidden.
+    /// It is folded away.
     Closed,
 }
 
@@ -183,36 +148,6 @@ impl Shown {
         match self {
             Self::Open => Self::Closed,
             Self::Closed => Self::Open,
-        }
-    }
-}
-
-/// A dock's state: whether it shows, and its width.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Dock {
-    /// Whether it shows.
-    pub(crate) shown: Shown,
-    /// Its width while it shows.
-    pub(crate) width: Pixels,
-}
-
-/// The tab of the right dock; its `&'static str` is the word the preference file writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-pub(crate) enum RightTab {
-    /// The effect, colour and brightness controls.
-    Lighting,
-    /// The selected device's facts.
-    Details,
-}
-
-impl RightTab {
-    /// Returns the tab's name in the dock's header, which shows them in
-    /// [`VariantArray::VARIANTS`] order.
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Lighting => "Lighting",
-            Self::Details => "Details",
         }
     }
 }
@@ -291,20 +226,12 @@ pub(crate) struct Lights {
     pub(crate) doc: Doc,
     /// Whether the page header shows the frame rate.
     pub(crate) fps: Fps,
-    /// The selected row of the devices tree; the right dock acts on it.
+    /// The selected row of the sidebar's lights; the lights page acts on it.
     pub(crate) row: Row,
-    /// The devices whose zones show in the tree.
+    /// The devices whose units show under them in the sidebar.
     pub(crate) expanded: HashSet<DeviceId>,
-    /// The left dock, and its fade between its rail and its width.
-    pub(crate) left: Panel,
-    /// The right dock, and its fade between hidden and its width.
-    pub(crate) right: Panel,
-    /// The right dock's tab.
-    pub(crate) right_tab: RightTab,
-    /// The dock divider being dragged.
-    resizing: Option<Side>,
-    /// The accent of this frame: the selected lights' colour, worked out each render.
-    pub(crate) accent: Rgb8,
+    /// The sidebar, and its fade between folded away and open.
+    pub(crate) sidebar: Panel,
     /// The themes on offer: the built-ins, then the user's.
     pub(crate) themes: Themes,
     /// The theme chosen; held in memory only until the service stores settings.
@@ -344,10 +271,10 @@ pub(crate) struct Lights {
     pub(crate) fades: Fades,
     /// What the window shows.
     pub(crate) page: Page,
-    /// Where the Lighting dock's changes go while a device is selected.
-    pub(crate) apply_to: ApplyTo,
     /// The selects' states.
     pub(crate) selects: Selects,
+    /// Where the Effects page's Apply sets its effect: every ready device or one.
+    pub(crate) use_on: Target,
     /// The last command the model refused, said in the page header until one is taken or the
     /// page changes.
     pub(crate) refusal: Option<CommandError>,
@@ -372,11 +299,6 @@ pub(crate) struct Lights {
     pub(crate) menu: Option<(DeviceId, Point<Pixels>)>,
     /// Whether the left button went down on the colour ring and is still held.
     pub(crate) ring: Press,
-    /// Where the stage is scrolled to, while its drawing is larger than it.
-    pub(crate) stage_scroll: ScrollHandle,
-    /// Where the stage's LED count form was laid out, while it is shown; a click there stays
-    /// with the form.
-    pub(crate) form_area: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The sliders, hex input, window visibility and appearance subscriptions, held for the
     /// app's life.
     _subscriptions: Vec<Subscription>,
@@ -501,11 +423,7 @@ impl Lights {
             doc: Doc::Lights,
             fps: boot.fps,
             row: Row::All,
-            left: Panel::settled(defaults.left, boot.transitions.length(DOCK_FADE)),
-            right: Panel::settled(defaults.right, boot.transitions.length(DOCK_FADE)),
-            right_tab: defaults.right_tab,
-            resizing: None,
-            accent: colour::from_rgba(palette::DARK.accent),
+            sidebar: Panel::settled(defaults.sidebar, boot.transitions.length(DOCK_FADE)),
             themes: boot.themes,
             choice: Choice::Theme(ThemeId::DEFAULT),
             focus,
@@ -525,12 +443,10 @@ impl Lights {
             clock: Duration::ZERO,
             fades: Fades::new(boot.transitions),
             page: boot.page,
-            apply_to: ApplyTo::ThisDevice,
             selects: Selects::new(cx),
+            use_on: Target::AllDevices,
             menu: None,
             ring: Press::Idle,
-            stage_scroll: ScrollHandle::new(),
-            form_area: Rc::default(),
             refusal: None,
             saver: Saver::new(boot.config.as_deref()),
             shelf: boot.shelf,
@@ -589,40 +505,17 @@ impl Lights {
         self.row.pick()
     }
 
-    /// Returns what the strips' buttons show as on.
-    pub(crate) fn lit(&self) -> Lit {
-        let open = |open: bool| if open { Shown::Open } else { Shown::Closed };
-        Lit {
-            nav: self.nav(),
-            left: self.left.shown(),
-            right: self.right.shown(),
-            finder: open(self.finder.is_some()),
-            profile_menu: open(self.chooser.menu.is_some()),
-            settings: self.settings.shown(),
-            motion: self.motion,
-        }
-    }
-
-    /// Returns the navigation entry the page shown belongs to, which its row highlights and
-    /// whose list the left dock shows.
+    /// Returns the navigation entry the page shown belongs to, which its row highlights.
     pub(crate) const fn nav(&self) -> Nav {
         self.doc.nav()
     }
 
-    /// Goes to navigation entry `nav`: shows its page (the selected lights, the effects or the
-    /// layout), opening the left dock from its rail for the devices and effects lists.
+    /// Goes to navigation entry `nav`: shows its page.
     pub(crate) fn go_to(&mut self, nav: Nav, cx: &mut Context<'_, Self>) {
-        let list = match nav {
-            Nav::Devices | Nav::Effects => Shown::Open,
-            Nav::Layout => self.left.shown(),
-        };
-        if self.left.shown() != list {
-            self.toggle_dock(Side::Left, cx);
-        }
         self.open_doc(page_of(nav), cx);
     }
 
-    /// Shows page `doc` in the centre.
+    /// Shows page `doc` in the card.
     pub(crate) fn open_doc(&mut self, doc: Doc, cx: &mut Context<'_, Self>) {
         self.show_page(doc);
         cx.notify();
@@ -636,11 +529,10 @@ impl Lights {
         self.doc = doc;
     }
 
-    /// Selects tree row `row`, shows its lights' stage, and its lighting in the right dock;
-    /// a device that needs setup opens the LED count form.
+    /// Selects sidebar row `row` and shows its lights' page; a device that needs setup opens
+    /// the LED count form.
     pub(crate) fn select(&mut self, row: Row, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.row = row;
-        self.apply_to = ApplyTo::ThisDevice;
         let pick = row.pick();
         self.show_page(Doc::Lights);
         let pending = match pick {
@@ -660,7 +552,7 @@ impl Lights {
         cx.notify();
     }
 
-    /// Toggles whether device `id`'s zones show in the tree.
+    /// Toggles whether device `id`'s units show under it in the sidebar.
     pub(crate) fn toggle(&mut self, id: DeviceId, cx: &mut Context<'_, Self>) {
         if !self.expanded.remove(&id) {
             self.expanded.insert(id);
@@ -668,77 +560,35 @@ impl Lights {
         cx.notify();
     }
 
-    /// Returns how long a dock takes to open or close: [`DOCK_FADE`], or nothing under
+    /// Returns how long the sidebar takes to open or close: [`DOCK_FADE`], or nothing under
     /// reduced motion.
     pub(crate) const fn dock_length(&self) -> Duration {
         self.fades.transitions().length(DOCK_FADE)
     }
 
-    /// Shows or hides the dock on `side`, fading it over its length; the left dock
-    /// closes to its rail.
-    fn show_dock(&mut self, side: Side, shown: Shown, cx: &mut Context<'_, Self>) {
+    /// Folds the sidebar away or opens it, fading over its length.
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<'_, Self>) {
         let now = cx.background_executor().now();
         let clock = now.saturating_duration_since(self.epoch);
-        let panel = match side {
-            Side::Left => &mut self.left,
-            Side::Right => &mut self.right,
-        };
-        panel.show(shown, clock);
+        self.chooser.fold();
+        self.sidebar.show(self.sidebar.shown().toggled(), clock);
         cx.notify();
     }
 
-    /// Opens or closes the dock on `side`.
-    pub(crate) fn toggle_dock(&mut self, side: Side, cx: &mut Context<'_, Self>) {
-        let shown = match side {
-            Side::Left => {
-                self.chooser.fold();
-                self.left.shown()
-            }
-            Side::Right => self.right.shown(),
-        };
-        self.show_dock(side, shown.toggled(), cx);
-    }
-
-    /// Shows `tab` in the right dock, opening the dock.
-    pub(crate) fn show_right_tab(&mut self, tab: RightTab, cx: &mut Context<'_, Self>) {
-        self.right_tab = tab;
-        self.show_dock(Side::Right, Shown::Open, cx);
-    }
-
-    /// Starts dragging the divider of the dock on `side`.
-    pub(crate) fn start_resize(&mut self, side: Side, cx: &mut Context<'_, Self>) {
-        self.resizing = Some(side);
-        cx.notify();
-    }
-
-    /// Follows the pointer at `x` while a divider or a layout device is dragged.
+    /// Follows the pointer while a layout device is dragged.
     fn on_move(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<'_, Self>) {
-        let x = f32::from(event.position.x);
-        match self.resizing {
-            Some(Side::Left) => {
-                let (_, least, most) = theme::LEFT_DOCK;
-                let width = x - f32::from(theme::FRAME + theme::HAIRLINE);
-                self.left.set_width(px(width.clamp(least, most).round()));
-                cx.notify();
-            }
-            Some(Side::Right) => {
-                let (_, least, most) = theme::RIGHT_DOCK;
-                let width = f32::from(window.viewport_size().width - theme::FRAME) - x;
-                self.right.set_width(px(width.clamp(least, most).round()));
-                cx.notify();
-            }
-            None => {
-                let space = self.model.read(cx).space();
-                let scale = layout::fit(centre::body(self, window), space).scale;
-                self.move_drag(event.position, scale, cx);
-            }
+        if self.drag.is_none() {
+            return;
         }
+        let space = self.model.read(cx).space();
+        let scale = layout::fit(centre::body(self, window), space).scale;
+        self.move_drag(event.position, scale, cx);
     }
 
-    /// Ends a divider or layout drag.
+    /// Ends a layout drag and a press on the colour ring.
     fn on_release(&mut self, cx: &mut Context<'_, Self>) {
         self.ring = Press::Idle;
-        if self.resizing.take().is_some() || self.drag.take().is_some() {
+        if self.drag.take().is_some() {
             cx.notify();
         }
     }
@@ -867,8 +717,8 @@ impl Lights {
         cx.stop_propagation();
     }
 
-    /// Handles the tree's keys: Up and Down move the selection, Right and Left expand and
-    /// collapse a device, and Left on a zone goes to its device.
+    /// Handles the sidebar's keys: Up and Down move the selection, Right and Left show and
+    /// hide a device's units, and Left on a unit goes to its device.
     pub(crate) fn on_tree_key(
         &mut self,
         event: &KeyDownEvent,
@@ -940,24 +790,15 @@ impl Render for Lights {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         live::clear(&self.live);
         let drawing = self.fades.draw_on(Surface::Main);
-        self.form_area.set(None);
         self.clock = cx
             .background_executor()
             .now()
             .saturating_duration_since(self.epoch);
-        let palette = *pal(cx);
-        self.accent = match model::accent(self.model.read(cx), self.pick()) {
-            Accent::Lit(colour) => {
-                palette::readable(colour, colour::from_rgba(palette.center), palette.base)
-            }
-            Accent::Many => colour::from_rgba(palette.text),
-            Accent::Unlit => colour::from_rgba(palette.accent),
-        };
         let root = div()
             .flex()
             .flex_col()
             .size_full()
-            .bg(material::at(pal(cx).window, self.alphas().frame))
+            .bg(material::at(pal(cx).window, self.frame_alpha()))
             .font_family(cx.theme().font_family.clone())
             .text_color(pal(cx).text)
             .on_key_down(
@@ -976,22 +817,14 @@ impl Render for Lights {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .mx(theme::FRAME)
-                    .mb(theme::FRAME)
-                    .rounded(theme::FRAME)
-                    .border(theme::HAIRLINE)
-                    .border_color(pal(cx).border)
-                    .bg(material::at(pal(cx).panel, self.alphas().container))
-                    .children(left::dock(self, cx))
-                    .child(centre::content(self, window, cx)),
+                    .children(left::sidebar(self, cx))
+                    .child(centre::card(self, window, cx)),
                 Page::Kit => gallery::page(self, window, cx),
             })
             .children(lists::device_menu(self, cx))
             .children(chooser::popovers(self, window, cx))
             .children(finder::finder(self, window, cx));
-        let moving = [self.left, self.right]
-            .iter()
-            .any(|panel| panel.moving(self.clock));
+        let moving = self.sidebar.moving(self.clock);
         if self.fades.take_moving(drawing) || moving {
             live::ask_frame(&self.live, crate::pace::FULL, window);
         }
@@ -1004,20 +837,6 @@ impl Render for Lights {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Checks the right dock's tabs and the "Apply to" choices: every one listed, in order,
-    /// with its words.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn dock_choices_are_listed_in_order() {
-        let tabs: Vec<&str> = RightTab::VARIANTS.iter().map(|tab| tab.name()).collect();
-        assert_eq!(tabs, ["Lighting", "Details"]);
-        let targets: Vec<&str> = ApplyTo::VARIANTS.iter().map(|to| to.name()).collect();
-        assert_eq!(targets, ["This device", "All devices"]);
-    }
 
     /// Checks what a slider event carries: a single value, never a range.
     ///

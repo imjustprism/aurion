@@ -248,14 +248,6 @@ impl SettingsState {
         self.window = None;
         self.query = None;
     }
-
-    /// Returns the category shown while the window is open, as far as the app has heard.
-    pub(crate) const fn shown(&self) -> Option<Category> {
-        match self.window {
-            Some(_) => Some(self.category),
-            None => None,
-        }
-    }
 }
 
 impl Default for SettingsState {
@@ -390,7 +382,7 @@ fn titlebar(cx: &App) -> Div {
         ))
         .child(window_button(
             WindowControlArea::Close,
-            IconName::Close,
+            IconName::X,
             "Close",
             cx,
         ))
@@ -491,7 +483,6 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
             "reduce-motion",
             "Reduce LED animation",
             Selection::of(&screen.motion, &Motion::Reduced),
-            screen.accent,
             cx,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_motion(cx)))
@@ -725,7 +716,7 @@ fn body(screen: &mut Lights, window: &mut Window, cx: &mut Context<'_, Lights>) 
         .flex()
         .flex_col()
         .size_full()
-        .bg(material::at(pal(cx).window, screen.alphas().frame))
+        .bg(material::at(pal(cx).window, screen.frame_alpha()))
         .child(titlebar(cx))
         .child(
             div()
@@ -810,8 +801,7 @@ mod tests {
         );
     }
 
-    /// Checks that closing the window forgets it and its search field, so the Settings and
-    /// About buttons no longer show it as open.
+    /// Checks that closing the window forgets it and its search field.
     ///
     /// # Panics
     ///
@@ -824,9 +814,8 @@ mod tests {
             query: None,
             clear: Clear::Kept,
         };
-        assert_eq!(state.shown(), Some(Category::About));
         state.forget();
-        assert_eq!(state.shown(), None);
+        assert!(state.window.is_none());
         assert!(state.query.is_none());
     }
 

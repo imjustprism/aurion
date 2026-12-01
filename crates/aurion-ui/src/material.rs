@@ -1,10 +1,10 @@
 //! The window's see-through look: which material shows behind it, and how much of it shows
-//! through the frame and the container.
+//! through the frame.
 //!
-//! Translucency is the window's alone: the frame and the container are painted in their
-//! colours at the alphas [`alphas`] gives, over the material Windows draws behind the window.
-//! Nothing inside the window is blurred, glows or fades. The app's own choice of both, and
-//! showing it on its windows, sit here too.
+//! Translucency is the window's alone: the frame, under the titlebar and the sidebar, is
+//! painted in its colour at the alpha [`frame`] gives, over the material Windows draws behind
+//! the window; the content card is solid. Nothing inside the window is blurred, glows or
+//! fades. The app's own choice of both, and showing it on its windows, sit here too.
 
 use gpui_kit::{Context, Rgba, Window, WindowBackgroundAppearance};
 
@@ -88,43 +88,16 @@ impl Transparency {
     }
 }
 
-/// The alphas the window's surfaces are painted at, 0 to 1.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Alphas {
-    /// The frame's: the titlebar and the rim round the container.
-    pub(crate) frame: f32,
-    /// The container's, painted over the frame.
-    pub(crate) container: f32,
-    /// The stage's, painted over the container.
-    pub(crate) stage: f32,
-}
-
-/// Returns the alphas of `material` shown at `transparency`.
+/// Returns the alpha, 0 to 1, the window's frame is painted at under `material`.
 ///
-/// They are solid when opaque; else the frame and the container are a little see-through, the
-/// container together with the frame under it 96.5, 94.5 or 92.5 percent solid, and the stage
-/// nearly solid.
-pub(crate) const fn alphas(material: Material, transparency: Transparency) -> Alphas {
-    let (frame, container) = match (material, transparency) {
-        (Material::Opaque, _) => (1., 1.),
-        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Subtle) => {
-            (0.90, 0.65)
-        }
-        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Default) => {
-            (0.85, 0.633_333)
-        }
-        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Strong) => {
-            (0.81, 0.605_263)
-        }
-    };
-    let stage = match material {
-        Material::Opaque => 1.,
-        Material::Blurred | Material::Transparent | Material::Mica => 0.96,
-    };
-    Alphas {
-        frame,
-        container,
-        stage,
+/// Solid when opaque, else 90, 85 or 81 percent as `transparency` says, so the sidebar on the
+/// frame lets the material through. The content card over it is solid.
+pub(crate) const fn frame(material: Material, transparency: Transparency) -> f32 {
+    match (material, transparency) {
+        (Material::Opaque, _) => 1.,
+        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Subtle) => 0.90,
+        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Default) => 0.85,
+        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Strong) => 0.81,
     }
 }
 
@@ -134,9 +107,9 @@ pub(crate) const fn at(colour: Rgba, alpha: f32) -> Rgba {
 }
 
 impl Lights {
-    /// Returns the alphas the window's surfaces are painted at, as the window look says.
-    pub(crate) const fn alphas(&self) -> Alphas {
-        alphas(self.material, self.transparency)
+    /// Returns the alpha the window's frame is painted at, as the window look says.
+    pub(crate) const fn frame_alpha(&self) -> f32 {
+        frame(self.material, self.transparency)
     }
 
     /// Shows `material` behind the main window and the settings window.
@@ -184,16 +157,6 @@ impl Lights {
 mod tests {
     use super::*;
 
-    /// Returns how solid a surface `over` alpha painted on a frame of alpha `frame` is together.
-    fn solid(frame: f32, over: f32) -> f32 {
-        (1. - frame).mul_add(-(1. - over), 1.)
-    }
-
-    /// Returns `value` rounded to three places, so written-out percentages compare.
-    fn three(value: f32) -> f32 {
-        (value * 1000.).round() / 1000.
-    }
-
     /// Checks which materials show through: every one but Opaque, so the transparency is a
     /// live setting under the three others and not under Opaque.
     ///
@@ -210,31 +173,21 @@ mod tests {
         assert_eq!(solid, [Material::Opaque]);
     }
 
-    /// Checks the alphas: solid when opaque, and the frame and the container together 96.5,
-    /// 94.5 and 92.5 percent solid at the three transparencies, whatever the material.
+    /// Checks the frame's alpha: solid when opaque, and 90, 85 and 81 percent at the three
+    /// transparencies, whatever the material.
     ///
     /// # Panics
     ///
     /// When the check fails.
     #[test]
-    fn the_container_is_as_solid_as_the_design() {
-        let opaque = alphas(Material::Opaque, Transparency::Strong);
-        assert_eq!(
-            opaque,
-            Alphas {
-                frame: 1.,
-                container: 1.,
-                stage: 1.
-            }
-        );
-        let together = |transparency| {
-            let alphas = alphas(Material::Blurred, transparency);
-            (alphas.frame, three(solid(alphas.frame, alphas.container)))
-        };
-        assert_eq!(together(Transparency::Subtle), (0.90, 0.965));
-        assert_eq!(together(Transparency::Default), (0.85, 0.945));
-        assert_eq!(together(Transparency::Strong), (0.81, 0.925));
-        assert_eq!(alphas(Material::Mica, Transparency::Default).stage, 0.96);
+    fn the_frame_is_as_solid_as_the_design() {
+        assert!((frame(Material::Opaque, Transparency::Strong) - 1.).abs() < f32::EPSILON);
+        let at = |transparency| frame(Material::Blurred, transparency);
+        assert!((at(Transparency::Subtle) - 0.90).abs() < f32::EPSILON);
+        assert!((at(Transparency::Default) - 0.85).abs() < f32::EPSILON);
+        assert!((at(Transparency::Strong) - 0.81).abs() < f32::EPSILON);
+        let mica = frame(Material::Mica, Transparency::Default);
+        assert!((mica - 0.85).abs() < f32::EPSILON);
     }
 
     /// Checks what each material asks Windows for, and the words the preference file writes.

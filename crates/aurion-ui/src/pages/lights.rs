@@ -1,0 +1,485 @@
+//! The lights page of the lights the sidebar picks.
+//!
+//! Its title block, then the effect list at the left and, at its right, the units' live
+//! colours, the chosen effect's name and one line on it, and its control rows; brightness
+//! last, apart.
+//!
+//! All lights lists each device in place of the units; a unit picked alone shows the colour
+//! ring when its effect takes a colour. A light that is not ready shows its state instead
+//! ([`crate::pages::states`]).
+
+use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
+use aurion_proto::{Device, DeviceKind, Status};
+use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+
+use crate::app::Lights;
+use crate::centre::{self, centred, head};
+use crate::icons::icon;
+use crate::kit::ink::lit;
+use crate::kit::ring::ring;
+use crate::kit::slider::Slide;
+use crate::left::unit_dot;
+use crate::model::{self, Pick, Readiness, Shared, kind_icon};
+use crate::pages::states;
+use crate::palette::{Fill, fill, pal};
+use crate::params;
+use crate::selection::Selection;
+use crate::theme::{self, Face};
+use crate::workspace::Row;
+
+/// The widths of a page's effect list, the gap after it and the controls' column, at full
+/// size and in a narrow card, as the design draws them.
+const COLUMNS: [(f32, f32, f32); 2] = [(200., 48., 520.), (184., 32., 468.)];
+/// The least height of the effect list and the controls beside it, so a page's title stays
+/// where it is whatever the chosen effect sets, as the design draws it.
+const ZONES: f32 = 436.;
+/// The width of a device's name in All lights' list of devices.
+const DEVICE_NAME: f32 = 200.;
+
+/// What a click on an effect in the list does.
+pub(crate) type Choose = fn(&mut Lights, EffectKind, &mut Window, &mut Context<'_, Lights>);
+
+/// Returns the columns that fit a card `width` across with the design's room round them.
+pub(crate) fn columns(width: f32) -> (f32, f32, f32) {
+    let [full, narrow] = COLUMNS;
+    let room = |(list, gap, detail): (f32, f32, f32)| {
+        2_f32.mul_add(f32::from(theme::SPACE_48), list + gap + detail)
+    };
+    if room(full) <= width { full } else { narrow }
+}
+
+/// Returns the effect list `width` wide: one 36 px row per effect, `chosen` on the selected
+/// fill, each running `choose` when clicked.
+pub(crate) fn effect_list(
+    (chosen, choose, width): (Option<EffectKind>, Choose, f32),
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let rows = EffectKind::VARIANTS
+        .iter()
+        .zip(0_u64..)
+        .map(|(&effect, index)| {
+            let key = ElementId::NamedInteger("effect-list".into(), index);
+            let on = Selection::of(&Some(effect), &chosen);
+            let (row, level) = lit(div().id(key.clone()), &key, on, screen, cx);
+            Face::Ui
+                .apply(row, cx)
+                .flex()
+                .items_center()
+                .h(theme::EFFECT_ROW)
+                .px(theme::SPACE_12)
+                .rounded(theme::RADIUS)
+                .cursor_pointer()
+                .text_color(crate::fade::mix(pal(cx).text_2, pal(cx).text, level))
+                .when(on.is_selected(), |row| {
+                    row.bg(fill(pal(cx), Fill::Selected))
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, win, cx| {
+                    choose(this, effect, win, cx);
+                }))
+                .child(effect.name())
+        });
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .w(px(width))
+        .children(rows)
+}
+
+/// Returns an effect's name over the one line on what it looks like.
+pub(crate) fn about(effect: EffectKind, cx: &Context<'_, Lights>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(Face::Strong.apply(div(), cx).child(effect.name()))
+        .child(
+            Face::Small
+                .apply(div(), cx)
+                .mt(theme::SPACE_2)
+                .child(effect.hint()),
+        )
+}
+
+/// Returns the two-zone block every page with effects uses: the title block, then under it
+/// the effect list and, to its right, `detail`, sized for a card `width` across.
+pub(crate) fn editor(
+    (title, list): (Div, (Option<EffectKind>, Choose)),
+    detail: Div,
+    width: f32,
+    (screen, cx): (&Lights, &Context<'_, Lights>),
+) -> AnyElement {
+    let (list_width, gap, detail_width) = columns(width);
+    let block = div()
+        .flex()
+        .flex_col()
+        .w(px(list_width + gap + detail_width))
+        .child(title)
+        .child(
+            div()
+                .flex()
+                .min_h(px(ZONES))
+                .mt(theme::SPACE_32)
+                .child(effect_list((list.0, list.1, list_width), screen, cx))
+                .child(div().ml(px(gap)).w(px(detail_width)).child(detail)),
+        );
+    centred(block).into_any_element()
+}
+
+/// Returns the colour bars of `device`'s units, live: one per unit with its name under it, or
+/// one bar alone for a device that is one unit.
+fn bars(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let one = device.zones().len() == 1;
+    let bar = |index: usize| {
+        let across = f32::from(theme::RADIUS);
+        crate::leds::painter(&screen.live, device, move |device, bounds, window, _| {
+            let led = device
+                .zones()
+                .get(index)
+                .and_then(|zone| zone.leds().first().copied())
+                .unwrap_or(theme::LED_OFF);
+            let shown = crate::colour::to_hsla(crate::leds::displayed(led));
+            window.paint_quad(gpui_kit::fill(bounds, shown).corner_radii(px(across)));
+        })
+        .w_full()
+        .h(theme::BAR)
+    };
+    div()
+        .flex()
+        .gap(theme::SPACE_8)
+        .children(device.zones().iter().enumerate().map(|(index, zone)| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(bar(index))
+                .when(!one, |unit| {
+                    unit.child(
+                        Face::Small
+                            .apply(div(), cx)
+                            .mt(theme::SPACE_8)
+                            .truncate()
+                            .child(zone.name().to_owned()),
+                    )
+                })
+        }))
+}
+
+/// Returns what All lights' list says of `device` after its name: its effect while it lights,
+/// else what it waits for.
+fn device_state(device: &Device) -> &'static str {
+    match device.status() {
+        Status::Ready => device
+            .ready_lighting()
+            .map_or("", |lighting| lighting.effect.name()),
+        Status::NeedsSetup => "Needs its LED counts",
+        Status::Faulted(_) => "Not connected",
+        Status::Unsupported => "Not supported yet",
+    }
+}
+
+/// Returns All lights' list of devices: each one's icon, name and state, its units' live
+/// colours while it lights, and a chevron to its page while it waits for the user.
+fn devices(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
+    let list = screen.model.read(cx);
+    div()
+        .flex()
+        .flex_col()
+        .children(list.devices().iter().map(|device| {
+            let id = device.id();
+            let ready = device.status() == Status::Ready;
+            let waits = device.status() == Status::NeedsSetup;
+            let dots = ready.then(|| {
+                div()
+                    .flex()
+                    .gap(theme::SPACE_4)
+                    .ml(theme::SPACE_12)
+                    .children(
+                        (0..device.zones().len()).map(|index| unit_dot(device, index, screen)),
+                    )
+            });
+            let chevron = waits.then(|| {
+                div()
+                    .ml(theme::SPACE_4)
+                    .text_color(pal(cx).text_3)
+                    .child(icon(IconName::ChevronRight, theme::ICON))
+            });
+            Face::Ui
+                .apply(
+                    div().id(ElementId::NamedInteger(
+                        "all-device".into(),
+                        u64::from(id.get()),
+                    )),
+                    cx,
+                )
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_12)
+                .h(theme::PARAM_ROW)
+                .when(waits, |line| {
+                    line.cursor_pointer().on_click(cx.listener(
+                        move |this, _: &ClickEvent, win, cx| {
+                            this.select(Row::Device(id), win, cx);
+                        },
+                    ))
+                })
+                .child(
+                    div()
+                        .text_color(pal(cx).text_2)
+                        .child(icon(kind_icon(device.kind), theme::ICON)),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(DEVICE_NAME))
+                        .truncate()
+                        .child(model::friendly_name(device)),
+                )
+                .child(div().text_color(pal(cx).text_2).child(device_state(device)))
+                .children(dots)
+                .children(chevron)
+        }))
+}
+
+/// Returns the control rows of the chosen `effect` with `params` under its name: the main
+/// colour's row first when it takes one, unless `ringed` shows it with the ring already.
+fn controls(
+    (effect, params, ringed): (EffectKind, &EffectParams, bool),
+    screen: &Lights,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    let colour = (effect.uses(ParamId::Colour) && !ringed)
+        .then(|| params::colour_row((screen, params.colour), window, cx));
+    div()
+        .flex()
+        .flex_col()
+        .children(colour)
+        .children(params::options((screen, effect, params), window, cx))
+}
+
+/// Returns a unit's ring block: the ring, and beside it the effect's name and line, the
+/// presets and the hex field.
+fn ring_block(
+    (effect, params): (EffectKind, &EffectParams),
+    screen: &Lights,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_32)
+        .child(ring(cx.entity(), params.colour, Selection::Selected))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(about(effect, cx))
+                .child(div().mt(theme::SPACE_24).child(params::presets(
+                    ("colour", params.colour, &screen.focus.swatches),
+                    Lights::apply_colour,
+                    cx,
+                )))
+                .child(
+                    div()
+                        .mt(theme::SPACE_16)
+                        .child(params::hex_field(screen, window, cx)),
+                )
+                .children(params::hex_refusal(screen, cx)),
+        )
+}
+
+/// Returns whether the brightness of `pick` can be changed: not on a graphics card, whose
+/// driver sets one colour and no level.
+fn slide_of(screen: &Lights, cx: &Context<'_, Lights>) -> Slide {
+    let card = match screen.pick() {
+        Pick::Device(id) => screen
+            .model
+            .read(cx)
+            .get(id)
+            .is_some_and(|device| device.kind == DeviceKind::Graphics),
+        Pick::All => false,
+    };
+    if card { Slide::Fixed } else { Slide::Free }
+}
+
+/// Returns the column right of the effect list: `top` (the bars or the devices), then the
+/// chosen effect's name, line and rows, then brightness.
+fn detail(top: Option<Div>, screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
+    let shown = screen.shown(cx);
+    let chosen = match (shown.effect, shown.params) {
+        (Shared::Same(effect), Shared::Same(params)) => Some((effect, params)),
+        (Shared::None | Shared::Mixed | Shared::Same(_), _) => None,
+    };
+    let unit = matches!(screen.row, Row::Zone(..));
+    let ringed = unit && chosen.is_some_and(|(effect, _)| effect.uses(ParamId::Colour));
+    let head = chosen.map(|(effect, params)| {
+        if ringed {
+            ring_block((effect, &params), screen, window, cx)
+        } else {
+            div().flex().flex_col().child(about(effect, cx)).child(
+                div().mt(theme::SPACE_16).child(controls(
+                    (effect, &params, false),
+                    screen,
+                    window,
+                    cx,
+                )),
+            )
+        }
+    });
+    let ringed_rows = chosen
+        .filter(|_| ringed)
+        .map(|(effect, params)| controls((effect, &params, true), screen, window, cx));
+    let slide = slide_of(screen, cx);
+    let note = (slide == Slide::Fixed).then(|| {
+        Face::Small
+            .apply(div(), cx)
+            .ml(theme::LABEL_COLUMN)
+            .text_color(pal(cx).text_3)
+            .child("This card's brightness can't be changed yet.")
+    });
+    div()
+        .flex()
+        .flex_col()
+        .children(top.map(|top| top.mb(theme::SPACE_32)))
+        .children(head)
+        .children(ringed_rows)
+        .child(
+            div()
+                .mt(theme::SPACE_16)
+                .child(params::brightness(
+                    (screen, shown.brightness, slide),
+                    window,
+                    cx,
+                ))
+                .children(note),
+        )
+}
+
+/// Returns the title, the line under it and the top of the controls' column for the selected
+/// row: All lights with its devices, a device with its bars, a unit with its device's name.
+fn titled(screen: &Lights, cx: &Context<'_, Lights>) -> (String, String, Option<Div>) {
+    let list = screen.model.read(cx);
+    match screen.row {
+        Row::All => (
+            "All lights".to_owned(),
+            model::counted(list.devices().len(), "device", "devices"),
+            Some(devices(screen, cx)),
+        ),
+        Row::Device(id) => list.get(id).map_or_else(
+            || (String::new(), String::new(), None),
+            |device| {
+                (
+                    model::friendly_name(device),
+                    model::units_line(device),
+                    Some(bars(device, screen, cx)),
+                )
+            },
+        ),
+        Row::Zone(id, index) => list
+            .get(id)
+            .and_then(|device| Some((device, device.zones().get(index)?)))
+            .map_or_else(
+                || (String::new(), String::new(), None),
+                |(device, zone)| {
+                    let whole = model::short_name(device.kind);
+                    (
+                        zone.name().to_owned(),
+                        format!(
+                            "{}; a change here changes the whole {whole}",
+                            model::friendly_name(device)
+                        ),
+                        None,
+                    )
+                },
+            ),
+    }
+}
+
+/// Returns the effect the list marks for lights showing `shown`: theirs while they all run
+/// one, none while they differ or none is ready.
+const fn running(shown: Shared<EffectKind>) -> Option<EffectKind> {
+    match shown {
+        Shared::Same(effect) => Some(effect),
+        Shared::None | Shared::Mixed => None,
+    }
+}
+
+/// Returns the lights page for the sidebar's selected row, or the state that takes its place.
+pub(crate) fn page(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyElement {
+    let list = screen.model.read(cx);
+    if list.devices().is_empty() {
+        return states::empty(screen, cx);
+    }
+    if let Pick::Device(id) = screen.pick()
+        && let Some(device) = list.get(id)
+        && let Some(state) = states::of_device(device, screen, window, cx)
+    {
+        return state;
+    }
+    if model::readiness(list, screen.pick()) == Readiness::NothingReady {
+        return states::none_ready(screen, cx);
+    }
+    let (title, sub, top) = titled(screen, cx);
+    let chosen = running(screen.shown(cx).effect);
+    let (width, _) = centre::body(screen, window);
+    editor(
+        (
+            head(title, Some(sub), screen, cx),
+            (chosen, Lights::apply_effect),
+        ),
+        detail(top, screen, window, cx),
+        width,
+        (screen, cx),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks the columns: the full widths in a card with room for them and the design's
+    /// margins, the narrow ones in the card of the smallest window.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_columns_fit_the_card() {
+        assert_eq!(columns(932.), (200., 48., 520.));
+        assert_eq!(columns(864.), (200., 48., 520.));
+        assert_eq!(columns(792.), (184., 32., 468.));
+    }
+
+    /// Checks the effect the list marks, through what the selection really shows.
+    ///
+    /// That is the hub's own, none for the board that waits for its LED counts though it keeps
+    /// a lighting, and none while lights differ or none is ready.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_the_shared_effect_is_marked() {
+        let list = crate::sample::devices().unwrap();
+        let ids: Vec<_> = list.devices().iter().map(Device::id).collect();
+        let hub = crate::lighting::shown_of(&list, Pick::Device(ids[0])).effect;
+        assert_eq!(running(hub), Some(EffectKind::Rainbow));
+        let board = crate::lighting::shown_of(&list, Pick::Device(ids[1])).effect;
+        assert!(list.devices()[1].lighting().is_some());
+        assert_eq!(running(board), None);
+        assert_eq!(
+            running(Shared::Same(EffectKind::Wave)),
+            Some(EffectKind::Wave)
+        );
+        assert_eq!(running(Shared::Mixed), None);
+        assert_eq!(running(Shared::None), None);
+    }
+}

@@ -1,61 +1,42 @@
-//! The titlebar, on the window's frame.
+//! The titlebar, 48 px on the window's frame.
 //!
-//! At the left sits the app's button (its mark and name, opening the app menu); at the right
-//! the page shortcuts, the inspector's toggle and the window buttons, each a 28 px icon
-//! button in the third text colour, the one that is on in the text colour with no box.
+//! Nothing else is in it: the app's mark and name with a chevron (the app menu's button), the
+//! sidebar's toggle, a search field centred in the window that opens the command palette, and
+//! the window buttons.
 //!
 //! The window buttons are Windows caption areas, so the system moves, minimises, maximises and
-//! closes the window, and double-clicking the drag area maximises it. The command palette and
-//! the sidebar's toggle are in the app menu and on their shortcuts.
+//! closes the window, and double-clicking the drag area maximises it.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div,
 };
 
-use strum::VariantArray as _;
-
 use crate::actions::Action;
-use crate::app::{Lights, Side};
+use crate::app::{Lights, Shown};
 use crate::icons::{MARK, icon};
-use crate::kit::icon_button::strip;
+use crate::kit::kbd::spaced;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
 use crate::kit::tooltip::{Show, Tip};
-use crate::nav::Nav;
-use crate::palette::{Base, pal};
+use crate::palette::{Base, Fill, fill, pal};
 use crate::theme::{self, Face};
-use gpui_kit::component::Icon;
 
-/// Returns the titlebar's strip, left to right in its groups: every page, then the
-/// inspector's toggle.
-fn top() -> [Vec<Action>; 2] {
-    [
-        Nav::VARIANTS.iter().map(|nav| Action::Go(*nav)).collect(),
-        vec![Action::Toggle(Side::Right)],
-    ]
-}
-
-/// Returns the app menu's actions while the theme shown is of `base`, in groups.
-///
-/// They are about and settings; the theme switch and reduced animation; the command palette
-/// and the profile menu; the panel toggles; quitting, last.
+/// Returns the app menu's actions in their groups: About and Settings; the theme switch and
+/// reduced animation; the command palette and the sidebar's toggle; quitting.
 fn app_menu_actions(base: Base) -> Vec<Vec<Action>> {
     vec![
         vec![Action::About, Action::Settings],
         vec![Action::theme_switch(base), Action::Motion],
-        vec![Action::Palette, Action::ProfileMenu],
-        Side::VARIANTS
-            .iter()
-            .map(|side| Action::Toggle(*side))
-            .collect(),
+        vec![Action::Palette, Action::Sidebar],
         vec![Action::Quit],
     ]
 }
 
-/// Returns the app menu opened from `at`: [`app_menu_actions`] as rows with their icons,
-/// words and shortcuts from the action table.
+/// Returns the app menu opened at `at`.
 fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let groups = app_menu_actions(pal(cx).base)
         .into_iter()
@@ -80,23 +61,23 @@ fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement
     )
 }
 
-/// Returns the app's button: its mark and name, opening the app menu; bright while the menu
-/// is open, its tooltip hidden then.
+/// Returns the app's button: its mark, "Aurion" and a chevron, on the selected fill while the
+/// app menu is open, opening it under the button.
 fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let tip = Tip::new("App menu").show(match screen.app_menu {
-        Some(_) => Show::Hidden,
-        None => Show::Always,
-    });
+    let open = screen.app_menu.is_some();
+    let tip = Tip::new("App menu").show(if open { Show::Hidden } else { Show::Always });
     let button = Face::Strong
         .apply(div().id("app-menu"), cx)
         .flex()
+        .flex_shrink_0()
         .items_center()
         .gap(theme::SPACE_8)
         .h(theme::TITLE_BUTTON)
         .px(theme::SPACE_8)
         .rounded(theme::RADIUS)
         .cursor_pointer()
-        .hover(|style| style.bg(pal(cx).elevated))
+        .when(open, |button| button.bg(fill(pal(cx), Fill::Selected)))
+        .hover(|style| style.bg(fill(pal(cx), Fill::Control)))
         .child(
             Icon::default()
                 .path(MARK)
@@ -104,17 +85,73 @@ fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
                 .text_color(pal(cx).text),
         )
         .child("Aurion")
+        .child(
+            div()
+                .text_color(pal(cx).text_3)
+                .child(icon(IconName::ChevronDown, theme::ICON)),
+        )
         .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-            let at = Anchor::of(event);
-            if at.reopens(Popover::AppMenu, this.dismissed.take()) {
-                this.app_menu = Some(at);
+            if Anchor::of(event).reopens(Popover::AppMenu, this.dismissed.take()) {
+                this.app_menu = Some(Anchor::home());
             }
             cx.notify();
         }));
     tip.when_shown(button, |button, tip| button.tooltip(tip.build()))
 }
 
-/// Returns one window button of `area`, drawn with `glyph` and named `name`.
+/// Returns the sidebar's toggle: the panel icon, open or folded as the sidebar is.
+fn sidebar_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let (glyph, words) = match screen.sidebar.shown() {
+        Shown::Open => (IconName::PanelLeft, "Hide the sidebar"),
+        Shown::Closed => (IconName::PanelLeftOpen, "Show the sidebar"),
+    };
+    div()
+        .id("sidebar-toggle")
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(theme::TITLE_BUTTON)
+        .rounded(theme::RADIUS)
+        .text_color(pal(cx).text_2)
+        .cursor_pointer()
+        .hover(|style| style.bg(fill(pal(cx), Fill::Control)))
+        .tooltip(Tip::new(words).keys(Action::Sidebar.shortcut()).build())
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_sidebar(cx)))
+        .child(icon(glyph, theme::ICON))
+}
+
+/// Returns the search field centred in the titlebar: its icon, "Search" and its key hint,
+/// opening the command palette.
+fn search(cx: &Context<'_, Lights>) -> impl IntoElement {
+    let keys = Action::Palette.shortcut().map(spaced);
+    div()
+        .id("search")
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .w(theme::SEARCH_WIDTH)
+        .h(theme::FIELD)
+        .px(theme::SPACE_12)
+        .rounded(theme::RADIUS)
+        .bg(fill(pal(cx), Fill::Control))
+        .text_color(pal(cx).text_3)
+        .cursor_pointer()
+        .hover(|style| style.bg(fill(pal(cx), Fill::Selected)))
+        .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.open_finder(win, cx)))
+        .child(icon(IconName::Search, theme::ICON))
+        .child(
+            Face::Ui
+                .apply(div(), cx)
+                .flex_1()
+                .text_color(pal(cx).text_3)
+                .child("Search"),
+        )
+        .children(keys.map(|keys| Face::Key.apply(div(), cx).child(keys)))
+}
+
+/// Returns a window button of `area` showing `glyph`, named `name` in its tooltip; the close
+/// button turns the Windows red under the pointer.
 pub(crate) fn window_button(
     area: WindowControlArea,
     glyph: IconName,
@@ -122,28 +159,34 @@ pub(crate) fn window_button(
     cx: &App,
 ) -> impl IntoElement {
     let close = matches!(area, WindowControlArea::Close);
+    let (width, height) = theme::WINDOW_BUTTON;
     div()
         .id(name)
         .window_control_area(area)
         .flex()
+        .flex_shrink_0()
         .items_center()
         .justify_center()
-        .size(theme::WINDOW_BUTTON)
+        .w(width)
+        .h(height)
         .rounded(theme::RADIUS)
-        .text_color(pal(cx).text_3)
+        .text_color(pal(cx).text_2)
         .hover(move |style| {
             if close {
                 style.bg(theme::CLOSE_HOVER).text_color(pal(cx).text)
             } else {
-                style.bg(pal(cx).elevated).text_color(pal(cx).text)
+                style
+                    .bg(fill(pal(cx), Fill::Control))
+                    .text_color(pal(cx).text)
             }
         })
         .tooltip(Tip::new(name).build())
         .child(icon(glyph, theme::ICON))
 }
 
-/// Returns the titlebar of `screen` in `window`: the app's button, the drag area, the
-/// shortcuts and the window buttons.
+/// Returns the titlebar: the app's button and the sidebar's toggle at the left, the search
+/// field centred in the window, the window buttons at the right, and the drag area under them
+/// all.
 pub(crate) fn titlebar(
     screen: &Lights,
     window: &Window,
@@ -155,55 +198,63 @@ pub(crate) fn titlebar(
         (IconName::Square, "Maximise")
     };
     div()
+        .relative()
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(theme::GROUP_GAP)
+        .gap(theme::SPACE_4)
         .w_full()
         .h(theme::TITLEBAR)
-        .px(theme::FRAME)
-        .child(app_button(screen, cx))
-        .children(screen.app_menu.map(|at| app_menu(at, screen, cx)))
+        .px(theme::SPACE_8)
         .child(
             div()
                 .id("drag")
                 .window_control_area(WindowControlArea::Drag)
-                .flex_1()
-                .h_full(),
+                .absolute()
+                .inset_0(),
         )
-        .child(strip("top", &top(), screen, cx))
+        .child(app_button(screen, cx))
+        .child(sidebar_button(screen, cx))
+        .child(div().flex_1())
+        .child(window_button(
+            WindowControlArea::Min,
+            IconName::Minus,
+            "Minimise",
+            cx,
+        ))
+        .child(window_button(
+            WindowControlArea::Max,
+            restore,
+            restore_name,
+            cx,
+        ))
+        .child(window_button(
+            WindowControlArea::Close,
+            IconName::X,
+            "Close",
+            cx,
+        ))
         .child(
             div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(theme::TITLEBAR)
                 .flex()
                 .items_center()
-                .gap(theme::SPACE_2)
-                .child(window_button(
-                    WindowControlArea::Min,
-                    IconName::Minus,
-                    "Minimise",
-                    cx,
-                ))
-                .child(window_button(
-                    WindowControlArea::Max,
-                    restore,
-                    restore_name,
-                    cx,
-                ))
-                .child(window_button(
-                    WindowControlArea::Close,
-                    IconName::Close,
-                    "Close",
-                    cx,
-                )),
+                .justify_center()
+                .child(search(cx)),
         )
+        .children(screen.app_menu.map(|at| app_menu(at, screen, cx)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Checks the app menu's groups: about and settings, the theme switch and animation, the
-    /// palette and profile menu, the panel toggles, quitting last.
+    /// Checks the app menu's groups: only real actions, the theme switch crossing to the other
+    /// base, quitting last on its own.
     ///
     /// # Panics
     ///
@@ -215,29 +266,8 @@ mod tests {
             [
                 vec![Action::About, Action::Settings],
                 vec![Action::theme_switch(Base::Dark), Action::Motion],
-                vec![Action::Palette, Action::ProfileMenu],
-                vec![Action::Toggle(Side::Left), Action::Toggle(Side::Right)],
+                vec![Action::Palette, Action::Sidebar],
                 vec![Action::Quit],
-            ]
-        );
-    }
-
-    /// Checks the titlebar strip: every page, then the inspector's toggle.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn the_top_strip_runs_pages_then_the_inspector() {
-        assert_eq!(
-            top(),
-            [
-                vec![
-                    Action::Go(Nav::Devices),
-                    Action::Go(Nav::Effects),
-                    Action::Go(Nav::Layout)
-                ],
-                vec![Action::Toggle(Side::Right)],
             ]
         );
     }

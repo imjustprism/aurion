@@ -1,18 +1,21 @@
-//! The sidebar's navigation entries as one table: each entry's name, icon and place. Their
-//! shortcuts are in [`crate::actions`].
+//! The navigation entries as one table: each entry's name and icon.
+//!
+//! Their shortcuts are in [`crate::actions`]. The sidebar shows every one but the layout,
+//! which its shortcut and the command palette reach.
 
 use gpui_kit::assets::IconName;
 
-/// A navigation entry of the sidebar.
+/// A navigation entry.
 ///
-/// [`strum::VariantArray::VARIANTS`] gives them in the order the dock shows them and their
-/// shortcuts number them.
+/// [`strum::VariantArray::VARIANTS`] gives them in the order their shortcuts number them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::VariantArray)]
 pub(crate) enum Nav {
-    /// The devices tree.
-    Devices,
+    /// Every light, and each device and its units below it in the sidebar.
+    Lights,
     /// The effects.
     Effects,
+    /// The saved profiles.
+    Profiles,
     /// The devices' places on the layout canvas.
     Layout,
 }
@@ -21,9 +24,10 @@ impl Nav {
     /// Returns the entry's name and icon.
     const fn facts(self) -> (&'static str, IconName) {
         match self {
-            Self::Devices => ("Devices", IconName::LayoutGrid),
-            Self::Effects => ("Effects", IconName::Sun),
-            Self::Layout => ("Layout", IconName::PanelsTopLeft),
+            Self::Lights => ("All lights", IconName::Lightbulb),
+            Self::Effects => ("Effects", IconName::Sparkles),
+            Self::Profiles => ("Profiles", IconName::Layers),
+            Self::Layout => ("Layout", IconName::LayoutGrid),
         }
     }
 
@@ -53,6 +57,6 @@ mod tests {
     #[test]
     fn every_tab_is_listed_in_order() {
         let names: Vec<&str> = Nav::VARIANTS.iter().map(|nav| nav.name()).collect();
-        assert_eq!(names, ["Devices", "Effects", "Layout"]);
+        assert_eq!(names, ["All lights", "Effects", "Profiles", "Layout"]);
     }
 }

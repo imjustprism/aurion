@@ -1,5 +1,5 @@
 //! Themes as data: every colour token as a field of one [`Palette`], the built-in "Dark" and
-//! "Light" palettes, the user theme file format, and the accent made readable on a surface.
+//! "Light" palettes, the user theme file format, and the fills controls lie on.
 //!
 //! The active palette is a GPUI global set by the app; views read colours only through
 //! [`pal`]. A user theme is a TOML file with a `name`, a `base` (`"dark"` or `"light"`) and
@@ -31,8 +31,7 @@ macro_rules! palette {
         /// Every colour token of a theme.
         #[derive(Clone, Copy, Debug, PartialEq)]
         pub(crate) struct Palette {
-            /// The palette the theme starts from, which decides how the accent is kept
-            /// readable.
+            /// Whether the theme is light or dark, which decides its fills and its stage.
             pub(crate) base: Base,
             $($(#[doc = $doc])* pub(crate) $field: Rgba,)*
         }
@@ -93,8 +92,11 @@ palette! {
     primary,
     /// The primary button's text.
     on_primary,
-    /// The accent when nothing is lit.
-    accent,
+    /// The one colour that asks for the user: the dot of a device that needs them, and the
+    /// single action button of that state.
+    attention,
+    /// The label on an [`Palette::attention`] button.
+    on_attention,
 }
 
 /// Returns the opaque colour `0xRRGGBB`.
@@ -121,32 +123,34 @@ pub(crate) const fn channel(value: u8) -> f32 {
 
 /// The built-in "Dark" palette: a monochrome near-black scale.
 ///
-/// The window's frame is the base, the container under the titlebar a step lighter, popovers
-/// and fields another step, hover and selection above them, and the stage the darkest
-/// surface; the only hues are the LEDs and the fault colours.
+/// The window's translucent frame is the base, the content card a step lighter, the floating
+/// layers (menus, the palette) another, and controls and selections are fills of white over
+/// what they lie on ([`fill`]); the only hues are the LEDs, the fault colours and
+/// [`Palette::attention`].
 pub(crate) const DARK: Palette = Palette {
     base: Base::Dark,
-    window: hex(0x0A_0A0A),
-    center: hex(0x17_1717),
-    panel: hex(0x11_1111),
+    window: hex(0x0D_0D0D),
+    center: hex(0x16_1616),
+    panel: hex(0x1D_1D1D),
     stage: hex(0x08_0808),
-    elevated: hex(0x1C_1C1C),
-    selected: hex(0x24_2424),
-    field: hex(0x17_1717),
-    border: hex(0x25_2525),
-    border_soft: hex(0x1E_1E1E),
-    border_strong: hex(0x38_3838),
+    elevated: hex(0x22_2222),
+    selected: hex(0x2B_2B2B),
+    field: hex(0x22_2222),
+    border: hex(0x2E_2E2E),
+    border_soft: hex(0x22_2222),
+    border_strong: hex(0x3D_3D3D),
     control: hex(0x7A_7A7A),
     text: hex(0xED_EDED),
-    text_2: hex(0xA8_A8A8),
-    text_3: hex(0x8F_8F8F),
+    text_2: hex(0xA3_A3A3),
+    text_3: hex(0x89_8989),
     text_off: hex(0x5A_5A5A),
     ok: hex(0x3D_D68C),
     warn: hex(0xF5_A623),
     red: hex(0xFF_6166),
     primary: hex(0xED_EDED),
-    on_primary: hex(0x0A_0A0A),
-    accent: hex(0xED_EDED),
+    on_primary: hex(0x14_1414),
+    attention: hex(0xF2_5C38),
+    on_attention: hex(0x1A_0A04),
 };
 
 /// The built-in "Black" palette: the first Dark theme's near-black, neutral values, kept as
@@ -173,34 +177,67 @@ pub(crate) const BLACK: Palette = Palette {
     red: hex(0xFF_6166),
     primary: hex(0xED_EDED),
     on_primary: hex(0x0A_0A0A),
-    accent: hex(0xED_EDED),
+    attention: hex(0xF2_5C38),
+    on_attention: hex(0x1A_0A04),
 };
 
 /// The built-in "Light" palette: white docks around a dark stage.
 pub(crate) const LIGHT: Palette = Palette {
     base: Base::Light,
-    window: hex(0xF0_F0F0),
+    window: hex(0xF0_F0EE),
     center: hex(0xFF_FFFF),
-    panel: hex(0xFA_FAFA),
+    panel: hex(0xFF_FFFF),
     stage: hex(0x0A_0A0A),
-    elevated: hex(0xF2_F2F2),
-    selected: hex(0xEB_EBEB),
-    field: hex(0xFF_FFFF),
-    border: hex(0xEA_EAEA),
-    border_soft: hex(0xEA_EAEA),
-    border_strong: hex(0xD4_D4D4),
-    control: hex(0x8F_8F8F),
+    elevated: hex(0xF4_F4F4),
+    selected: hex(0xEC_ECEC),
+    field: hex(0xF4_F4F4),
+    border: hex(0xE3_E3E3),
+    border_soft: hex(0xEC_ECEC),
+    border_strong: hex(0xCF_CFCF),
+    control: hex(0x8A_8A8A),
     text: hex(0x17_1717),
-    text_2: hex(0x4D_4D4D),
-    text_3: hex(0x6B_6B6B),
+    text_2: hex(0x5C_5C5C),
+    text_3: hex(0x6D_6D6D),
     text_off: hex(0xA8_A8A8),
     ok: hex(0x1F_8A4C),
     warn: hex(0xA3_5200),
     red: hex(0xCB_2A2F),
     primary: hex(0x17_1717),
     on_primary: hex(0xFF_FFFF),
-    accent: hex(0x17_1717),
+    attention: hex(0xF2_5C38),
+    on_attention: hex(0x1A_0A04),
 };
+
+/// How strongly a fill tints what it lies on: the same step on the card, a floating layer and
+/// the translucent frame, so a selected sidebar row and a selected effect read alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fill {
+    /// A control's own fill: a field, a select, a segmented tray, a hovered row.
+    Control,
+    /// A selected row, a pressed control and a secondary button.
+    Selected,
+    /// A slider's track and a segmented control's chosen segment.
+    Track,
+}
+
+/// Returns `fill` for `palette`: white over a dark theme, black over a light one, at the
+/// fill's share (5, 9 and 13 % on dark; 4.5, 7.5 and 11 % on light).
+pub(crate) const fn fill(palette: &Palette, fill: Fill) -> Rgba {
+    let (level, share) = match (palette.base, fill) {
+        (Base::Dark, Fill::Control) => (1., 0.05),
+        (Base::Dark, Fill::Selected) => (1., 0.09),
+        (Base::Dark, Fill::Track) => (1., 0.13),
+        (Base::Light, Fill::Control) => (0., 0.045),
+        (Base::Light, Fill::Selected) => (0., 0.075),
+        (Base::Light, Fill::Track) => (0., 0.11),
+    };
+    Rgba {
+        r: level,
+        g: level,
+        b: level,
+        a: share,
+    }
+}
 
 /// What a view is being built on: the chrome, or the dark stage inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -290,41 +327,14 @@ pub(crate) fn contrast(a: Rgb8, b: Rgb8) -> f32 {
 /// lighter than this is a light theme's.
 const MIDDLE: f32 = 0.179;
 
-/// Returns whether a theme whose centre is `center` is light or dark, so its accent is kept
-/// readable in the right direction and what is drawn on its stage takes dark colours when it
-/// is light.
+/// Returns whether a theme whose centre is `center` is light or dark, so its fills tint the
+/// right way and what is drawn on its stage takes dark colours when it is light.
 fn base_of(center: Rgb8) -> Base {
     if luminance(center) > MIDDLE {
         Base::Light
     } else {
         Base::Dark
     }
-}
-
-/// The contrast an accent needs against the surface it is drawn on.
-const ACCENT_CONTRAST: f32 = 3.;
-
-/// Returns `accent` moved toward black (on a light base) or white (on a dark base) one step at
-/// a time until it has [`ACCENT_CONTRAST`] against `surface`; as it is when it already does.
-pub(crate) fn readable(accent: Rgb8, surface: Rgb8, base: Base) -> Rgb8 {
-    let toward = |value: u8, step: u32| {
-        let value = u32::from(value);
-        let moved = match base {
-            Base::Light => value * (32 - step) / 32,
-            Base::Dark => value + (255 - value) * step / 32,
-        };
-        u8::try_from(moved).unwrap_or(u8::MAX)
-    };
-    (0..=32_u32)
-        .map(|step| {
-            Rgb8::new(
-                toward(accent.r, step),
-                toward(accent.g, step),
-                toward(accent.b, step),
-            )
-        })
-        .find(|candidate| contrast(*candidate, surface) >= ACCENT_CONTRAST)
-        .unwrap_or(accent)
 }
 
 /// The most bytes a theme file may have.
@@ -616,8 +626,8 @@ mod tests {
         }
     }
 
-    /// Checks every text pair at 4.5:1 and every control boundary and the default accent at
-    /// 3:1, in each built-in theme.
+    /// Checks every text pair at 4.5:1 and every control boundary at 3:1, in each built-in
+    /// theme.
     ///
     /// # Panics
     ///
@@ -641,11 +651,6 @@ mod tests {
                     colour::from_rgba(surface),
                 );
                 assert!(ratio >= 3., "{} control: {ratio}", theme.name);
-                let accent = contrast(
-                    colour::from_rgba(palette.accent),
-                    colour::from_rgba(surface),
-                );
-                assert!(accent >= 3., "{} accent: {accent}", theme.name);
             }
         }
     }
@@ -674,30 +679,6 @@ mod tests {
         for (id, theme) in themes.iter() {
             assert_eq!(themes.get(id), Some(theme));
         }
-    }
-
-    /// Checks the readable accent: yellow darkened on white until 3:1, orange kept on black,
-    /// and dark blue lifted on black.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn accents_are_kept_readable() {
-        let white = Rgb8::new(255, 255, 255);
-        let black = Rgb8::new(0, 0, 0);
-        assert_eq!(
-            readable(Rgb8::new(255, 210, 59), white, Base::Light),
-            Rgb8::new(175, 144, 40)
-        );
-        assert_eq!(
-            readable(Rgb8::new(255, 122, 26), black, Base::Dark),
-            Rgb8::new(255, 122, 26)
-        );
-        assert_eq!(
-            readable(Rgb8::new(0, 0, 120), black, Base::Dark),
-            Rgb8::new(87, 87, 166)
-        );
     }
 
     /// Checks the folder: the first 32 theme files load and the 33rd is reported once.
@@ -817,8 +798,8 @@ mod tests {
         let set = b"name = \"Rim\"\nbase = \"dark\"\nwindow = \"#010203\"\n";
         let rim = parse_theme(set, &built_in()).unwrap().palette;
         assert_eq!(colour::from_rgba(rim.window), Rgb8::new(1, 2, 3));
-        assert_eq!(colour::from_rgba(DARK.window), Rgb8::new(10, 10, 10));
-        assert_eq!(colour::from_rgba(DARK.panel), Rgb8::new(17, 17, 17));
+        assert_eq!(colour::from_rgba(DARK.window), Rgb8::new(13, 13, 13));
+        assert_eq!(colour::from_rgba(DARK.panel), Rgb8::new(29, 29, 29));
     }
 
     /// Checks that a theme file can set every colour field of the palette, each to itself.
@@ -828,7 +809,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn every_field_is_reachable_from_a_theme() {
-        assert_eq!(FIELD_NAMES.len(), 21);
+        assert_eq!(FIELD_NAMES.len(), 22);
         for (index, name) in FIELD_NAMES.iter().enumerate() {
             let value = u8::try_from(index).unwrap() + 1;
             let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");
@@ -860,8 +841,8 @@ mod tests {
     }
 
     /// Checks that a theme is light or dark by its centre, not by the `base` it starts from: a
-    /// dark base with a white centre keeps its accent readable on white, and draws on its stage
-    /// in the Dark palette.
+    /// dark base with a white centre tints its fills dark, and draws on its stage in the Dark
+    /// palette.
     ///
     /// # Panics
     ///
@@ -876,9 +857,7 @@ mod tests {
         .palette;
         assert_eq!(white.base, Base::Light);
         assert_eq!(stage_palette(&white).text, DARK.text);
-        let orange = Rgb8::new(255, 122, 26);
-        let surface = Rgb8::new(255, 255, 255);
-        assert!(contrast(readable(orange, surface, white.base), surface) >= 3.);
+        assert_eq!(fill(&white, Fill::Selected).r, 0.);
         let ink = parse_theme(
             b"name = \"Ink\"\nbase = \"light\"\ncenter = \"#101010\"\n",
             &built_in(),

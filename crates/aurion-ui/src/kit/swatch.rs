@@ -14,8 +14,8 @@ use crate::palette::{Palette, contrast, pal};
 use crate::selection::Selection;
 use crate::theme;
 
-/// The contrast with the panel below which a swatch gets a hairline edge, so a colour close
-/// to the panel, such as white on a light theme, still shows where it is.
+/// The contrast with the card below which a swatch gets a hairline edge, so a colour close
+/// to the card, such as white on a light theme, still shows where it is.
 const EDGE_BELOW: f32 = 1.6;
 /// A preview chip's side.
 const CHIP: f32 = 10.;
@@ -25,10 +25,10 @@ fn needs_edge(colour: Rgb8, surface: Rgb8) -> bool {
     contrast(colour, surface) < EDGE_BELOW
 }
 
-/// Returns a 16 px swatch keyed `id` of `colour` named `name`, focused through `focus`.
+/// Returns a round 20 px swatch keyed `id` of `colour` named `name`, focused through `focus`.
 ///
 /// It is ringed in the text colour with a 1 px gap when `chosen`, and edged with a hairline
-/// when it is close to the panel; the caller adds what it does.
+/// when it is close to the card; the caller adds what it does.
 pub(crate) fn swatch(
     (id, name, colour): (ElementId, &'static str, Rgb8),
     focus: &FocusHandle,
@@ -40,14 +40,14 @@ pub(crate) fn swatch(
     } else {
         gpui_kit::transparent_black().into()
     };
-    let edged = needs_edge(colour, colour::from_rgba(pal(cx).panel));
+    let edged = needs_edge(colour, colour::from_rgba(pal(cx).center));
     Button::new(id)
         .accessibility_label(name)
         .track_focus(focus)
         .tooltip(Tip::new(name).build())
         .size(theme::SWATCH + theme::SPACE_4)
         .p(theme::HAIRLINE)
-        .rounded(theme::RADIUS)
+        .rounded_full()
         .border(theme::HAIRLINE)
         .border_color(ring)
         .cursor_pointer()
@@ -56,7 +56,7 @@ pub(crate) fn swatch(
         .child(
             div()
                 .size(theme::SWATCH)
-                .rounded(theme::RADIUS_SMALL)
+                .rounded_full()
                 .bg(colour::to_hsla(colour))
                 .when(edged, |inner| {
                     inner
