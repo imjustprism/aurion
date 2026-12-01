@@ -81,20 +81,25 @@ fn settings_words(effect: EffectKind) -> String {
 
 /// Returns where Apply can set an effect: every ready device, then each ready device.
 fn targets(screen: &Lights, cx: &Context<'_, Lights>) -> Vec<(SharedString, Target)> {
-    let ready = screen
+    let ready: Vec<_> = screen
         .model
         .read(cx)
         .devices()
         .iter()
         .filter(|device| device.ready_lighting().is_some())
-        .map(|device| {
-            (
-                model::friendly_name(device).into(),
-                Target::Device(device.id()),
-            )
-        });
+        .collect();
+    let names = model::told_apart(
+        ready
+            .iter()
+            .map(|device| model::friendly_name(device))
+            .collect(),
+    );
+    let devices = names
+        .into_iter()
+        .zip(&ready)
+        .map(|(name, device)| (name.into(), Target::Device(device.id())));
     std::iter::once(("All lights".into(), Target::AllDevices))
-        .chain(ready)
+        .chain(devices)
         .collect()
 }
 

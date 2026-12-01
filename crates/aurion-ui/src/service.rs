@@ -211,6 +211,7 @@ impl Lights {
         if first {
             self.expanded = several_zones(&devices);
         }
+        self.use_on = crate::lighting::kept_target(self.use_on, &devices);
         self.model.update(cx, |model, _| *model = devices);
         if gone {
             self.select(Row::All, window, cx);

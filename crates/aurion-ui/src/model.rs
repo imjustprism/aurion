@@ -203,6 +203,24 @@ pub(crate) fn usb_id(hardware: &Hardware) -> String {
     format!("{}:{}", hardware.vendor, hardware.product)
 }
 
+/// Returns `names` with each one that came before numbered from the second on, so two devices
+/// of one vendor and kind read apart: `Lian Li fan hub`, `Lian Li fan hub 2`.
+pub(crate) fn told_apart(names: Vec<String>) -> Vec<String> {
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    names
+        .into_iter()
+        .map(|name| {
+            let count = seen.entry(name.clone()).or_insert(0);
+            *count = count.saturating_add(1);
+            if *count == 1 {
+                name
+            } else {
+                format!("{name} {count}")
+            }
+        })
+        .collect()
+}
+
 /// Returns `count` and the noun for it, such as `1 fan` or `12 fans`.
 pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
@@ -289,6 +307,30 @@ pub(crate) fn refusal(list: &DeviceList, error: &CommandError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks names told apart: the first as it is, each later one numbered, others untouched.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn same_names_are_numbered() {
+        let names = [
+            "Lian Li fan hub",
+            "Sapphire graphics card",
+            "Lian Li fan hub",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(
+            told_apart(names),
+            [
+                "Lian Li fan hub",
+                "Sapphire graphics card",
+                "Lian Li fan hub 2"
+            ]
+        );
+    }
     use aurion_proto::LedCount;
 
     /// Changes the lighting of device `id` in `list` with `edit`, through a command as a view

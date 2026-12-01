@@ -98,6 +98,18 @@ pub(crate) fn shown_of(list: &DeviceList, pick: Pick) -> Together {
     }
 }
 
+/// Returns `target` while it still names lights in `list` that are ready, else every ready
+/// device, so the Effects page never sends its effect to a device that left.
+pub(crate) fn kept_target(target: Target, list: &DeviceList) -> Target {
+    match target {
+        Target::AllDevices => Target::AllDevices,
+        Target::Device(id) => match list.get(id).and_then(Device::ready_lighting) {
+            Some(_) => target,
+            None => Target::AllDevices,
+        },
+    }
+}
+
 impl Lights {
     /// Returns where the lights page's changes go: every ready device on All lights, else
     /// the device the selected row picks.
@@ -265,6 +277,24 @@ impl Lights {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the Effects page's target across a new state: kept while its device is ready,
+    /// every ready device once it left or cannot light.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_target_that_left_becomes_every_device() {
+        let list = crate::sample::devices().unwrap();
+        let hub = Target::Device(aurion_proto::DeviceId::new(1));
+        assert_eq!(kept_target(hub, &list), hub);
+        let board = Target::Device(aurion_proto::DeviceId::new(2));
+        assert_eq!(kept_target(board, &list), Target::AllDevices);
+        let gone = Target::Device(aurion_proto::DeviceId::new(9));
+        assert_eq!(kept_target(gone, &list), Target::AllDevices);
+        assert_eq!(kept_target(Target::AllDevices, &list), Target::AllDevices);
+    }
 
     /// Checks swatch keys over two rows of nine: along a row and between rows, stopping at
     /// every edge, and a one-row grid never leaving its row.
