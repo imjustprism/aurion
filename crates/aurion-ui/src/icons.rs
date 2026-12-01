@@ -16,7 +16,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{AssetSource, Pixels, SharedString, Styled as _};
 
 /// The Lucide icons the app shows, each under its name.
-const LUCIDE: [(IconName, &[u8]); 30] = [
+const LUCIDE: [(IconName, &[u8]); 27] = [
     (
         IconName::ArrowRight,
         include_bytes!("../assets/icons/arrow-right.svg"),
@@ -49,7 +49,6 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         IconName::LogOut,
         include_bytes!("../assets/icons/log-out.svg"),
     ),
-    (IconName::Minus, include_bytes!("../assets/icons/minus.svg")),
     (
         IconName::Monitor,
         include_bytes!("../assets/icons/monitor.svg"),
@@ -84,10 +83,6 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         IconName::Settings,
         include_bytes!("../assets/icons/settings.svg"),
     ),
-    (
-        IconName::Square,
-        include_bytes!("../assets/icons/square.svg"),
-    ),
     (IconName::Sun, include_bytes!("../assets/icons/sun.svg")),
     (IconName::Trash, include_bytes!("../assets/icons/trash.svg")),
     (
@@ -99,7 +94,6 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         include_bytes!("../assets/icons/waves-horizontal.svg"),
     ),
     (IconName::Wind, include_bytes!("../assets/icons/wind.svg")),
-    (IconName::X, include_bytes!("../assets/icons/x.svg")),
     (
         IconName::ZapOff,
         include_bytes!("../assets/icons/zap-off.svg"),

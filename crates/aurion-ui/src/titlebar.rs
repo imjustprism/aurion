@@ -150,16 +150,39 @@ fn search(cx: &Context<'_, Lights>) -> impl IntoElement {
         .children(keys.map(|keys| Face::Key.apply(div(), cx).child(keys)))
 }
 
-/// Returns a window button of `area` showing `glyph`, named `name` in its tooltip; the close
-/// button turns the Windows red under the pointer.
-pub(crate) fn window_button(
-    area: WindowControlArea,
-    glyph: IconName,
-    name: &'static str,
-    cx: &App,
-) -> impl IntoElement {
-    let close = matches!(area, WindowControlArea::Close);
-    let (width, height) = theme::WINDOW_BUTTON;
+/// A window button: what it does and the glyph Windows draws for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Caption {
+    /// Minimise.
+    Minimise,
+    /// Maximise, while the window is not.
+    Maximise,
+    /// Restore, while the window is maximised.
+    Restore,
+    /// Close.
+    Close,
+}
+
+impl Caption {
+    /// Returns the button's hit-test area, its glyph in the caption font and its name.
+    const fn facts(self) -> (WindowControlArea, &'static str, &'static str) {
+        match self {
+            Self::Minimise => (WindowControlArea::Min, "\u{E921}", "Minimise"),
+            Self::Maximise => (WindowControlArea::Max, "\u{E922}", "Maximise"),
+            Self::Restore => (WindowControlArea::Max, "\u{E923}", "Restore"),
+            Self::Close => (WindowControlArea::Close, "\u{E8BB}", "Close"),
+        }
+    }
+}
+
+/// Returns window button `caption` as Windows 11 draws its own.
+///
+/// It is 46 px wide and the titlebar's height, flush to the window's corner, its 10 px glyph
+/// from the system's caption font in the second text colour, a soft fill under the pointer,
+/// and red with a white glyph for close.
+pub(crate) fn window_button(caption: Caption, cx: &App) -> impl IntoElement {
+    let (area, glyph, name) = caption.facts();
+    let close = caption == Caption::Close;
     div()
         .id(name)
         .window_control_area(area)
@@ -167,13 +190,14 @@ pub(crate) fn window_button(
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .w(width)
-        .h(height)
-        .rounded(theme::RADIUS)
+        .w(theme::WINDOW_BUTTON)
+        .h_full()
+        .font_family(theme::caption_font(cx))
+        .text_size(theme::CAPTION_GLYPH)
         .text_color(pal(cx).text_2)
         .hover(move |style| {
             if close {
-                style.bg(theme::CLOSE_HOVER).text_color(pal(cx).text)
+                style.bg(theme::CLOSE_HOVER).text_color(gpui_kit::white())
             } else {
                 style
                     .bg(fill(pal(cx), Fill::Control))
@@ -181,7 +205,7 @@ pub(crate) fn window_button(
             }
         })
         .tooltip(Tip::new(name).build())
-        .child(icon(glyph, theme::ICON))
+        .child(glyph)
 }
 
 /// Returns the titlebar: the app's button and the sidebar's toggle at the left, the search
@@ -192,10 +216,10 @@ pub(crate) fn titlebar(
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
-    let (restore, restore_name) = if window.is_maximized() {
-        (IconName::Copy, "Restore")
+    let size = if window.is_maximized() {
+        Caption::Restore
     } else {
-        (IconName::Square, "Maximise")
+        Caption::Maximise
     };
     div()
         .relative()
@@ -205,7 +229,7 @@ pub(crate) fn titlebar(
         .gap(theme::SPACE_4)
         .w_full()
         .h(theme::TITLEBAR)
-        .px(theme::SPACE_8)
+        .pl(theme::SPACE_8)
         .child(
             div()
                 .id("drag")
@@ -216,24 +240,9 @@ pub(crate) fn titlebar(
         .child(app_button(screen, cx))
         .child(sidebar_button(screen, cx))
         .child(div().flex_1())
-        .child(window_button(
-            WindowControlArea::Min,
-            IconName::Minus,
-            "Minimise",
-            cx,
-        ))
-        .child(window_button(
-            WindowControlArea::Max,
-            restore,
-            restore_name,
-            cx,
-        ))
-        .child(window_button(
-            WindowControlArea::Close,
-            IconName::X,
-            "Close",
-            cx,
-        ))
+        .child(window_button(Caption::Minimise, cx))
+        .child(window_button(size, cx))
+        .child(window_button(Caption::Close, cx))
         .child(
             div()
                 .absolute()

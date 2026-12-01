@@ -11,7 +11,8 @@ use aurion_core::Rgb8;
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 use gpui_kit::{
-    App, Font, FontFeatures, FontStyle, FontWeight, Pixels, Rgba, SharedString, Styled, TextRun, px,
+    App, Font, FontFeatures, FontStyle, FontWeight, Global, Pixels, Rgba, SharedString, Styled,
+    TextRun, px,
 };
 
 use crate::fade::Transitions;
@@ -36,6 +37,23 @@ pub(crate) const STAGE_LINE: Rgba = Rgba {
     b: 58. / 255.,
     a: 1.,
 };
+
+/// The system fonts the window buttons' glyphs come from, in order: Windows 11's, then
+/// Windows 10's. Neither is bundled; Windows ships them.
+const CAPTION_FONTS: [&str; 2] = ["Segoe Fluent Icons", "Segoe MDL2 Assets"];
+/// The size of a window button's glyph, as Windows draws its own.
+pub(crate) const CAPTION_GLYPH: Pixels = px(10.);
+
+/// The family the window buttons' glyphs are set in, found once at start.
+struct CaptionFont(SharedString);
+
+impl Global for CaptionFont {}
+
+/// Returns the family the window buttons' glyphs are set in.
+pub(crate) fn caption_font(cx: &App) -> SharedString {
+    cx.try_global::<CaptionFont>()
+        .map_or_else(|| CAPTION_FONTS[0].into(), |font| font.0.clone())
+}
 
 /// The family for every word.
 pub(crate) const SANS: &str = "IBM Plex Sans";
@@ -179,8 +197,8 @@ impl Face {
 /// The titlebar's height: the app button, the sidebar's toggle, the search field and the
 /// window buttons, each 32 px tall, centred in it.
 pub(crate) const TITLEBAR: Pixels = px(48.);
-/// A window button: minimise, maximise and close, wider than tall.
-pub(crate) const WINDOW_BUTTON: (Pixels, Pixels) = (px(40.), px(32.));
+/// A window button's width: minimise, maximise and close, as Windows 11 draws its own.
+pub(crate) const WINDOW_BUTTON: Pixels = px(46.);
 /// A titlebar icon button, square: the sidebar's toggle.
 pub(crate) const TITLE_BUTTON: Pixels = px(32.);
 /// The titlebar's search field's width, centred in the window.
@@ -287,7 +305,8 @@ fn family(installed: &[String], wanted: &'static str, fallbacks: &[&'static str]
 }
 
 /// Loads the bundled fonts and installs the component theme in `palette`; the system's fonts
-/// are listed only when the bundled ones did not load, to find the fallbacks.
+/// are listed once, to find the window buttons' glyph font and, when the bundled ones did not
+/// load, the fallbacks.
 ///
 /// It returns the system's reduced-motion setting as [`Transitions`], read before the
 /// components' own motion is turned off, with whether the bundled fonts loaded.
@@ -298,15 +317,17 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> (Transitions, gpui_kit
     let loaded = cx
         .text_system()
         .add_fonts(FONTS.map(Cow::Borrowed).to_vec());
+    let installed = cx.text_system().all_font_names();
     let (sans, mono) = if loaded.is_ok() {
         (SANS.into(), MONO.into())
     } else {
-        let installed = cx.text_system().all_font_names();
         (
             family(&installed, SANS, &SANS_FALLBACK),
             family(&installed, MONO, &MONO_FALLBACK),
         )
     };
+    let [caption, older] = CAPTION_FONTS;
+    cx.set_global(CaptionFont(family(&installed, caption, &[older])));
     let transitions = if cx.reduce_motion() {
         Transitions::Skip
     } else {

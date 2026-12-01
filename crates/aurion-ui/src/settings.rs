@@ -7,7 +7,6 @@
 //! app's own state: every control runs the same command the main window's would, so the
 //! preferences keep one writer and the save state shown is the saver's own.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -36,7 +35,7 @@ use crate::prefs::Saving;
 use crate::selection::Selection;
 use crate::service::{self, Link};
 use crate::theme::{self, Face};
-use crate::titlebar::window_button;
+use crate::titlebar::{Caption, window_button};
 
 /// The window's size when it opens.
 const OPEN: (f32, f32) = (760., 560.);
@@ -374,18 +373,8 @@ fn titlebar(cx: &App) -> Div {
                 .pl(theme::SPACE_12)
                 .child("Settings"),
         )
-        .child(window_button(
-            WindowControlArea::Min,
-            IconName::Minus,
-            "Minimise",
-            cx,
-        ))
-        .child(window_button(
-            WindowControlArea::Close,
-            IconName::X,
-            "Close",
-            cx,
-        ))
+        .child(window_button(Caption::Minimise, cx))
+        .child(window_button(Caption::Close, cx))
 }
 
 /// Whether the search field holds a query.
