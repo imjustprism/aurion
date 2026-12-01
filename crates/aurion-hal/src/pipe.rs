@@ -186,6 +186,23 @@ pub use unsupported::{PipeListener, PipeStream};
 
 #[cfg(windows)]
 pub use crate::console_win::on_console_stop;
+#[cfg(windows)]
+pub use crate::session_win::{SessionWatch, on_session_end};
+
+/// The session watch; never made on this platform.
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub struct SessionWatch(());
+
+/// Fails: this platform has no session watch yet.
+///
+/// # Errors
+///
+/// Always [`io::ErrorKind::Unsupported`].
+#[cfg(not(windows))]
+pub fn on_session_end(_: Box<dyn Fn() + Send + Sync>) -> io::Result<SessionWatch> {
+    Err(io::ErrorKind::Unsupported.into())
+}
 
 /// Fails: this platform has no console stop handler yet.
 ///

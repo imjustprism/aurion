@@ -25,6 +25,8 @@ pub mod pipe;
 #[cfg(windows)]
 mod pipe_win;
 #[cfg(windows)]
+mod session_win;
+#[cfg(windows)]
 mod win;
 
 pub use gpu::{
