@@ -33,6 +33,7 @@ STEPS: list[tuple[str, list[str], bool]] = [
     ("typos", ["typos"], False),
     ("sizes", [PY, "scripts/check/sizes.py"], False),
     ("dupes", [PY, "scripts/check/dupes.py"], False),
+    ("ui hal", [PY, "scripts/check/ui_hal.py"], False),
     (
         "clippy",
         ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"],

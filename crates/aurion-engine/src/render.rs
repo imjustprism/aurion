@@ -1,5 +1,5 @@
-//! Renders each device's lighting into its LED colours: the one renderer the service's engine
-//! thread and a client's preview share.
+//! Renders each device's lighting into its LED colours, from a device list, at a time it is
+//! given; every caller that draws or drives lights renders through this one renderer.
 //!
 //! Where each LED sits as an effect sees it (its [`Spot`]) depends only on the layout, so it is
 //! worked out when a device's place, zones or run change and kept; a frame then works out what
