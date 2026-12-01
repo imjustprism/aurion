@@ -220,18 +220,24 @@ pub(crate) enum Fill {
     Selected,
     /// A slider's track and a segmented control's chosen segment.
     Track,
+    /// A field on the see-through frame at rest, about half the control fill, which reads too
+    /// bright there; focused or hovered it takes the control fill.
+    Frame,
 }
 
 /// Returns `fill` for `palette`: white over a dark theme, black over a light one, at the
-/// fill's share (5, 9 and 13% on dark; 4.5, 7.5 and 11% on light).
+/// fill's share (5, 9 and 13%, and 3% on the frame, on dark; 4.5, 7.5 and 11%, and 2.7% on
+/// the frame, on light).
 pub(crate) const fn fill(palette: &Palette, fill: Fill) -> Rgba {
     let (level, share) = match (palette.base, fill) {
         (Base::Dark, Fill::Control) => (1., 0.05),
         (Base::Dark, Fill::Selected) => (1., 0.09),
         (Base::Dark, Fill::Track) => (1., 0.13),
+        (Base::Dark, Fill::Frame) => (1., 0.03),
         (Base::Light, Fill::Control) => (0., 0.045),
         (Base::Light, Fill::Selected) => (0., 0.075),
         (Base::Light, Fill::Track) => (0., 0.11),
+        (Base::Light, Fill::Frame) => (0., 0.027),
     };
     Rgba {
         r: level,

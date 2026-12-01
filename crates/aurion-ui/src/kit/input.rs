@@ -2,13 +2,17 @@
 //! strong border colour while focused and red when its entry was refused.
 
 use aurion_proto::LedCount;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    Context, Div, Entity, Focusable as _, InteractiveElement as _, KeyDownEvent,
-    ParentElement as _, Pixels, ScrollEvent, Stateful, Styled, TextAlign, Window, div, px,
+    App, Context, Div, ElementId, Entity, Focusable as _, InteractiveElement as _, KeyDownEvent,
+    ParentElement as _, Pixels, Rgba, ScrollEvent, Stateful, Styled, TextAlign, Window, div, px,
 };
 
 use crate::app::Lights;
+use crate::icons::icon;
+use crate::kit::ink::{Ground, IconState, icon_colour};
+use crate::material;
 use crate::palette::{Fill, fill, pal};
 use crate::theme::{self, Face};
 use crate::workspace::Direction;
@@ -118,6 +122,104 @@ pub(crate) fn text_input(
             (Entry::Fine, false) => gpui_kit::transparent_black().into(),
         })
         .child(input)
+}
+
+/// Whether a field on the frame holds the keyboard or the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Focus {
+    /// Neither: the quiet frame fill and the icon at rest.
+    Rest,
+    /// Focused or hovered: the control fill and the icon in the text colour.
+    Held,
+}
+
+/// Returns a search field on the see-through frame painted at `alpha`, keyed `id`.
+///
+/// It is 32 px tall, 8 px round, with no edge, the frame fill at rest and the control fill
+/// when `focus` is held, the magnifier at its left; the caller adds its text. Both search
+/// fields are this one, so they cannot drift.
+pub(crate) fn frame_search(
+    id: impl Into<ElementId>,
+    (alpha, focus): (f32, Focus),
+    cx: &App,
+) -> Stateful<Div> {
+    let (ground, ink) = frame_look((alpha, focus), cx);
+    div()
+        .id(id.into())
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_8)
+        .h(theme::FIELD)
+        .px(theme::SPACE_12)
+        .flex_shrink_0()
+        .rounded(theme::RADIUS)
+        .bg(ground)
+        .text_color(ink)
+        .child(icon(IconName::Search, theme::ICON))
+}
+
+/// Returns the fill and the icon colour of a field on the frame painted at `alpha`, as `focus`
+/// says: the frame fill and the icon at rest, or the control fill and the text colour.
+pub(crate) fn frame_look((alpha, focus): (f32, Focus), cx: &App) -> (Rgba, Rgba) {
+    let (ground, ink) = match focus {
+        Focus::Rest => (Fill::Frame, IconState::Rest),
+        Focus::Held => (Fill::Control, IconState::Hover),
+    };
+    (
+        fill(pal(cx), ground),
+        icon_colour(pal(cx), Ground::Glass(alpha), ink),
+    )
+}
+
+/// Returns a search input over `state` on the frame painted at `alpha`, `width` wide: the
+/// frame's search field holding the input, `placeholder` in it while it is empty.
+pub(crate) fn frame_input(
+    (state, placeholder): (&Entity<InputState>, &'static str),
+    (width, alpha): (Pixels, f32),
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Stateful<Div> {
+    let held = state.read(cx).focus_handle(cx).is_focused(window);
+    let focus = if held { Focus::Held } else { Focus::Rest };
+    let empty = state.read(cx).value().is_empty();
+    let input = Face::Ui
+        .apply(Input::new(state), cx)
+        .appearance(false)
+        .bordered(false);
+    let input = <Input as Styled>::h_full(input)
+        .w_full()
+        .p(px(0.))
+        .text_color(pal(cx).text);
+    let (fill, ink) = frame_look((alpha, Focus::Held), cx);
+    frame_search(("settings-search", state.entity_id()), (alpha, focus), cx)
+        .w(width)
+        .hover(move |style| style.bg(fill).text_color(ink))
+        .child(
+            div()
+                .relative()
+                .flex()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(input)
+                .children(empty.then(|| {
+                    frame_placeholder(placeholder, alpha, cx)
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                })),
+        )
+}
+
+/// Returns `words` as a search field's placeholder on the frame painted at `alpha`, in the
+/// quiet text tone, raised only as far as it must be to read.
+pub(crate) fn frame_placeholder(words: &'static str, alpha: f32, cx: &App) -> Div {
+    Face::Ui
+        .apply(div(), cx)
+        .truncate()
+        .text_color(material::glass_placeholder(pal(cx), alpha))
+        .child(words)
 }
 
 /// Returns a number input over `state`: a text input whose Up and Down keys and scroll wheel

@@ -24,6 +24,7 @@ use crate::actions::Action;
 use crate::app::{Lights, Shown};
 use crate::icons::{MARK, icon};
 use crate::kit::ink::{Ground, IconState, icon_colour};
+use crate::kit::input::{Focus, frame_look, frame_placeholder, frame_search};
 use crate::kit::kbd::spaced;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
@@ -144,35 +145,16 @@ fn sidebar_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
 
 /// Returns the search field centred in the titlebar: its icon, "Search" and its key hint,
 /// opening the command palette.
-fn search(glass: Ground, cx: &Context<'_, Lights>) -> impl IntoElement {
+fn search(alpha: f32, cx: &Context<'_, Lights>) -> impl IntoElement {
     let keys = Action::Palette.shortcut().map(spaced);
-    div()
-        .id("search")
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_8)
+    let (fill, ink) = frame_look((alpha, Focus::Held), cx);
+    frame_search("search", (alpha, Focus::Rest), cx)
         .w(theme::SEARCH_WIDTH)
-        .h(theme::FIELD)
-        .px(theme::SPACE_12)
-        .rounded(theme::RADIUS)
-        .bg(fill(pal(cx), Fill::Control))
-        .text_color(icon_colour(pal(cx), glass, IconState::Rest))
         .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(fill(pal(cx), Fill::Selected))
-                .text_color(icon_colour(pal(cx), glass, IconState::Hover))
-        })
+        .hover(move |style| style.bg(fill).text_color(ink))
         .occlude()
         .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.open_finder(win, cx)))
-        .child(icon(IconName::Search, theme::ICON))
-        .child(
-            Face::Ui
-                .apply(div(), cx)
-                .flex_1()
-                .text_color(pal(cx).text_3)
-                .child("Search"),
-        )
+        .child(frame_placeholder("Search", alpha, cx).flex_1())
         .children(keys.map(|keys| Face::Key.apply(div(), cx).child(keys)))
 }
 
@@ -293,7 +275,6 @@ pub(crate) fn titlebar(
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
-    let glass = Ground::Glass(screen.frame_alpha());
     let maximised = window.is_maximized();
     div()
         .relative()
@@ -315,7 +296,7 @@ pub(crate) fn titlebar(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(search(glass, cx)),
+                .child(search(screen.frame_alpha(), cx)),
         )
         .children(screen.app_menu.map(|at| app_menu(at, screen, cx)))
 }

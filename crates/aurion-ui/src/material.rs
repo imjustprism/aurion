@@ -15,7 +15,7 @@ use raw_window_handle::RawWindowHandle;
 use crate::app::Lights;
 use crate::colour;
 use crate::fade;
-use crate::palette::{Base, Palette, contrast};
+use crate::palette::{Base, Fill, Palette, contrast, fill};
 use strum::{IntoStaticStr, VariantArray};
 
 /// What shows behind the window; its `&'static str` is the word the preference file writes.
@@ -137,6 +137,8 @@ fn over(frame: Rgba, alpha: f32, backdrop: Rgba) -> Rgb8 {
 
 /// The contrast an icon at rest needs against what it is drawn on.
 const ICON_CONTRAST: f32 = 3.;
+/// The contrast a field's placeholder needs against the field, as text.
+const TEXT_CONTRAST: f32 = 4.5;
 
 /// Returns the colour of an icon at rest on the frame of `palette` painted at `alpha`.
 ///
@@ -145,13 +147,44 @@ const ICON_CONTRAST: f32 = 3.;
 /// colour that does, so on a see-through frame an icon at rest is as quiet as it can be and
 /// still seen.
 pub(crate) fn glass_icon(palette: &Palette, alpha: f32) -> Rgba {
-    let worst = over(palette.window, alpha, worst_backdrop(palette.base));
-    let solid = colour::from_rgba(palette.window);
-    std::iter::once(palette.icon)
-        .chain((1..=32_u8).map(|step| fade::mix(palette.icon, palette.text, f32::from(step) / 32.)))
+    let frame = [
+        over(palette.window, alpha, worst_backdrop(palette.base)),
+        colour::from_rgba(palette.window),
+    ];
+    quietest(palette, (palette.icon, ICON_CONTRAST), &frame)
+}
+
+/// Returns the colour of a placeholder in a field on the frame of `palette` painted at
+/// `alpha`.
+///
+/// It is the quiet text tone while that keeps 4.5:1 against the field at rest and focused,
+/// over both the worst desktop and the solid frame; else the first step toward the text
+/// colour that does.
+pub(crate) fn glass_placeholder(palette: &Palette, alpha: f32) -> Rgba {
+    let backdrops = [
+        over(palette.window, alpha, worst_backdrop(palette.base)),
+        colour::from_rgba(palette.window),
+    ];
+    let fields: Vec<Rgb8> = [Fill::Frame, Fill::Control]
+        .into_iter()
+        .flat_map(|field| backdrops.map(|under| over_rgb(fill(palette, field), under)))
+        .collect();
+    quietest(palette, (palette.text_3, TEXT_CONTRAST), &fields)
+}
+
+/// Returns `top`, a fill with its own alpha, over the opaque `under`.
+fn over_rgb(top: Rgba, under: Rgb8) -> Rgb8 {
+    over(top, top.a, colour::to_rgba(under))
+}
+
+/// Returns `rest`, or the first of 32 steps from it toward `palette`'s text colour, that keeps
+/// `need` against every colour of `grounds`; the text colour when none does.
+fn quietest(palette: &Palette, (rest, need): (Rgba, f32), grounds: &[Rgb8]) -> Rgba {
+    std::iter::once(rest)
+        .chain((1..=32_u8).map(|step| fade::mix(rest, palette.text, f32::from(step) / 32.)))
         .find(|candidate| {
             let ink = colour::from_rgba(*candidate);
-            contrast(ink, worst) >= ICON_CONTRAST && contrast(ink, solid) >= ICON_CONTRAST
+            grounds.iter().all(|ground| contrast(ink, *ground) >= need)
         })
         .unwrap_or(palette.text)
 }
@@ -263,6 +296,54 @@ mod tests {
         assert!((at(Transparency::Strong) - 0.65).abs() < f32::EPSILON);
         let mica = frame(Material::Mica, Transparency::Default);
         assert!((mica - 0.75).abs() < f32::EPSILON);
+    }
+
+    /// Checks the search fields' fill on the frame and the placeholder on it, written out.
+    ///
+    /// The frame fill is white at 3% on Dark and black at 2.7% on Light, under the 5% and
+    /// 4.5% control fill. The placeholder keeps 4.5:1 against the field at rest and focused
+    /// over the worst desktop, in the quiet text tone where that reads (Dark's solid frame),
+    /// near the text colour over a white desktop at 65% (`#E8E8E8`), and a step darker than
+    /// Light's quiet tone even on its solid frame (`#666666`).
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_placeholder_reads_on_the_frame_field() {
+        use crate::palette::{DARK, LIGHT};
+        let white = Rgba {
+            r: 1.,
+            g: 1.,
+            b: 1.,
+            a: 0.03,
+        };
+        assert_eq!(fill(&DARK, Fill::Frame), white);
+        let black = Rgba {
+            r: 0.,
+            g: 0.,
+            b: 0.,
+            a: 0.027,
+        };
+        assert_eq!(fill(&LIGHT, Fill::Frame), black);
+        assert_eq!(
+            over_rgb(fill(&DARK, Fill::Frame), colour::from_rgba(DARK.window)),
+            Rgb8::new(0x14, 0x14, 0x14)
+        );
+        assert_eq!(glass_placeholder(&DARK, 1.), DARK.text_3);
+        for (palette, alpha, expected) in [
+            (&DARK, 0.65, Rgb8::new(0xE8, 0xE8, 0xE8)),
+            (&LIGHT, 0.65, Rgb8::new(0x2D, 0x2D, 0x2D)),
+            (&LIGHT, 1., Rgb8::new(0x66, 0x66, 0x66)),
+        ] {
+            let ink = colour::from_rgba(glass_placeholder(palette, alpha));
+            assert_eq!(ink, expected);
+            let worst = over(palette.window, alpha, worst_backdrop(palette.base));
+            for field in [Fill::Frame, Fill::Control] {
+                let under = over_rgb(fill(palette, field), worst);
+                assert!(contrast(ink, under) >= 4.5, "{alpha} {under:?}");
+            }
+        }
     }
 
     /// Checks the frame's worst case at each transparency, its values written out.

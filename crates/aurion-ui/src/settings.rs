@@ -25,7 +25,7 @@ use crate::app::{Choice, Lights, Motion};
 use crate::fade::Surface;
 use crate::icons::icon;
 use crate::kit::ink::{Ground, icon_ink_on};
-use crate::kit::input::{Entry, Script, text_input};
+use crate::kit::input::frame_input;
 use crate::kit::row::{Response, list_row, row_content, row_name};
 use crate::kit::select::SelectState;
 use crate::kit::select::{MIXED, Wiring, select};
@@ -351,7 +351,7 @@ fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
                 .unwrap_or_default();
             true
         });
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
+        let query = cx.new(|cx| InputState::new(window, cx));
         field = Some(query.clone());
         cx.new(|cx| SettingsView {
             _subscriptions: [
@@ -418,9 +418,9 @@ fn opening_size(work: Option<(f32, f32)>) -> (f32, f32) {
 /// the search is blank.
 fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Lights>) -> Div {
     let field = screen.settings.query.as_ref().map(|query| {
-        text_input(
-            (query, Entry::Fine, Script::Words),
-            px(SIDE) - theme::SPACE_8 * 2.,
+        frame_input(
+            (query, "Search settings"),
+            (px(SIDE) - theme::SPACE_8 * 2., screen.frame_alpha()),
             window,
             cx,
         )
