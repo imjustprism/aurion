@@ -2,6 +2,11 @@
 
 Fast, free RGB lighting control for your PC. Written in Rust, built by its community, with no ads, no account and no telemetry.
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/showcase-light.png">
+  <img alt="The Aurion window: a fan hub's four ports and the Rainbow effect's controls" src="docs/assets/showcase-dark.png">
+</picture>
+
 Aurion talks to your lighting hardware through drivers it owns, keeps your lighting alive with a small background service, and gives you one quiet window to set it all.
 
 > **Status: early development.** Aurion lights a small set of real devices today and is not ready for daily use. Windows 11 x64 only for now; Linux is planned.
