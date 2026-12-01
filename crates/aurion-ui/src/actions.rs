@@ -189,8 +189,8 @@ impl Action {
         }
     }
 
-    /// Does the action; the profile menu, reached only from the app menu, the palette and the
-    /// keyboard, opens under the titlebar's left end ([`Anchor::home`]).
+    /// Does the action; the profile menu the palette opens acts on the profile shown and
+    /// opens under the titlebar's left end ([`Anchor::home`]).
     pub(crate) fn run(
         self,
         lights: &mut Lights,
@@ -209,7 +209,7 @@ impl Action {
             }
             Self::Motion => lights.toggle_motion(cx),
             Self::ProfileMenu => {
-                lights.open_profile_menu(Anchor::home());
+                lights.chooser.open(Anchor::home(), lights.shelf.active);
                 cx.notify();
             }
             Self::Select(row) => lights.select(row, window, cx),

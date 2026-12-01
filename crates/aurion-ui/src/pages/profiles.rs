@@ -1,7 +1,8 @@
 //! The Profiles page: each saved profile as a row, and New profile.
 //!
-//! The one shown is on the control fill and marked active; a click shows another. Renaming,
-//! duplicating and deleting are in the profiles' menu, which the command palette opens.
+//! The one shown is on the control fill and marked active; a click shows another. Each row's
+//! actions button opens the profiles' menu on it: saving the lights over it, renaming,
+//! duplicating and deleting it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,8 +16,10 @@ use crate::centre::{centred, head};
 use crate::chooser::Ask;
 use crate::icons::icon;
 use crate::kit::button::{Height, Variant, button};
+use crate::kit::icon_button::icon_button;
 use crate::kit::ink::{Ground, IconState, icon_colour};
 use crate::kit::menu::Anchor;
+use crate::kit::tooltip::Tip;
 use crate::palette::{Fill, fill, pal};
 use crate::profiles::ProfileId;
 use crate::selection::Selection;
@@ -35,6 +38,16 @@ enum Mark {
 }
 
 impl Mark {
+    /// Returns the mark of a profile: none unless it is the `shown` one, then whether the
+    /// lights differ from it, as `differs` tells (asked only for the shown one).
+    fn of(shown: Selection, differs: impl FnOnce() -> bool) -> Option<Self> {
+        match shown {
+            Selection::Unselected => None,
+            Selection::Selected if differs() => Some(Self::Changed),
+            Selection::Selected => Some(Self::Active),
+        }
+    }
+
     /// Returns the mark's words.
     const fn words(self) -> &'static str {
         match self {
@@ -44,11 +57,35 @@ impl Mark {
     }
 }
 
+/// Returns the button that opens the profiles' menu on profile `id`, keyed by its row's
+/// `index`.
+fn row_actions(
+    id: ProfileId,
+    index: u64,
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> impl IntoElement {
+    let open = screen.chooser.menu.is_some() && screen.chooser.of == Some(id);
+    icon_button(
+        ElementId::NamedInteger("profile-actions".into(), index),
+        (IconName::Ellipsis, theme::ICON, Tip::new("Profile actions")),
+        Selection::of(&open, &true),
+        screen,
+        cx,
+    )
+    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        this.chooser.open(Anchor::of(event), Some(id));
+        cx.stop_propagation();
+        cx.notify();
+    }))
+}
+
 /// Returns the row of profile `id` named `name`, marked as `mark` says while it is the one
-/// shown, showing it when clicked.
+/// shown, showing it when clicked, its actions button at its right.
 fn profile_row(
     (id, name, mark): (ProfileId, String, Option<Mark>),
     index: u64,
+    screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> AnyElement {
     let chosen = Selection::of(&mark.is_some(), &true);
@@ -90,6 +127,11 @@ fn profile_row(
                 .child(name),
         )
         .children(tail)
+        .child(
+            div()
+                .ml(theme::SPACE_8)
+                .child(row_actions(id, index, screen, cx)),
+        )
         .into_any_element()
 }
 
@@ -122,14 +164,9 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .iter()
                 .zip(0_u64..)
                 .map(|((id, profile), index)| {
-                    let mark = (screen.shelf.active == Some(id)).then(|| {
-                        if profile.differs(list) {
-                            Mark::Changed
-                        } else {
-                            Mark::Active
-                        }
-                    });
-                    profile_row((id, profile.name.clone(), mark), index, cx)
+                    let shown = Selection::of(&screen.shelf.active, &Some(id));
+                    let mark = Mark::of(shown, || profile.differs(list));
+                    profile_row((id, profile.name.clone(), mark), index, screen, cx)
                 }),
         )
 }
@@ -160,6 +197,10 @@ mod tests {
     /// When the check fails.
     #[test]
     fn the_shown_profile_says_whether_the_lights_changed() {
+        assert_eq!(Mark::of(Selection::Unselected, || false), None);
+        assert_eq!(Mark::of(Selection::Unselected, || true), None);
+        assert_eq!(Mark::of(Selection::Selected, || false), Some(Mark::Active));
+        assert_eq!(Mark::of(Selection::Selected, || true), Some(Mark::Changed));
         assert_eq!(Mark::Active.words(), "Active");
         assert_eq!(Mark::Changed.words(), "Active, changed since");
     }

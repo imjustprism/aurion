@@ -1,5 +1,5 @@
 //! The profiles' actions: a menu to save, save as, rename, duplicate and delete, opened from the
-//! app menu, the command palette and the Profiles page.
+//! command palette for the profile shown and from each row of the Profiles page for its own.
 //!
 //! Naming a profile and confirming a delete open small popovers where the menu or the button
 //! that asked opened; the window's root draws the menu and the popovers.
@@ -55,6 +55,9 @@ pub(crate) struct Chooser {
     pub(crate) menu: Option<Anchor>,
     /// Where the actions menu last opened from, where the naming and delete popovers open.
     pub(crate) from: Option<Anchor>,
+    /// The profile the actions menu acts on: the shown one from the palette, a row's own from
+    /// the Profiles page; none while no profile is shown.
+    pub(crate) of: Option<ProfileId>,
     /// The naming popover while it is open.
     pub(crate) naming: Option<Naming>,
     /// The profile whose delete waits for a yes.
@@ -64,6 +67,13 @@ pub(crate) struct Chooser {
 }
 
 impl Chooser {
+    /// Opens the actions menu on profile `of` from `at`, where its popovers open too.
+    pub(crate) const fn open(&mut self, at: Anchor, of: Option<ProfileId>) {
+        self.menu = Some(at);
+        self.from = Some(at);
+        self.of = of;
+    }
+
     /// Closes the profiles' menu when the sidebar folds or opens, so a menu opened beside the
     /// sidebar never stays open over a layout that moved.
     pub(crate) const fn fold(&mut self) {
@@ -112,20 +122,16 @@ impl Lights {
         cx.notify();
     }
 
-    /// Saves the lights over the profile shown.
-    fn save_profile(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(id) = self.shelf.active {
-            let saved = self.shelf.save(id, self.model.read(cx));
-            self.kept(saved, cx);
-        }
+    /// Saves the lights over profile `id`.
+    fn save_profile(&mut self, id: ProfileId, cx: &mut Context<'_, Self>) {
+        let saved = self.shelf.save(id, self.model.read(cx));
+        self.kept(saved, cx);
     }
 
-    /// Copies the profile shown under a free name, and shows the copy.
-    fn duplicate_profile(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(id) = self.shelf.active {
-            let copied = self.shelf.duplicate(id);
-            self.kept(copied, cx);
-        }
+    /// Copies profile `id` under a free name.
+    fn duplicate_profile(&mut self, id: ProfileId, cx: &mut Context<'_, Self>) {
+        let copied = self.shelf.duplicate(id);
+        self.kept(copied, cx);
     }
 
     /// Deletes the profile waiting for a yes.
@@ -194,12 +200,6 @@ impl Lights {
         cx.notify();
     }
 
-    /// Opens the actions menu from `at`, where its popovers open too.
-    pub(crate) fn open_profile_menu(&mut self, at: Anchor) {
-        self.chooser.menu = Some(at);
-        self.chooser.from = Some(at);
-    }
-
     /// Closes the chooser's popovers without changing anything.
     fn close_chooser(&mut self, cx: &mut Context<'_, Self>) {
         self.chooser.naming = None;
@@ -218,13 +218,13 @@ fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement 
         keys: None,
         run: Box::new(|this, win, app| this.start_naming(Ask::SaveAs, win, app)),
     }]];
-    if let Some(id) = screen.shelf.active {
+    if let Some(id) = screen.chooser.of {
         groups.push(vec![
             Item {
                 icon: IconName::Save,
                 label: "Save".into(),
                 keys: None,
-                run: Box::new(|this, _, app| this.save_profile(app)),
+                run: Box::new(move |this, _, app| this.save_profile(id, app)),
             },
             Item {
                 icon: IconName::Pencil,
@@ -236,7 +236,7 @@ fn actions(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement 
                 icon: IconName::Copy,
                 label: "Duplicate".into(),
                 keys: None,
-                run: Box::new(|this, _, app| this.duplicate_profile(app)),
+                run: Box::new(move |this, _, app| this.duplicate_profile(id, app)),
             },
         ]);
         groups.push(vec![Item {
@@ -414,6 +414,32 @@ mod tests {
         assert_eq!(form_corner(Some(under)), point(px(300.), px(200.)));
         let press = Anchor::Press(point(px(30.), px(700.)));
         assert_eq!(form_corner(Some(press)), point(px(30.), px(732.)));
+    }
+
+    /// Checks that a Profiles row's menu acts on that row's profile, not the one shown, and
+    /// that the palette's acts on the one shown.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_rows_menu_acts_on_its_own_profile() {
+        let dir = crate::files::tests::scratch("chooser-row-menu");
+        let list = crate::sample::devices().unwrap();
+        let (mut shelf, _) = crate::profiles::Shelf::load(Some(&dir));
+        let day = shelf.save_as("Day", &list).unwrap();
+        let night = shelf.save_as("Night", &list).unwrap();
+        shelf.active = Some(day);
+        let at = Anchor::Under(point(px(8.), px(40.)));
+        let mut chooser = Chooser::default();
+        chooser.open(at, Some(night));
+        assert_eq!(
+            (chooser.menu, chooser.from, chooser.of),
+            (Some(at), Some(at), Some(night))
+        );
+        chooser.open(at, shelf.active);
+        assert_eq!(chooser.of, Some(day));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Checks that folding the sidebar closes the actions menu and keeps where it opened, so a

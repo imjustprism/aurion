@@ -55,8 +55,8 @@ the first direction's reasoning, kept as written for its research.
   device, and Apply, which sets the effect there.
 - **Profiles page** (`pages/profiles.rs`): each saved profile as a 56 px row, the shown one on
   the control fill marked "Active" (or "Active, changed since"); a click shows another; New
-  profile opens the naming popover under it. Saving, renaming, duplicating and deleting stay
-  in the profiles' menu, which the command palette's "Profile actions" opens.
+  profile opens the naming popover under it. Each row's actions button (an ellipsis at its
+  right) opens the profiles' menu on that profile: Save, Rename, Duplicate, Delete.
 - **Layout** keeps its canvas, filling the card on the stage colour; no sidebar entry leads to
   it, Ctrl+4 and the command palette do.
 - **Floating layers**: menus, selects and the palette are 12 px radius on the panel colour with
@@ -594,9 +594,9 @@ git), taken of the window on the sample devices (`--samples`, a scratch `--confi
   `SetLayoutPosition` per device that is here (a device that needs its counts is only moved); a
   device it names that is gone is kept in the file and reported. The Profiles page lists them
   (Direction A); the profiles' menu (Save as new profile; Save, Rename, Duplicate; Delete)
-  opens from the palette's "Profile actions" under the app button, and its naming and delete
-  popovers open where the menu or New profile did; a failed change is said under the page's
-  title.
+  opens from the palette's "Profile actions" under the app button, on the profile shown, and
+  from each row's actions button on that row's profile; its naming and delete popovers open
+  where the menu or New profile did; a failed change is said under the page's title.
 - **The action table.** `actions.rs` holds every action: go to a page, fold the sidebar, open the
   palette or the settings window, About, reduce LED animation, the profile menu, select All
   lights or a device, set an effect, choose a theme, show a profile, quit. The actions with
