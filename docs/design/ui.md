@@ -401,7 +401,10 @@ Direction A at the top of this file. What follows is what that list leaves out.
   Dark; `#707070`, `#5F5F5F`, `#4B4B4B` on Light, whose worst desktop is black). The blur is
   Windows' own and draws only while Settings > Personalisation > Colours > Transparency
   effects is on; with it off, as on the machine this was built on, Windows fills behind the
-  window with a solid colour and the frame looks opaque at any alpha. Opaque paints
+  window with a solid colour and the frame looks opaque at any alpha. The component
+  toolkit's root fills the window with the theme's background before any view draws; that
+  background is transparent (`theme::ROOT_GROUND`), since an opaque one under the frame hid
+  every material even with the setting on. Opaque paints
   the frame solid. Under Opaque the Transparency row says it has no effect. Leaving Mica does
   not clear the Mica backdrop until the app restarts: GPUI sets it through a DWM attribute it
   never resets.

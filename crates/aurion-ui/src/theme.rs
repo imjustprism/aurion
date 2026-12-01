@@ -55,6 +55,18 @@ pub(crate) fn caption_font(cx: &App) -> SharedString {
         .map_or_else(|| CAPTION_FONTS[0].into(), |font| font.0.clone())
 }
 
+/// What the component toolkit's root paints under the whole window: nothing.
+///
+/// Its root fills the window with the theme's background before any view draws, which would
+/// lie under the translucent frame and hide the window material; the app paints its own frame
+/// and card.
+const ROOT_GROUND: Rgba = Rgba {
+    r: 0.,
+    g: 0.,
+    b: 0.,
+    a: 0.,
+};
+
 /// The family for every word.
 pub(crate) const SANS: &str = "IBM Plex Sans";
 /// The family for numbers, hex colours and the version.
@@ -359,7 +371,7 @@ pub(crate) fn use_palette(palette: &Palette, cx: &mut App) {
     };
     Theme::update(cx, |theme| {
         theme.mode = mode;
-        theme.background = palette.center.into();
+        theme.background = ROOT_GROUND.into();
         theme.foreground = palette.text.into();
         theme.border = palette.border.into();
         theme.input = palette.control.into();
@@ -386,6 +398,17 @@ pub(crate) fn use_palette(palette: &Palette, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks that the toolkit's root paints nothing under the frame, so the window material
+    /// shows through it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_root_paints_nothing() {
+        assert!(ROOT_GROUND.a.abs() < f32::EPSILON);
+    }
 
     /// Checks that a family the system lacks falls back in order, and that the wanted one
     /// wins when present.
