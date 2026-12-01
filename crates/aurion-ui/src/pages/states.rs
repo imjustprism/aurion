@@ -135,7 +135,7 @@ fn block(
         .flex_col()
         .w(px(BLOCK))
         .child(head(model::friendly_name(device), Some(line), screen, cx))
-        .children(content.map(|content| div().mt(theme::SPACE_24).child(content)));
+        .children(content.map(|content| div().flex().mt(theme::SPACE_24).child(content)));
     centred(block).into_any_element()
 }
 

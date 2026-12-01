@@ -141,7 +141,7 @@ pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .w(px(BLOCK))
         .child(head("Profiles", sub, screen, cx))
         .child(div().mt(theme::SPACE_24).child(rows(screen, cx)))
-        .child(div().mt(theme::SPACE_24).child(new_profile(cx)));
+        .child(div().flex().mt(theme::SPACE_24).child(new_profile(cx)));
     centred(block).into_any_element()
 }
 
