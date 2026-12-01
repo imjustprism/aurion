@@ -14,7 +14,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use crate::app::Lights;
@@ -35,8 +35,15 @@ use crate::workspace::Row;
 /// size and in a narrow card, as the design draws them.
 const COLUMNS: [(f32, f32, f32); 2] = [(200., 48., 520.), (184., 32., 468.)];
 /// The least height of the effect list and the controls beside it, so a page's title stays
-/// where it is whatever the chosen effect sets, as the design draws it.
+/// where it is whatever the chosen effect sets.
+///
+/// It is the tallest column, a device of several units running Chase, which still fits the
+/// card of the smallest window.
 const ZONES: f32 = 436.;
+/// The room under the column's top (the bars or the devices) before the effect's name.
+const TOP_GAP: Pixels = theme::SPACE_16;
+/// The room above the brightness row under the effect's own rows.
+const BRIGHTNESS_GAP: Pixels = theme::SPACE_8;
 /// The width of a device's name in All lights' list of devices.
 const DEVICE_NAME: f32 = 200.;
 
@@ -353,12 +360,12 @@ fn detail(
         });
     let gap = match at {
         ColourAt::Ring => theme::SPACE_32,
-        ColourAt::Row => theme::SPACE_16,
+        ColourAt::Row => BRIGHTNESS_GAP,
     };
     div()
         .flex()
         .flex_col()
-        .children(top.map(|top| top.mb(theme::SPACE_32)))
+        .children(top.map(|top| top.mb(TOP_GAP)))
         .children(body)
         .child(
             div()
@@ -505,6 +512,51 @@ mod tests {
         let shown = crate::lighting::shown_of(&list, Pick::Device(DeviceId::new(3)));
         assert_eq!(shown.brightness, Shared::Same(forty));
         assert_eq!(params::brightness_words(shown.brightness), "40%");
+    }
+
+    /// Returns the height of the controls' column for a device of several units running
+    /// `effect`.
+    ///
+    /// That is its labelled bars, the effect's name and line, a row per parameter and one for
+    /// what it runs across when it has one, then brightness.
+    ///
+    /// # Panics
+    ///
+    /// When an effect has more rows than a `u16` counts.
+    fn device_column(effect: EffectKind) -> f32 {
+        let bars = theme::BAR + theme::SPACE_8 + Face::Small.line();
+        let about = Face::Strong.line() + theme::SPACE_2 + Face::Small.line();
+        let rows = effect.params().len() + usize::from(effect.spatial()) + 1;
+        let rows = f32::from(u16::try_from(rows).unwrap());
+        rows.mul_add(
+            f32::from(theme::PARAM_ROW),
+            f32::from(bars + TOP_GAP + about + theme::SPACE_16 + BRIGHTNESS_GAP),
+        )
+    }
+
+    /// Checks that the tallest column fits the smallest window.
+    ///
+    /// Every effect's column on a device of several units fits the least height, Chase the
+    /// tallest at it, and the least height fits the card of the smallest window under the title
+    /// and its line.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_tallest_column_fits_the_smallest_window() {
+        assert_eq!(device_column(EffectKind::Chase), 436.);
+        assert_eq!(device_column(EffectKind::Solid), 236.);
+        for effect in EffectKind::VARIANTS {
+            assert!(device_column(*effect) <= ZONES, "{}", effect.name());
+        }
+        let (_, card) = centre::body_in(theme::WINDOW_MIN, 0.);
+        assert_eq!(card, 624.);
+        let head = Face::Display.line() + theme::SPACE_4 + Face::Ui.line();
+        let room =
+            2_f32.mul_add(-f32::from(theme::SPACE_48), card) - f32::from(head + theme::SPACE_32);
+        assert_eq!(room, 442.);
+        assert!(ZONES <= room);
     }
 
     /// Checks the row the page shows: a unit past its device's last falls back to the device,

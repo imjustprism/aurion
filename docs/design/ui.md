@@ -40,7 +40,9 @@ the first direction's reasoning, kept as written for its research.
   device. Every device's brightness row shows the brightness its lighting holds; the window
   claims no limit the service does not report. The columns are 200, 48 and 520 px, or 184, 32 and 468 px in a card
   narrower than they need with 48 px round them (the minimum window), and the block keeps a
-  436 px least height so the title stays put.
+  436 px least height so the title stays put. That is the tallest column, a device of several
+  units running Chase (bars, 16 px, the effect's name, its six rows, 8 px, brightness), so it
+  fits the 442 px the smallest window leaves under the title without scrolling.
 - **States** (`pages/states.rs`), each a short block in the middle of the card: no device
   (the radar picture at 200 px, "No supported device is connected" and Look again; while the
   link fails, "The lighting service isn't reachable", what it said, and Start the service,
