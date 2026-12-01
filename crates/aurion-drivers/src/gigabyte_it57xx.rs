@@ -514,8 +514,10 @@ pub fn start(info: &DeviceInfo, out: &mut Vec<HidReport>) {
     out.push(feature(builtin_effects_off(&[])));
 }
 
-/// Appends the static effects of `colours` on the headers whose colour differs from `sent`, or
-/// on every header without one, then the one apply that names them.
+/// Appends the static effects of the headers that changed, then one apply naming them.
+///
+/// A header changed when its colour in `colours` differs from `sent`, or there is no `sent`.
+/// When no header changed nothing is appended, not even an apply.
 fn header_reports(sent: Option<&[Rgb8]>, colours: &[Rgb8], out: &mut Vec<HidReport>) {
     let mut changed = BOARD_HEADERS;
     let mut count = 0;
@@ -529,9 +531,9 @@ fn header_reports(sent: Option<&[Rgb8]>, colours: &[Rgb8], out: &mut Vec<HidRepo
             count += 1;
         }
     }
-    out.push(feature(apply_effect(
-        changed.get(..count).unwrap_or_default(),
-    )));
+    if let Some(headers) = changed.get(..count).filter(|headers| !headers.is_empty()) {
+        out.push(feature(apply_effect(headers)));
+    }
 }
 
 /// The owner's board driven one static built-in effect per ARGB header of [`BOARD_HEADERS`],
@@ -996,6 +998,8 @@ mod tests {
             ]
         );
         out.clear();
+        Board.encode(Some(&first), &first, &mut out);
+        assert!(out.is_empty(), "an unchanged frame sends not even an apply");
         Board.restore(&mut out);
         assert_eq!(
             bytes(&out),

@@ -42,15 +42,6 @@ impl UnitColours {
         })
     }
 
-    /// Returns `count` units of `colour`, held at [`MAX_UNITS`].
-    #[must_use]
-    pub fn all(colour: Rgb8, count: usize) -> Self {
-        Self {
-            len: count.min(MAX_UNITS),
-            colours: [colour; MAX_UNITS],
-        }
-    }
-
     /// Returns each unit's colour, unit 0 first.
     #[must_use]
     pub fn colours(&self) -> &[Rgb8] {
@@ -272,6 +263,5 @@ mod tests {
             })
         );
         assert_eq!(UnitColours::new(&[Rgb8::BLACK; MAX_UNITS + 1]), None);
-        assert_eq!(UnitColours::all(Rgb8::BLACK, 99).colours().len(), MAX_UNITS);
     }
 }

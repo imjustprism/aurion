@@ -54,8 +54,6 @@ pub const PACING: Pacing = Pacing {
     max_rate: MAX_FRAME_RATE,
     min_gap: MIN_REPORT_GAP,
 };
-/// The most LEDs the hub drives: every fan slot of every port.
-pub const MAX_LEDS: usize = Port::ALL.len() * FANS_PER_PORT * (INNER_LEDS + OUTER_LEDS);
 /// Bytes in the longest ring colour packet, the outer ring's: report id, channel, then each
 /// fan slot's outer LEDs as three bytes.
 const RING_REPORT_LEN: usize = 2 + FANS_PER_PORT * OUTER_LEDS * 3;
