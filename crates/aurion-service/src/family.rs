@@ -9,12 +9,12 @@
 
 use std::collections::HashSet;
 
-use aurion_core::{EffectKind, EffectParams, HidReport, Lighting, ReportKind, Rgb8};
+use aurion_core::{EffectKind, EffectParams, HidReport, Lighting, Pacing, ReportKind, Rgb8};
 use aurion_drivers::{
     Driver, gigabyte_it57xx as fusion, lianli_ene6k77 as lianli, sapphire_nitro_glow_v3 as nitro,
 };
 use aurion_hal::link::Paced;
-use aurion_hal::{AdlI2c, HidDevice, HidError, HidInfo, MatchedCard};
+use aurion_hal::{AdlI2c, GpuError, HidDevice, HidError, HidInfo, MatchedCard};
 use aurion_proto::{
     Control, Device, DeviceId, DeviceKind, Fault, Hardware, Reach, Topology, Unit, Zone,
 };
@@ -184,6 +184,26 @@ fn card_device(id: DeviceId) -> Device {
     .with_caveat(card_caveat())
 }
 
+/// Opens the HID device at `info` for writing, held to `pacing`.
+///
+/// # Errors
+///
+/// The [`HidError`] when the system will not open it, for example because another program
+/// holds it.
+pub fn open_hid(info: HidInfo, pacing: Pacing) -> Result<Paced<HidDevice>, HidError> {
+    HidDevice::open(info).map(|device| Paced::new(device, pacing))
+}
+
+/// Opens the card `card`'s I2C line for its one address, held to its driver's pacing; sends
+/// nothing.
+///
+/// # Errors
+///
+/// The [`GpuError`] when ADL will not open or has no adapter for the card.
+pub fn open_card(card: &MatchedCard) -> Result<Paced<AdlI2c>, GpuError> {
+    AdlI2c::open(card, nitro::ADDRESS).map(|i2c| Paced::new(i2c, nitro::PACING))
+}
+
 /// Starts the hub behind `link`: hands its lighting to software, as the owner's hub proved.
 ///
 /// # Errors
@@ -282,12 +302,8 @@ pub fn read_card(link: &mut Paced<AdlI2c>) -> Result<nitro::NitroState, Unstarte
 
 /// Returns the hub at `info` as found: its thread opens it, starts it and drives it.
 fn hub(id: DeviceId, info: HidInfo) -> Found {
-    let open = move |seat: &Seat| match HidDevice::open(info) {
-        Ok(device) => drive(
-            seat,
-            (lianli::Hub, Paced::new(device, lianli::PACING)),
-            start_hub,
-        ),
+    let open = move |seat: &Seat| match open_hid(info, lianli::PACING) {
+        Ok(link) => drive(seat, (lianli::Hub, link), start_hub),
         Err(why) => seat.untouched(Fault::NotOpened, &why),
     };
     Found {
@@ -308,8 +324,8 @@ fn board(id: DeviceId, info: HidInfo) -> Found {
         fault: Some((unstarted.fault, unstarted.cause)),
         rate: fusion::Board::PACING.max_rate,
     };
-    let mut link = match HidDevice::open(info) {
-        Ok(device) => Paced::new(device, fusion::PACING),
+    let mut link = match open_hid(info, fusion::PACING) {
+        Ok(link) => link,
         Err(why) => {
             return unchecked(Unstarted {
                 fault: Fault::NotOpened,
@@ -335,8 +351,8 @@ fn board(id: DeviceId, info: HidInfo) -> Found {
 /// thread, reads the card's state before anything is written, and drives it.
 fn card(id: DeviceId, card: MatchedCard) -> Found {
     let open = move |seat: &Seat| {
-        let mut link = match AdlI2c::open(&card, nitro::ADDRESS) {
-            Ok(i2c) => Paced::new(i2c, nitro::PACING),
+        let mut link = match open_card(&card) {
+            Ok(link) => link,
             Err(why) => return seat.untouched(Fault::NotOpened, &why),
         };
         match read_card(&mut link) {

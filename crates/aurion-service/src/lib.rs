@@ -98,7 +98,8 @@ pub enum Touched {
 }
 
 /// Why a device did not start.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{fault}: {cause}")]
 pub struct Unstarted {
     /// The fault it is listed with.
     pub fault: aurion_proto::Fault,

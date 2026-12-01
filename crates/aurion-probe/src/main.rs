@@ -1,42 +1,39 @@
-//! M0 hardware spike: lists HID interfaces, reads the first targets' state and sets a static colour.
+//! M0 hardware spike: lists HID interfaces, reads the targets' state and shows a static colour,
+//! through the very functions and drivers the service uses, so it proves the service's bytes.
 //!
-//! `aurion-probe list` prints every HID interface with its ids, usage and
-//! report lengths. `aurion-probe fusion-info` asks the Gigabyte IT5711 for its
-//! info report. `aurion-probe fusion-static R G B` shows one colour on every
-//! IT5711 ARGB header in direct mode. `aurion-probe fusion-reset` sends the
-//! IT5711 controller reset. `aurion-probe fusion-effect R G B` shows one colour
-//! on `D_LED1` to `D_LED3` as a static built-in effect. `aurion-probe
-//! lianli-static R G B [--commands output]` shows one colour on every Lian Li
-//! SL-Infinity fan. All stay in volatile state only. `aurion-probe nitro-info`
-//! reads the Sapphire NITRO+ RX 9070 XT's lighting registers over ADL and
-//! writes nothing. `aurion-probe nitro-static R G B` shows one colour on it in
-//! custom mode, and `aurion-probe nitro-release EFFECT` hands it back to one
-//! of its own effects; neither sends a save command.
+//! `aurion-probe list` prints every HID interface with its ids, usage and report lengths.
+//! `fusion-info` reads the Gigabyte IT5711's info reply. `fusion-reset` sends the controller
+//! reset. `fusion-effect R G B` starts the board as the service does (info read and check,
+//! reset, info again, start) and shows one colour on `D_LED1` to `D_LED3` with the service's
+//! board driver. `fusion-static R G B` tries direct colours, which the service does not use.
+//! `lianli-static R G B` starts the SL-Infinity as the service does and shows one colour on every
+//! port with the service's hub driver. `nitro-info` reads the NITRO+ RX 9070 XT's lighting
+//! registers and writes nothing; `nitro-static R G B` shows one colour on it with the service's
+//! card driver, white balance included; `nitro-release EFFECT` hands it back to one of its own
+//! effects. Every report or transfer is printed as sent; all stay in volatile state, and no
+//! save command is ever sent.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use aurion_core::{ProductId, ReportKind, Rgb8, SmbusByteWrite, Usage, UsagePage, VendorId};
+use aurion_core::{HidId, HidReport, ReportKind, Rgb8, SmbusByteWrite};
 use aurion_drivers::{
-    gigabyte_it57xx as fusion, lianli_ene6k77 as lianli, sapphire_nitro_glow_v3 as nitro,
+    Driver, Encoder, FrameError, UnitColours, gigabyte_it57xx as fusion, lianli_ene6k77 as lianli,
+    sapphire_nitro_glow_v3 as nitro,
 };
-use aurion_hal::link::Paced;
-use aurion_hal::pacing::{Pacer, settle};
+use aurion_hal::link::{Link, Paced};
 use aurion_hal::{AdlI2c, GpuError, HidDevice, HidError, HidInfo, MatchedCard};
+use aurion_service::Unstarted;
+use aurion_service::family::{
+    check_board, open_card, open_hid, read_board, read_card, start_board, start_hub,
+};
 use thiserror::Error;
 
 /// The usage line printed for a command line Aurion does not understand.
-const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-static R G B | fusion-reset | fusion-effect R G B | lianli-static R G B [--commands output] | nitro-info | nitro-static R G B | nitro-release <rainbow|runway|colour-cycle|serial|sapphire-blue|off>>";
+const USAGE_TEXT: &str = "usage: aurion-probe <list | fusion-info | fusion-reset | fusion-effect R G B | fusion-static R G B | lianli-static R G B | nitro-info | nitro-static R G B | nitro-release <rainbow|runway|colour-cycle|serial|sapphire-blue|off>>";
 
 /// LEDs `fusion-static` lights on each IT5711 header.
 const FUSION_LEDS: usize = 64;
-
-/// The ARGB headers of the owner's board (OpenRGB layout `it5711_10`), which `fusion-effect` lights.
-const EFFECT_HEADERS: [fusion::Header; 3] = [
-    fusion::Header::Dled1,
-    fusion::Header::Dled2,
-    fusion::Header::Dled3,
-];
 
 /// Why a probe command failed.
 #[derive(Debug, Error)]
@@ -54,9 +51,23 @@ enum ProbeError {
     #[error("writing output failed: {0}")]
     Output(#[from] io::Error),
     /// The device was not found.
-    #[error("no {0} interface found")]
+    #[error("no {0} found")]
     NotFound(&'static str),
-    /// The device's reply did not parse.
+    /// More than one present device matches.
+    #[error("{count} {name} found; refusing to pick one")]
+    Ambiguous {
+        /// The device looked for.
+        name: &'static str,
+        /// Devices that matched.
+        count: usize,
+    },
+    /// The device did not start as the service starts it.
+    #[error(transparent)]
+    Start(#[from] Unstarted),
+    /// A frame did not fit the driver.
+    #[error(transparent)]
+    Frame(#[from] FrameError),
+    /// The IT5711's reply did not parse.
     #[error(transparent)]
     Info(#[from] fusion::InfoError),
     /// The IT5711's direct colours could not be encoded.
@@ -65,91 +76,33 @@ enum ProbeError {
     /// A display adapter lookup or GPU I2C call failed.
     #[error(transparent)]
     Gpu(#[from] GpuError),
-    /// More than one present display adapter matches a GPU driver's id table.
-    #[error("{count} display adapters match the {name} id table; refusing to pick one")]
-    Ambiguous {
-        /// The card looked for.
-        name: &'static str,
-        /// Adapters that matched.
-        count: usize,
-    },
-    /// Reading one Nitro Glow register failed; nothing was retried.
-    #[error("reading register 0x{register} failed: {source}", register = .register.offset())]
-    NitroRead {
-        /// The register.
-        register: nitro::Register,
-        /// Why.
-        source: GpuError,
-    },
-    /// Writing one Nitro Glow register failed; nothing was retried and nothing after it was sent.
-    #[error("writing {value:#04x} to register 0x{register} failed: {source}", register = .write.register, value = .write.value)]
-    NitroWrite {
-        /// The write that failed.
-        write: SmbusByteWrite,
-        /// Why.
-        source: GpuError,
-    },
-    /// The Nitro Glow registers do not form a state Aurion knows.
-    #[error(transparent)]
-    NitroState(#[from] nitro::StateError),
 }
 
-/// A HID interface Aurion has a driver for.
-#[derive(Clone, Copy, Debug)]
-struct Target {
-    /// Name shown to the user.
-    name: &'static str,
-    /// USB vendor id.
-    vendor: VendorId,
-    /// USB product id.
-    product: ProductId,
-    /// Usage page of the control collection.
-    usage_page: UsagePage,
-    /// Usage of the control collection.
-    usage: Usage,
-}
-
-impl Target {
-    /// Returns whether `info` is this target's control interface.
-    fn matches(&self, info: &HidInfo) -> bool {
-        (info.vendor, info.product, info.usage_page, info.usage)
-            == (self.vendor, self.product, self.usage_page, self.usage)
-    }
-
-    /// Opens this target's control interface.
-    ///
-    /// # Errors
-    ///
-    /// [`ProbeError::NotFound`] when no interface matches, else the HID error.
-    fn open(&self) -> Result<HidDevice, ProbeError> {
-        let info = aurion_hal::enumerate()?
-            .devices
-            .into_iter()
-            .find(|d| self.matches(d))
-            .ok_or(ProbeError::NotFound(self.name))?;
-        Ok(HidDevice::open(info)?)
+/// Returns the one present item of `found`, called `name` in messages.
+///
+/// # Errors
+///
+/// [`ProbeError::NotFound`] for none, [`ProbeError::Ambiguous`] for several.
+fn one<T>(mut found: Vec<T>, name: &'static str) -> Result<T, ProbeError> {
+    match found.len() {
+        1 => found.pop().ok_or(ProbeError::NotFound(name)),
+        0 => Err(ProbeError::NotFound(name)),
+        count => Err(ProbeError::Ambiguous { name, count }),
     }
 }
 
-/// The Lian Li UNI HUB SL-Infinity's control interface.
-const LIANLI: Target = Target {
-    name: "Lian Li SL-Infinity control",
-    vendor: lianli::VENDOR,
-    product: lianli::SL_INFINITY,
-    usage_page: lianli::USAGE_PAGE,
-    usage: lianli::USAGE,
-};
+/// Opens the one HID interface that is `id`'s, called `name`, held to driver `D`'s pacing.
+///
+/// # Errors
+///
+/// [`ProbeError`] when none or several match, or it does not open.
+fn open_one<D: Driver>(id: HidId, name: &'static str) -> Result<Paced<HidDevice>, ProbeError> {
+    let mut found = aurion_hal::enumerate()?.devices;
+    found.retain(|info| info.is(id));
+    Ok(open_hid(one(found, name)?, D::PACING)?)
+}
 
-/// The Gigabyte IT5711's control interface.
-const FUSION: Target = Target {
-    name: "Gigabyte IT5711 control",
-    vendor: fusion::VENDOR,
-    product: fusion::IT5711,
-    usage_page: fusion::USAGE_PAGE,
-    usage: fusion::USAGE,
-};
-
-/// Prints every HID interface, then the ones that refused a query.
+/// Prints every HID interface, then how many refused a query.
 ///
 /// # Errors
 ///
@@ -157,17 +110,29 @@ const FUSION: Target = Target {
 fn list(out: &mut impl Write) -> Result<(), ProbeError> {
     let found = aurion_hal::enumerate()?;
     writeln!(out, "# vid:pid  page:usage  in/out/feature  product")?;
+    let tag = |info: &HidInfo| {
+        if info.is(lianli::HID) {
+            "Lian Li SL-Infinity control"
+        } else if info.is(fusion::HID) {
+            "Gigabyte IT5711 control"
+        } else {
+            ""
+        }
+    };
     for d in &found.devices {
         let l = d.lengths;
         let name = d.product_name.as_deref().unwrap_or("-");
-        let tag = [LIANLI, FUSION]
-            .into_iter()
-            .find(|t| t.matches(d))
-            .map_or("", |t| t.name);
         writeln!(
             out,
-            "{}:{}  {}:{}  {}/{}/{}  {name}  {tag}",
-            d.vendor, d.product, d.usage_page, d.usage, l.input, l.output, l.feature,
+            "{}:{}  {}:{}  {}/{}/{}  {name}  {}",
+            d.vendor,
+            d.product,
+            d.usage_page,
+            d.usage,
+            l.input,
+            l.output,
+            l.feature,
+            tag(d),
         )?;
     }
     writeln!(
@@ -179,41 +144,18 @@ fn list(out: &mut impl Write) -> Result<(), ProbeError> {
     Ok(())
 }
 
-/// Sends the IT5711 info request and prints the parsed reply.
+/// Parses the `R G B` colour of `args`.
 ///
 /// # Errors
 ///
-/// [`ProbeError`] when the controller is missing, a transfer fails or the reply does not parse.
-fn fusion_info(out: &mut impl Write) -> Result<(), ProbeError> {
-    let mut device = FUSION.open()?;
-    device.write(ReportKind::Feature, &fusion::info_request())?;
-    let reply = device.read_feature(fusion::REPORT_ID)?;
-    let parsed = fusion::parse_info(&reply)?;
-    writeln!(out, "{parsed:#x?}")?;
-    for (strip, word) in parsed.calibration.iter().enumerate() {
-        let order = fusion::ColourOrder::from_calibration(*word);
-        writeln!(out, "calibration {strip}: {:#010x} -> {order:?}", word.0)?;
-    }
-    Ok(())
-}
-
-/// Parses one colour channel from the command line.
-///
-/// # Errors
-///
-/// [`ProbeError::Usage`] when it is missing, [`ProbeError::BadChannel`] when it is not 0 to 255.
-fn channel(arg: Option<&String>) -> Result<u8, ProbeError> {
-    let text = arg.ok_or(ProbeError::Usage)?;
-    text.parse()
-        .map_err(|_| ProbeError::BadChannel(text.clone()))
-}
-
-/// Parses the `R G B` colour at the start of `args`.
-///
-/// # Errors
-///
-/// [`ProbeError::Usage`] when a channel is missing, [`ProbeError::BadChannel`] when one is not 0 to 255.
+/// [`ProbeError::Usage`] when a channel is missing, [`ProbeError::BadChannel`] when one is not
+/// 0 to 255.
 fn colour(args: &[String]) -> Result<Rgb8, ProbeError> {
+    let channel = |arg: Option<&String>| {
+        let text = arg.ok_or(ProbeError::Usage)?;
+        text.parse()
+            .map_err(|_| ProbeError::BadChannel(text.clone()))
+    };
     Ok(Rgb8::new(
         channel(args.first())?,
         channel(args.get(1))?,
@@ -221,368 +163,271 @@ fn colour(args: &[String]) -> Result<Rgb8, ProbeError> {
     ))
 }
 
-/// Waits out `pacer`, then sends `report` to `device` as a feature report.
+/// Prints `reports` as hex, one line each.
 ///
 /// # Errors
 ///
-/// [`HidError`] when the write fails.
-fn send_feature(device: &mut HidDevice, pacer: &mut Pacer, report: &[u8]) -> Result<(), HidError> {
-    pacer.wait();
-    device.write(ReportKind::Feature, report)
+/// [`ProbeError::Output`] when stdout fails.
+fn show(reports: &[HidReport], out: &mut impl Write) -> Result<(), ProbeError> {
+    for report in reports {
+        write!(out, "{} report", report.kind())?;
+        for byte in report.bytes() {
+            write!(out, " {byte:02X}")?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
 }
 
-/// Sends `request` to the IT5711, then returns the feature report it answers with.
+/// Encodes `colour` on every unit of `driver`, prints the packets with `print`, then sends
+/// them over `link` as one frame.
 ///
 /// # Errors
 ///
-/// [`HidError`] when the write or the read fails.
-fn fusion_query(
-    device: &mut HidDevice,
-    pacer: &mut Pacer,
-    request: &[u8],
-) -> Result<Vec<u8>, HidError> {
-    send_feature(device, pacer, request)?;
-    device.read_feature(fusion::REPORT_ID)
+/// [`ProbeError`] when the frame does not fit, stdout fails or a transfer fails.
+fn show_colour<D, L>(
+    driver: D,
+    link: &mut Paced<L>,
+    colour: Rgb8,
+    print: impl FnOnce(&[D::Packet]) -> Result<(), ProbeError>,
+) -> Result<(), ProbeError>
+where
+    D: Driver,
+    L: Link<Packet = D::Packet>,
+    ProbeError: From<L::Error>,
+{
+    let frame = UnitColours::new(&vec![colour; D::UNITS]).ok_or(FrameError::WrongUnits {
+        expected: D::UNITS,
+        got: 0,
+    })?;
+    let mut encoder = Encoder::new(driver);
+    if let Some(pending) = encoder.encode(&frame)? {
+        print(pending.packets())?;
+        link.send_frame(pending.packets())?;
+        pending.commit();
+    }
+    Ok(())
 }
 
-/// Shows `args`' colour on the first [`FUSION_LEDS`] LEDs of every IT5711 header in direct mode.
-///
-/// Reads the info and calibration replies, turns `LampArray`, beat mode and
-/// the built-in effects off, sets every header's LED-count bucket, waits
-/// [`fusion::EFFECT_SWITCH_SETTLE`], then sends each header's direct colours
-/// in the order its own calibration word gives. A header whose word is
-/// unreadable is skipped, never guessed, and one apply packet
-/// ([`fusion::apply_direct`]) ends the update. Reports are
-/// [`fusion::MIN_REPORT_GAP`] apart; nothing is saved to flash.
+/// Reads and prints the IT5711's info reply, the colour order of each calibration word, and
+/// whether it is the owner's controller.
 ///
 /// # Errors
 ///
-/// [`ProbeError`] when the arguments are bad, the controller is missing, a
-/// transfer fails or a reply does not parse.
+/// [`ProbeError`] when the controller is missing, a transfer fails or the reply does not parse.
+fn fusion_info(out: &mut impl Write) -> Result<(), ProbeError> {
+    let mut link = open_one::<fusion::Board>(fusion::HID, "IT5711")?;
+    let info = read_board(&mut link)?;
+    writeln!(out, "{info:#x?}")?;
+    for (strip, word) in info.calibration.iter().enumerate() {
+        let order = fusion::ColourOrder::from_calibration(*word);
+        writeln!(out, "calibration {strip}: {:#010x} -> {order:?}", word.0)?;
+    }
+    let known = check_board(&info).map_or("not the owner's; no headers known", |()| "the owner's");
+    writeln!(out, "controller: {known}")?;
+    Ok(())
+}
+
+/// Sends the IT5711 controller reset and prints each report.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the controller is missing, a write fails or stdout fails.
+fn fusion_reset(out: &mut impl Write) -> Result<(), ProbeError> {
+    let mut link = open_one::<fusion::Board>(fusion::HID, "IT5711")?;
+    let reset = fusion::reset();
+    show(&reset, out)?;
+    link.send_frame(&reset)?;
+    Ok(())
+}
+
+/// Starts the IT5711 as the service does and shows `args`' colour on its headers with the
+/// service's board driver.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the arguments are bad, the controller is missing, is not the owner's,
+/// a transfer fails or a reply does not parse.
+fn fusion_effect(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
+    let colour = colour(args)?;
+    let mut link = open_one::<fusion::Board>(fusion::HID, "IT5711")?;
+    check_board(&read_board(&mut link)?)?;
+    start_board(&mut link)?;
+    show_colour(fusion::Board, &mut link, colour, |reports| {
+        show(reports, out)
+    })
+}
+
+/// Returns `bytes` as a feature report, or none when it does not fit one.
+fn feature(bytes: &[u8]) -> Option<HidReport> {
+    HidReport::new(ReportKind::Feature, bytes)
+}
+
+/// Shows `args`' colour on the first [`FUSION_LEDS`] LEDs of every IT5711 header in direct
+/// mode, which the service does not use: direct colours did not show on the owner's board.
+///
+/// Reads the info and calibration replies, turns `LampArray`, beat mode and the built-in
+/// effects off (the transport waits out the switch), sets every header's LED-count bucket,
+/// then sends each header's direct colours in the order its own calibration word gives; a
+/// header whose word is unreadable is skipped. One apply ends the update.
+///
+/// # Errors
+///
+/// [`ProbeError`] when the arguments are bad, the controller is missing, a transfer fails or a
+/// reply does not parse.
 fn fusion_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
     let colour = colour(args)?;
     let bucket = fusion::LedBucket::for_leds(FUSION_LEDS)
         .ok_or(fusion::DirectError::TooManyLeds { count: FUSION_LEDS })?;
-    let mut device = FUSION.open()?;
-    let mut pacer = Pacer::new(fusion::MIN_REPORT_GAP);
-    let info_reply = fusion_query(&mut device, &mut pacer, &fusion::info_request())?;
-    let info = fusion::parse_info(&info_reply)?;
-    let strips_reply = fusion_query(&mut device, &mut pacer, &fusion::calibration_request())?;
-    let strips = fusion::parse_calibration(&info, &strips_reply)?;
+    let mut link = open_one::<fusion::Board>(fusion::HID, "IT5711")?;
+    let info = read_board(&mut link)?;
+    let request: Vec<HidReport> = feature(&fusion::calibration_request())
+        .into_iter()
+        .collect();
+    link.send_frame(&request)?;
+    let strips = fusion::parse_calibration(&info, &link.read_feature(fusion::REPORT_ID)?)?;
+    let mut setup: Vec<HidReport> = Vec::with_capacity(4);
     if info.support_flags & fusion::SUPPORTS_LAMP_ARRAY != 0 {
-        send_feature(&mut device, &mut pacer, &fusion::lamp_array_off())?;
+        setup.extend(feature(&fusion::lamp_array_off()));
     }
-    send_feature(&mut device, &mut pacer, &fusion::beat_off())?;
-    send_feature(&mut device, &mut pacer, &fusion::led_counts([bucket; 4]))?;
+    setup.extend(feature(&fusion::beat_off()));
+    setup.extend(feature(&fusion::led_counts([bucket; 4])));
     let effects_off = fusion::builtin_effects_off(&fusion::Header::ALL);
-    send_feature(&mut device, &mut pacer, &effects_off)?;
-    settle(fusion::EFFECT_SWITCH_SETTLE);
+    setup.extend(feature(&effects_off).map(|off| off.with_settle(fusion::EFFECT_SWITCH_SETTLE)));
+    show(&setup, out)?;
+    link.send_frame(&setup)?;
     let colours = [colour; FUSION_LEDS];
-    let mut reports = Vec::with_capacity(FUSION_LEDS.div_ceil(fusion::LEDS_PER_PACKET));
+    let mut direct = Vec::with_capacity(FUSION_LEDS.div_ceil(fusion::LEDS_PER_PACKET));
     for header in fusion::Header::ALL {
         let Some(order) = strips.order(header.strip()) else {
             writeln!(out, "{header:?}: calibration unreadable, skipped")?;
             continue;
         };
-        fusion::direct_colours(header, &colours, order, &mut reports)?;
-        for report in &reports {
-            send_feature(&mut device, &mut pacer, report)?;
-        }
+        fusion::direct_colours(header, &colours, order, &mut direct)?;
+        let reports: Vec<HidReport> = direct.iter().filter_map(|bytes| feature(bytes)).collect();
+        link.send_frame(&reports)?;
         writeln!(
             out,
-            "{header:?}: sent {colour:?} to {FUSION_LEDS} LEDs in {} reports",
+            "{header:?}: sent {colour:?} in {} reports",
             reports.len()
         )?;
     }
-    send_feature(&mut device, &mut pacer, &fusion::apply_direct())?;
+    let apply: Vec<HidReport> = feature(&fusion::apply_direct()).into_iter().collect();
+    show(&apply, out)?;
+    link.send_frame(&apply)?;
     Ok(())
 }
 
-/// Sends `report` to the IT5711 like [`send_feature`], then prints it as hex.
-///
-/// # Errors
-///
-/// [`ProbeError`] when the write fails or stdout cannot be written.
-fn send_shown(
-    device: &mut HidDevice,
-    pacer: &mut Pacer,
-    report: &[u8],
-    out: &mut impl Write,
-) -> Result<(), ProbeError> {
-    send_feature(device, pacer, report)?;
-    write!(out, "sent")?;
-    for byte in report {
-        write!(out, " {byte:02X}")?;
-    }
-    writeln!(out)?;
-    Ok(())
-}
-
-/// Sends OpenRGB's IT5711 controller reset ([`fusion::reset_reports`]) and prints each report.
-///
-/// Reports are [`fusion::MIN_REPORT_GAP`] apart; nothing is saved to flash.
-///
-/// # Errors
-///
-/// [`ProbeError`] when the controller is missing, a write fails or stdout cannot be written.
-fn fusion_reset(out: &mut impl Write) -> Result<(), ProbeError> {
-    let mut device = FUSION.open()?;
-    let mut pacer = Pacer::new(fusion::MIN_REPORT_GAP);
-    for report in fusion::reset_reports() {
-        send_shown(&mut device, &mut pacer, &report, out)?;
-    }
-    Ok(())
-}
-
-/// Shows `args`' colour on [`EFFECT_HEADERS`] as a static built-in effect at full brightness.
-///
-/// Reads the info reply, turns `LampArray` (when the firmware supports it)
-/// and beat mode off, turns built-in effects on for every zone, waits
-/// [`fusion::EFFECT_SWITCH_SETTLE`], then sends each header's static effect
-/// and one apply packet naming those headers. Every report is printed as hex
-/// as it is sent, [`fusion::MIN_REPORT_GAP`] apart; nothing is saved to flash.
-///
-/// # Errors
-///
-/// [`ProbeError`] when the arguments are bad, the controller is missing, a
-/// transfer fails or the reply does not parse.
-fn fusion_effect(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
-    let colour = colour(args)?;
-    let mut device = FUSION.open()?;
-    let mut pacer = Pacer::new(fusion::MIN_REPORT_GAP);
-    send_shown(&mut device, &mut pacer, &fusion::info_request(), out)?;
-    let info = fusion::parse_info(&device.read_feature(fusion::REPORT_ID)?)?;
-    if info.support_flags & fusion::SUPPORTS_LAMP_ARRAY != 0 {
-        send_shown(&mut device, &mut pacer, &fusion::lamp_array_off(), out)?;
-    }
-    send_shown(&mut device, &mut pacer, &fusion::beat_off(), out)?;
-    send_shown(
-        &mut device,
-        &mut pacer,
-        &fusion::builtin_effects_off(&[]),
-        out,
-    )?;
-    settle(fusion::EFFECT_SWITCH_SETTLE);
-    for header in EFFECT_HEADERS {
-        let report = fusion::static_effect(header, colour, fusion::Brightness::FULL);
-        send_shown(&mut device, &mut pacer, &report, out)?;
-    }
-    let apply = fusion::apply_effect(&EFFECT_HEADERS);
-    send_shown(&mut device, &mut pacer, &apply, out)?;
-    Ok(())
-}
-
-/// Shows `args`' colour on every fan of the SL-Infinity as a static effect.
-///
-/// Takes lighting from the motherboard, then for each port and ring sends the
-/// ring's colours as an output report and the static-apply command, with
-/// [`lianli::MIN_REPORT_GAP`] between reports. Nothing is saved to the hub.
+/// Starts the SL-Infinity as the service does and shows `args`' colour on every port with the
+/// service's hub driver.
 ///
 /// # Errors
 ///
 /// [`ProbeError`] when the arguments are bad, the hub is missing or a write fails.
 fn lianli_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
     let colour = colour(args)?;
-    let commands = match args.get(3..).unwrap_or_default() {
-        [] => ReportKind::Feature,
-        [flag, kind] if flag == "--commands" && kind == "output" => ReportKind::Output,
-        _ => return Err(ProbeError::Usage),
-    };
-    let mut device = LIANLI.open()?;
-    let mut pacer = Pacer::new(lianli::MIN_REPORT_GAP);
-    let mut send = |kind, bytes: &[u8]| {
-        pacer.wait();
-        device.write(kind, bytes)
-    };
-    send(
-        commands,
-        &lianli::lighting_source(lianli::LightingSource::Software),
-    )?;
-    let fan = lianli::FanColors {
-        inner: [colour; lianli::INNER_LEDS],
-        outer: [colour; lianli::OUTER_LEDS],
-    };
-    let frame = lianli::PortFrame {
-        fans: [fan; lianli::FANS_PER_PORT],
-    };
-    for port in lianli::Port::ALL {
-        for ring in lianli::FanRing::ALL {
-            let colours = lianli::ring_colours(port, ring, &frame);
-            send(ReportKind::Output, colours.bytes())?;
-            send(commands, &lianli::apply_static(port, ring))?;
-        }
+    let mut link = open_one::<lianli::Hub>(lianli::HID, "SL-Infinity")?;
+    show(&[lianli::start()], out)?;
+    start_hub(&mut link)?;
+    show_colour(lianli::Hub, &mut link, colour, |reports| show(reports, out))
+}
+
+/// Prints `writes` as register and value, one line each.
+///
+/// # Errors
+///
+/// [`ProbeError::Output`] when stdout fails.
+fn show_writes(writes: &[SmbusByteWrite], out: &mut impl Write) -> Result<(), ProbeError> {
+    for write in writes {
+        writeln!(out, "write 0x{} <- {:#04x}", write.register, write.value)?;
     }
-    writeln!(
-        out,
-        "sent {colour:?} to 4 ports, commands as {commands} reports"
-    )?;
     Ok(())
 }
 
-/// The card `nitro-info` looks for.
-const NITRO_NAME: &str = "Sapphire NITRO+ RX 9070 XT";
-
-/// Returns the one present display adapter whose ids are in [`nitro::ID_TABLE`].
-///
-/// # Errors
-///
-/// [`ProbeError::NotFound`] when none matches, [`ProbeError::Ambiguous`] when
-/// more than one does, else the lookup's error.
-fn nitro_adapter() -> Result<MatchedCard, ProbeError> {
-    let mut matching: Vec<MatchedCard> = aurion_hal::display_adapters()?
-        .adapters
-        .into_iter()
-        .filter_map(|a| MatchedCard::of(a, &nitro::ID_TABLE))
-        .collect();
-    match matching.len() {
-        1 => matching.pop().ok_or(ProbeError::NotFound(NITRO_NAME)),
-        0 => Err(ProbeError::NotFound(NITRO_NAME)),
-        count => Err(ProbeError::Ambiguous {
-            name: NITRO_NAME,
-            count,
-        }),
-    }
-}
-
-/// Reads [`nitro::Register::STATE`] once each, in order, and returns the bytes.
-///
-/// # Errors
-///
-/// [`ProbeError::NitroRead`] naming the first register whose read failed; none is retried.
-fn nitro_read(i2c: &mut Paced<AdlI2c>) -> Result<[u8; 6], ProbeError> {
-    let mut raw = [0_u8; 6];
-    for (slot, register) in raw.iter_mut().zip(nitro::Register::STATE) {
-        *slot = i2c
-            .read_byte(nitro::read_request(register))
-            .map_err(|source| ProbeError::NitroRead { register, source })?;
-    }
-    Ok(raw)
-}
-
-/// Prints `raw` register by register, then the parsed state.
-///
-/// # Errors
-///
-/// [`ProbeError::NitroState`] when the bytes do not parse, [`ProbeError::Output`] when stdout fails.
-fn nitro_show(raw: &[u8], out: &mut impl Write) -> Result<nitro::NitroState, ProbeError> {
-    for (register, byte) in nitro::Register::STATE.iter().zip(raw) {
-        writeln!(out, "  0x{} {register:?}: {byte:#04x}", register.offset())?;
-    }
-    let state = nitro::parse_state(raw)?;
-    writeln!(out, "  {state:?}")?;
-    Ok(state)
-}
-
-/// Finds the one matching card, opens its OEM line and prints which adapter it is.
+/// Opens the one card in the driver's id table as the service does, and prints which it is.
 ///
 /// # Errors
 ///
 /// [`ProbeError`] when the card is missing or ambiguous or ADL will not open.
 fn nitro_open(out: &mut impl Write) -> Result<Paced<AdlI2c>, ProbeError> {
-    let card = nitro_adapter()?;
+    let cards: Vec<MatchedCard> = aurion_hal::display_adapters()?
+        .adapters
+        .into_iter()
+        .filter_map(|adapter| MatchedCard::of(adapter, &nitro::ID_TABLE))
+        .collect();
+    let card = one(cards, "NITRO+ RX 9070 XT")?;
     let adapter = card.adapter();
     writeln!(
         out,
-        "{NITRO_NAME}: {} on bus {} ({})",
-        adapter.ids, adapter.bus.0, adapter.instance_id
-    )?;
-    let i2c = AdlI2c::open(&card, nitro::ADDRESS)?;
-    writeln!(
-        out,
-        "ADL adapter {}, address {}",
-        i2c.index().0,
+        "{}: bus {} ({}), address {}",
+        adapter.ids,
+        adapter.bus.0,
+        adapter.instance_id,
         nitro::ADDRESS
     )?;
-    Ok(Paced::new(i2c, nitro::PACING))
+    Ok(open_card(&card)?)
 }
 
-/// Reads [`nitro::Register::STATE`] and prints it under `label`, raw bytes first.
+/// Reads the card's state as the service does and prints it under `label`.
 ///
 /// # Errors
 ///
 /// [`ProbeError`] when a read fails or the bytes do not parse.
 fn nitro_state(
-    i2c: &mut Paced<AdlI2c>,
+    link: &mut Paced<AdlI2c>,
     label: &str,
     out: &mut impl Write,
 ) -> Result<nitro::NitroState, ProbeError> {
-    writeln!(out, "{label}:")?;
-    let raw = nitro_read(i2c)?;
-    nitro_show(&raw, out)
+    let state = read_card(link)?;
+    writeln!(out, "{label}: {state:?}")?;
+    Ok(state)
 }
 
-/// Sends `writes` in order, once each, printing each after it is sent; stops at the first failure.
+/// Reads and prints the card's lighting state; writes nothing.
 ///
 /// # Errors
 ///
-/// [`ProbeError::NitroWrite`] naming the write that failed.
-fn nitro_write(
-    i2c: &mut Paced<AdlI2c>,
-    writes: &[SmbusByteWrite],
-    out: &mut impl Write,
-) -> Result<(), ProbeError> {
-    for &write in writes {
-        i2c.send_frame(&[write])
-            .map_err(|source| ProbeError::NitroWrite { write, source })?;
-        writeln!(out, "  wrote 0x{} <- {:#04x}", write.register, write.value)?;
-    }
-    Ok(())
-}
-
-/// Reads the NITRO+ RX 9070 XT's lighting registers and prints the raw bytes and the parsed state.
-///
-/// Refuses unless exactly one present display adapter matches
-/// [`nitro::ID_TABLE`]. Then sends one SMBus read-byte-data per register of
-/// [`nitro::Register::STATE`] to [`nitro::ADDRESS`] on the OEM line, in that
-/// order, [`nitro::MIN_TRANSFER_GAP`] apart, with no retry. Writes nothing.
-///
-/// # Errors
-///
-/// [`ProbeError`] when the card is missing or ambiguous, ADL fails, a read fails or the bytes do not parse.
+/// [`ProbeError`] when the card is missing, ADL fails, a read fails or the bytes do not parse.
 fn nitro_info(out: &mut impl Write) -> Result<(), ProbeError> {
-    let mut i2c = nitro_open(out)?;
-    nitro_state(&mut i2c, "state", out)?;
+    let mut link = nitro_open(out)?;
+    nitro_state(&mut link, "state", out)?;
     Ok(())
 }
 
-/// Shows `args`' colour on the NITRO+ RX 9070 XT in custom mode.
-///
-/// Does what [`nitro_info`] does and prints that state as "before"; when it
-/// does not parse, writes nothing. Then sends [`nitro::static_colour`] in
-/// order and reads the registers back as "after". Every transfer is
-/// [`nitro::MIN_TRANSFER_GAP`] apart, once, with no retry; no save command
-/// exists or is sent, and brightness is not written.
+/// Shows `args`' colour on the card with the service's card driver, white balance included,
+/// after reading its state; reads it again after.
 ///
 /// # Errors
 ///
-/// [`ProbeError`] when the arguments are bad, the card is missing or
-/// ambiguous, ADL fails, a transfer fails or a state does not parse.
+/// [`ProbeError`] when the arguments are bad, the card is missing, ADL fails, a transfer fails
+/// or a state does not parse.
 fn nitro_static(args: &[String], out: &mut impl Write) -> Result<(), ProbeError> {
     let colour = colour(args)?;
-    let mut i2c = nitro_open(out)?;
-    nitro_state(&mut i2c, "before", out)?;
-    nitro_write(&mut i2c, &nitro::static_colour(colour), out)?;
-    nitro_state(&mut i2c, "after", out)?;
+    let mut link = nitro_open(out)?;
+    let before = nitro_state(&mut link, "before", out)?;
+    show_colour(nitro::Card::new(before), &mut link, colour, |writes| {
+        show_writes(writes, out)
+    })?;
+    nitro_state(&mut link, "after", out)?;
     Ok(())
 }
 
-/// Hands the NITRO+ RX 9070 XT back to the hardware effect named `name`.
-///
-/// Reads and prints the state as [`nitro_static`] does and writes nothing
-/// when it does not parse; then sends [`nitro::release`] and reads back.
+/// Hands the card back to the hardware effect named `name`, after reading its state.
 ///
 /// # Errors
 ///
-/// [`ProbeError::Usage`] when `name` is not a [`nitro::HardwareEffect`], else as [`nitro_static`].
+/// [`ProbeError::Usage`] when `name` is not an effect, else as [`nitro_static`].
 fn nitro_release(name: &str, out: &mut impl Write) -> Result<(), ProbeError> {
     let effect = nitro::HardwareEffect::ALL
         .into_iter()
         .find(|e| e.name() == name)
         .ok_or(ProbeError::Usage)?;
-    let mut i2c = nitro_open(out)?;
-    nitro_state(&mut i2c, "before", out)?;
-    nitro_write(&mut i2c, &nitro::release(effect), out)?;
-    nitro_state(&mut i2c, "after", out)?;
+    let mut link = nitro_open(out)?;
+    nitro_state(&mut link, "before", out)?;
+    let writes = nitro::release(effect);
+    show_writes(&writes, out)?;
+    link.send_frame(&writes)?;
+    nitro_state(&mut link, "after", out)?;
     Ok(())
 }
 
@@ -597,14 +442,16 @@ fn run() -> Result<(), ProbeError> {
     match args.split_first() {
         Some((command, [])) if command == "list" => list(&mut out),
         Some((command, [])) if command == "fusion-info" => fusion_info(&mut out),
-        Some((command, rest @ [_, _, _])) if command == "fusion-static" => {
-            fusion_static(rest, &mut out)
-        }
         Some((command, [])) if command == "fusion-reset" => fusion_reset(&mut out),
         Some((command, rest @ [_, _, _])) if command == "fusion-effect" => {
             fusion_effect(rest, &mut out)
         }
-        Some((command, rest)) if command == "lianli-static" => lianli_static(rest, &mut out),
+        Some((command, rest @ [_, _, _])) if command == "fusion-static" => {
+            fusion_static(rest, &mut out)
+        }
+        Some((command, rest @ [_, _, _])) if command == "lianli-static" => {
+            lianli_static(rest, &mut out)
+        }
         Some((command, [])) if command == "nitro-info" => nitro_info(&mut out),
         Some((command, rest @ [_, _, _])) if command == "nitro-static" => {
             nitro_static(rest, &mut out)

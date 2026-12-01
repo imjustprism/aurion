@@ -10,6 +10,8 @@ publish.workspace = true
 aurion-core.workspace = true
 aurion-hal.workspace = true
 aurion-drivers.workspace = true
+# The start sequences and drivers the service uses, so the probe proves the same bytes.
+aurion-service.workspace = true
 thiserror.workspace = true
 
 [lints]

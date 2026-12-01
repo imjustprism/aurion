@@ -14,6 +14,7 @@ aurion-hal = { path = "crates/aurion-hal" }
 aurion-drivers = { path = "crates/aurion-drivers" }
 aurion-engine = { path = "crates/aurion-engine" }
 aurion-proto = { path = "crates/aurion-proto" }
+aurion-service = { path = "crates/aurion-service" }
 # Derives each enum's list of variants, so no list is written by hand.
 strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"

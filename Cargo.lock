@@ -512,6 +512,7 @@ dependencies = [
  "aurion-core",
  "aurion-drivers",
  "aurion-hal",
+ "aurion-service",
  "thiserror 2.0.21",
 ]
 
