@@ -21,6 +21,7 @@ mod kit;
 mod leds;
 mod left;
 mod lighting;
+mod link;
 mod lists;
 mod live;
 mod material;

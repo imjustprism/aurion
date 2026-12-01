@@ -15,7 +15,7 @@ use aurion_core::{
     Brightness, Density, Direction, EffectKind, EffectParams, Lighting, RoomPoint, RunAcross, Size,
     Speed,
 };
-use aurion_proto::{Command, DeviceId, DeviceList, MAX_DEVICES, Status, Target};
+use aurion_proto::{Command, DeviceId, DeviceKind, DeviceList, MAX_DEVICES, Status, Target};
 use toml::{Table, Value};
 
 use crate::colour;
@@ -38,6 +38,9 @@ pub(crate) struct Saved {
     pub(crate) place: RoomPoint,
     /// Its lighting; `None` for a device Aurion cannot drive.
     pub(crate) lighting: Option<Lighting>,
+    /// What kind of device it was, so its lighting is never shown on another kind; `None` in
+    /// a file written before kinds were saved, whose lighting is then not shown.
+    pub(crate) kind: Option<DeviceKind>,
 }
 
 /// A named snapshot of the lighting.
@@ -60,6 +63,7 @@ impl Profile {
                     device: device.id(),
                     place: device.place()?,
                     lighting: device.lighting(),
+                    kind: Some(device.kind),
                 })
             })
             .collect();
@@ -67,7 +71,8 @@ impl Profile {
     }
 
     /// Returns the commands that show this profile on `list`, and the devices it names that
-    /// `list` lacks. A device that is not ready to light is only moved.
+    /// `list` lacks. A device that is not ready to light, or is now another kind than the one
+    /// saved, is only moved.
     pub(crate) fn commands(&self, list: &DeviceList) -> (Vec<Command>, Vec<DeviceId>) {
         let mut commands = Vec::with_capacity(self.devices.len().saturating_mul(2));
         let mut absent = Vec::new();
@@ -76,7 +81,10 @@ impl Profile {
                 absent.push(saved.device);
                 continue;
             };
-            if let (Some(lighting), Status::Ready) = (saved.lighting, device.status()) {
+            let same_kind = saved.kind == Some(device.kind);
+            if let (Some(lighting), Status::Ready, true) =
+                (saved.lighting, device.status(), same_kind)
+            {
                 commands.push(Command::SetLighting {
                     target: Target::Device(saved.device),
                     lighting,
@@ -96,7 +104,9 @@ impl Profile {
         self.devices.iter().any(|saved| {
             list.get(saved.device).is_some_and(|device| {
                 let relit = match (saved.lighting, device.status()) {
-                    (Some(lighting), Status::Ready) => device.lighting() != Some(lighting),
+                    (Some(lighting), Status::Ready) if saved.kind == Some(device.kind) => {
+                        device.lighting() != Some(lighting)
+                    }
                     (
                         Some(_) | None,
                         Status::Ready
@@ -210,10 +220,19 @@ fn device(entry: usize, value: &Value) -> Result<Saved, ProfileError> {
         None => None,
         Some(_) => Some(lighting(table).map_err(bad)?),
     };
+    let kind = table
+        .get("kind")
+        .map(|said| {
+            said.as_str()
+                .and_then(from_word::<DeviceKind>)
+                .ok_or_else(|| bad("kind"))
+        })
+        .transpose()?;
     Ok(Saved {
         device: DeviceId::new(id),
         place,
         lighting,
+        kind,
     })
 }
 
@@ -281,6 +300,9 @@ pub(crate) fn to_toml(profile: &Profile) -> Result<String, toml::ser::Error> {
             table.insert("id".to_owned(), Value::Integer(saved.device.get().into()));
             table.insert("x".to_owned(), Value::Integer(saved.place.x.into()));
             table.insert("y".to_owned(), Value::Integer(saved.place.y.into()));
+            if let Some(kind) = saved.kind {
+                table.insert("kind".to_owned(), word(kind).into());
+            }
             if let Some(lit) = saved.lighting {
                 let params = lit.params;
                 let pairs: [(&str, Value); 9] = [
@@ -558,6 +580,7 @@ mod tests {
     use super::*;
     use crate::files::tests::scratch;
     use aurion_core::Rgb8;
+    use aurion_proto::LedCount;
 
     /// The sample hub, ready to light.
     const HUB: DeviceId = DeviceId::new(1);
@@ -594,11 +617,13 @@ mod tests {
                     device: HUB,
                     place: RoomPoint::new(40, 50),
                     lighting: Some(evening()),
+                    kind: Some(DeviceKind::FanHub),
                 },
                 Saved {
                     device: DeviceId::new(9),
                     place: RoomPoint::new(0, 0),
                     lighting: None,
+                    kind: None,
                 },
             ],
         }
@@ -692,6 +717,7 @@ mod tests {
             device: BOARD,
             place: RoomPoint::new(300, 200),
             lighting: Some(evening()),
+            kind: Some(DeviceKind::Motherboard),
         });
         let (commands, absent) = both.commands(&list);
         assert_eq!(absent, vec![DeviceId::new(9)]);
@@ -715,6 +741,42 @@ mod tests {
         assert_eq!(both.devices.len(), 3);
     }
 
+    /// Checks that a device's saved lighting is never shown on another kind of device: the
+    /// hub's lighting saved under the board's id, or with no kind saved, only moves it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn lighting_stays_with_its_kind() {
+        let mut list = crate::sample::devices().unwrap();
+        list.apply(&Command::SetStripCounts {
+            device: BOARD,
+            counts: vec![LedCount::clamped(10); 3],
+        })
+        .unwrap();
+        let moved_only = |kind| Profile {
+            name: "Mixed".to_owned(),
+            devices: vec![Saved {
+                device: BOARD,
+                place: RoomPoint::new(10, 20),
+                lighting: Some(evening()),
+                kind,
+            }],
+        };
+        let only_move = vec![Command::SetLayoutPosition {
+            device: BOARD,
+            at: RoomPoint::new(10, 20),
+        }];
+        assert_eq!(
+            moved_only(Some(DeviceKind::FanHub)).commands(&list).0,
+            only_move
+        );
+        assert_eq!(moved_only(None).commands(&list).0, only_move);
+        let same = moved_only(Some(DeviceKind::Motherboard)).commands(&list).0;
+        assert_eq!(same.len(), 2);
+    }
+
     /// Checks the modified mark: a fresh snapshot does not differ, a changed lighting or place
     /// does, and a device the list lacks never does.
     ///
@@ -730,6 +792,7 @@ mod tests {
             device: DeviceId::new(9),
             place: RoomPoint::new(1, 1),
             lighting: None,
+            kind: None,
         });
         assert!(!now.differs(&list));
         let brighter = Command::SetBrightness {

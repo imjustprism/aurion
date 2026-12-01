@@ -167,14 +167,22 @@ pub(crate) fn not_driven(device: &Device) -> Option<String> {
     }
 }
 
-/// Returns what `device` itself shows of an effect, such as `shows one colour per port`, or
-/// `None` when it shows every LED as the preview does.
+/// Returns what `device` itself shows of an effect, such as `shows one colour per port`.
+///
+/// What the service says a user should know of it follows; `None` when it shows every LED as
+/// the preview does and nothing more is said.
 pub(crate) fn reach(device: &Device) -> Option<String> {
-    match device.reach {
+    let shows = match device.reach {
         Reach::EveryLed => None,
-        Reach::OneColourPer(Unit::Port) => Some("shows one colour per port".to_owned()),
-        Reach::OneColourPer(Unit::Header) => Some("shows one colour per header".to_owned()),
-        Reach::OneColourPer(Unit::Card) => Some("shows one colour for the whole card".to_owned()),
+        Reach::OneColourPer(Unit::Port) => Some("shows one colour per port"),
+        Reach::OneColourPer(Unit::Header) => Some("shows one colour per header"),
+        Reach::OneColourPer(Unit::Card) => Some("shows one colour for the whole card"),
+    };
+    match (shows, device.caveat.as_deref()) {
+        (None, None) => None,
+        (Some(shows), None) => Some(shows.to_owned()),
+        (None, Some(caveat)) => Some(caveat.to_owned()),
+        (Some(shows), Some(caveat)) => Some(format!("{shows}; {caveat}")),
     }
 }
 
@@ -611,6 +619,11 @@ mod tests {
         assert_eq!(
             reach(&card).as_deref(),
             Some("shows one colour for the whole card")
+        );
+        let warned = card.with_caveat("reds show dim".to_owned());
+        assert_eq!(
+            reach(&warned).as_deref(),
+            Some("shows one colour for the whole card; reds show dim")
         );
     }
 }

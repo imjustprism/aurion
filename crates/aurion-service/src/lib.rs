@@ -222,7 +222,10 @@ pub fn run() -> Result<(), StartError> {
     core.rescan();
     core.stop.wait_asked();
     core.model.stop();
-    let no_rescan = core.rescanning.lock().unwrap_or_else(PoisonError::into_inner);
+    let no_rescan = core
+        .rescanning
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     let left = core.stop.stop_devices(RESTORE_WAIT);
     if left > 0 {
         report(&format!("{left} devices were not put back"));

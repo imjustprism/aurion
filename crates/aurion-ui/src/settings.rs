@@ -861,10 +861,16 @@ mod tests {
         assert_eq!(page_of(Category::About, " "), Shows::About);
         assert_eq!(page_of(Category::About, "font"), Shows::Rows);
         assert_eq!(page_of(Category::General, ""), Shows::Rows);
-        assert_eq!(fact(Setting::Devices, &Link::Samples), Some("Samples"));
+        let devices = |link: &Link| fact(Setting::Devices, link);
+        assert_eq!(devices(&Link::Samples), Some("Samples"));
         assert_eq!(
-            fact(Setting::Devices, &Link::Connected),
-            Some("The lighting service")
+            devices(&Link::Connecting),
+            Some("The lighting service, connecting")
+        );
+        assert_eq!(devices(&Link::Connected), Some("The lighting service"));
+        assert_eq!(
+            devices(&Link::Failed("gone".to_owned())),
+            Some("The lighting service, not reachable")
         );
         assert_eq!(fact(Setting::Theme, &Link::Samples), None);
     }
