@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Hold the app to the two hardware-layer modules it may use: the pipe and pacing.
+"""Hold the app to the hardware-layer modules it may use: the pipe, pacing and the frame.
 
     python scripts/check/ui_hal.py             fail when crates/aurion-ui names another
     python scripts/check/ui_hal.py --selftest  only check the matcher against its cases
 
 The app reaches the service over the pipe, starts it, and waits by the pacing
-clock; it never touches a device. So every `aurion_hal` path in its code must
-go through `aurion_hal::pipe` or `aurion_hal::pacing`. Comments and string
+clock, and asks the window manager for its window's corners and edge colour; it
+never touches a device. So every `aurion_hal` path in its code must go through
+`aurion_hal::pipe`, `aurion_hal::pacing` or `aurion_hal::frame`. Comments and string
 literals are blanked first, so a mention in rustdoc does not count.
 """
 
@@ -21,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check.sizes import blank  # noqa: E402
 from harness.root import ROOT  # noqa: E402
 
-ALLOWED = {"pipe", "pacing"}
+ALLOWED = {"pipe", "pacing", "frame"}
 """The modules of aurion-hal the app may name."""
 
 PATH = re.compile(r"\baurion_hal\b(\s*::\s*(\{|\w+|\*))?")

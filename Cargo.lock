@@ -548,6 +548,7 @@ dependencies = [
  "aurion-proto",
  "embed-resource",
  "gpui-kit",
+ "raw-window-handle",
  "strum",
  "thiserror 2.0.21",
  "toml 0.8.23",

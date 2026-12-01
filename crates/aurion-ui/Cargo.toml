@@ -21,6 +21,9 @@ aurion-hal.workspace = true
 # the lock file through GPUI, so this adds no new crate.
 async-channel = "2"
 gpui-kit = "=0.11.0"
+# The window's system handle, which aurion-hal's frame needs to round the window and colour
+# its edge. 0.6.2 is already in the lock file through GPUI, so this adds no new crate.
+raw-window-handle = "0.6"
 # Derives the variant lists and the words the preference and profile files write, as
 # aurion-core already does.
 strum.workspace = true

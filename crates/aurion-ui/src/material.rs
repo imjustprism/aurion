@@ -2,13 +2,15 @@
 //! through the frame.
 //!
 //! Translucency is the window's alone: the frame, under the titlebar and the sidebar, is
-//! painted in its colour at the alpha [`frame`] gives, over the material Windows draws behind
+//! painted in its colour at the alpha [`frame()`] gives, over the material Windows draws behind
 //! the window; the content card is solid. Nothing inside the window is blurred, glows or
 //! fades. The app's own choice of both, and showing it on its windows, sit here too.
 
 use gpui_kit::{Context, Rgba, Window, WindowBackgroundAppearance};
 
 use aurion_core::Rgb8;
+use aurion_hal::frame::{self, EdgeColour, WindowHandle};
+use raw_window_handle::RawWindowHandle;
 
 use crate::app::Lights;
 use crate::colour;
@@ -157,6 +159,26 @@ pub(crate) fn glass_icon(palette: &Palette, alpha: f32) -> Rgba {
 /// Returns `colour` at `alpha`.
 pub(crate) const fn at(colour: Rgba, alpha: f32) -> Rgba {
     Rgba { a: alpha, ..colour }
+}
+
+/// Asks the system to draw `window` with round corners and its 1 px edge in `palette`'s edge
+/// colour; a refusal, as on Windows before 11, is reported and the system's frame kept.
+pub(crate) fn round_window(window: &Window, palette: &Palette) {
+    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let edge = colour::from_rgba(palette.edge);
+    let edge = EdgeColour {
+        r: edge.r,
+        g: edge.g,
+        b: edge.b,
+    };
+    if let Err(error) = frame::set_frame(WindowHandle(win32.hwnd), edge) {
+        crate::report(&error);
+    }
 }
 
 impl Lights {

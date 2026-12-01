@@ -10,8 +10,12 @@ the first direction's reasoning, kept as written for its research.
   menu), the sidebar's toggle, a 320 px search field centred in the window that opens the
   command palette (hint `Ctrl K`), and the window buttons. The sidebar sits on the frame with
   no panel and no edge; beside it one rounded card (radius 12, solid in the theme's centre
-  colour, inset 8 px at its right and bottom) shows one page. Windows 11 rounds the window
-  itself; the 14 px radius of the boards is the system's 8 px here (section 9).
+  colour, inset 8 px at its right and bottom) shows one page. The window manager draws the
+  window's corners and its 1 px edge: the app asks it for round corners and an edge in the
+  palette's `edge` tone (`material::round_window` through `aurion_hal::frame`, white at 7 %
+  over the frame on dark, black at 10 % on light). Its round corner is 8 px, not the boards'
+  14: a larger radius needs the app to draw its own shape on a window with square system
+  corners, and the material's blur would still fill the square around it (section 9).
 - **Sidebar** (`left.rs`, 240 px): All lights; each device (its Lucide icon and name) with its
   units indented under it while it is ready to light; a live colour dot at a row's right (the
   first LED of the unit, the one colour the hardware shows), the attention dot with a halo on
@@ -646,7 +650,10 @@ git), taken of the window on the sample devices (`--samples`, a scratch `--confi
   clock (`live.rs`), since an effect is a pure function of time and state. So aurion-engine
   depends on aurion-proto (the device list it renders), and aurion-ui on aurion-hal for the
   pipe, starting the service and the pacing clock, nothing that touches a device; the gate's
-  `ui hal` step (`scripts/check/ui_hal.py`) fails when the app names any other part of it. The device itself shows
+  `ui hal` step (`scripts/check/ui_hal.py`) fails when the app names any other part of it.
+  Since direction A the app also names `aurion_hal::frame`, two window manager attributes
+  (round corners, the edge colour) on its own windows; that too is an exception to the graph
+  as written, for your call. The device itself shows
   less than the preview: one colour per port, header or card (section 13). These edges are
   outside the graph as written; this needs your call, and the rules were not edited.
 

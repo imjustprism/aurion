@@ -14,6 +14,9 @@ use thiserror::Error;
 mod claim_win;
 #[cfg(windows)]
 mod console_win;
+pub mod frame;
+#[cfg(windows)]
+mod frame_win;
 pub mod gpu;
 #[cfg(windows)]
 mod gpu_win;

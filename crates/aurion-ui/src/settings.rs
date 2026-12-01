@@ -335,6 +335,7 @@ fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
     let watched = lights.clone();
     let closing = lights.downgrade();
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        material::round_window(window, pal(cx));
         window.on_window_should_close(cx, move |_, cx| {
             closing
                 .update(cx, |app, cx| {

@@ -485,7 +485,9 @@ impl Lights {
 
     /// Makes the chosen theme's palette the active one.
     fn apply_theme(&self, window: &Window, cx: &mut Context<'_, Self>) {
-        theme::use_palette(&self.chosen_palette(window), cx);
+        let palette = self.chosen_palette(window);
+        theme::use_palette(&palette, cx);
+        material::round_window(window, &palette);
         cx.notify();
     }
 

@@ -66,8 +66,11 @@ palette! {
     selected,
     /// The fill of an input.
     field,
-    /// Region dividers.
+    /// Region dividers, and the 1 px edge of a floating layer.
     border,
+    /// The window's own 1 px edge, which the window manager draws: white at 7 % over the
+    /// frame on a dark theme, black at 10 % on a light one, as the design draws it.
+    edge,
     /// Dividers inside a dock, and tree indent guides.
     border_soft,
     /// Control outlines and hovered outlines.
@@ -140,6 +143,7 @@ pub(crate) const DARK: Palette = Palette {
     selected: hex(0x2B_2B2B),
     field: hex(0x22_2222),
     border: hex(0x2E_2E2E),
+    edge: hex(0x1E_1E1E),
     border_soft: hex(0x22_2222),
     border_strong: hex(0x3D_3D3D),
     control: hex(0x7A_7A7A),
@@ -169,6 +173,7 @@ pub(crate) const BLACK: Palette = Palette {
     selected: hex(0x1A_1A1A),
     field: hex(0x0A_0A0A),
     border: hex(0x1F_1F1F),
+    edge: hex(0x1E_1E1E),
     border_soft: hex(0x1F_1F1F),
     border_strong: hex(0x2E_2E2E),
     control: hex(0x6B_6B6B),
@@ -197,6 +202,7 @@ pub(crate) const LIGHT: Palette = Palette {
     selected: hex(0xEC_ECEC),
     field: hex(0xF4_F4F4),
     border: hex(0xE3_E3E3),
+    edge: hex(0xD8_D8D6),
     border_soft: hex(0xEC_ECEC),
     border_strong: hex(0xCF_CFCF),
     control: hex(0x8A_8A8A),
@@ -689,6 +695,24 @@ mod tests {
         assert!(ratio(LIGHT.icon, LIGHT.center) < ratio(LIGHT.text_3, LIGHT.center));
     }
 
+    /// Checks the window's edge, written out: Dark's `#1E1E1E` is white at 7 % over its
+    /// `#0D0D0D` frame, Light's `#D8D8D6` black at 10 % over its `#F0F0EE` frame.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_window_edge_is_the_designs() {
+        let over = |frame: u8, top: u8, share: f32| {
+            let blend = (f32::from(top) - f32::from(frame)).mul_add(share, f32::from(frame));
+            blend.round()
+        };
+        assert!((over(0x0D, 0xFF, 0.07) - 30.).abs() < f32::EPSILON);
+        assert_eq!(DARK.edge, hex(0x1E_1E1E));
+        assert!((over(0xF0, 0x00, 0.10) - 216.).abs() < f32::EPSILON);
+        assert_eq!(LIGHT.edge, hex(0xD8_D8D6));
+    }
+
     /// Checks theme ids: Dark is the default, every id the list hands out finds its theme in
     /// order.
     ///
@@ -843,7 +867,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn every_field_is_reachable_from_a_theme() {
-        assert_eq!(FIELD_NAMES.len(), 23);
+        assert_eq!(FIELD_NAMES.len(), 24);
         for (index, name) in FIELD_NAMES.iter().enumerate() {
             let value = u8::try_from(index).unwrap() + 1;
             let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");
