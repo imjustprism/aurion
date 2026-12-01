@@ -21,7 +21,7 @@ use crate::{
 pub const MAX_LEDS: usize = 65_536;
 
 /// Writes `value` as its index in its type's variant list.
-fn put_variant<T: VariantArray + PartialEq>(writer: &mut Writer, value: &T) {
+pub(crate) fn put_variant<T: VariantArray + PartialEq>(writer: &mut Writer, value: &T) {
     let index = T::VARIANTS.iter().position(|each| each == value);
     writer.u8(index
         .and_then(|at| u8::try_from(at).ok())

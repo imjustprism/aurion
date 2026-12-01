@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use aurion_hal::pacing::{Stopwatch, settle};
 use aurion_hal::pipe::{PipeError, PipeStream, spawn_hidden};
-use aurion_proto::wire::{MAX_REPLY, MAX_REQUEST, WireError, read_frame, write_frame};
+use aurion_proto::wire::{Deadline, MAX_REPLY, MAX_REQUEST, WireError, read_frame, write_frame};
 use aurion_proto::{
     Command, CommandError, Device, DeviceList, Refusal, Reply, Request, StateVersion,
 };
@@ -39,6 +39,8 @@ const BUSY_WAIT: Duration = Duration::from_secs(1);
 const STREAM_WAIT: Duration = Duration::from_secs(1);
 /// How long a reply may take; past the service's longest watch.
 const REPLY_WAIT: Duration = Duration::from_secs(10);
+/// How long a reply may take to arrive whole once its first byte has come.
+const FRAME_WAIT: Duration = Duration::from_secs(5);
 /// How long the link thread waits for a command before it looks again on its own.
 const IDLE_WAKE: Duration = Duration::from_secs(60);
 
@@ -169,8 +171,13 @@ fn service_program() -> Option<PathBuf> {
 fn ask(stream: &mut PipeStream, request: &Request) -> Result<Reply, LinkError> {
     write_frame(stream, &request.encode(), MAX_REQUEST)?;
     let clock = Stopwatch::start();
+    let elapsed = || clock.elapsed();
+    let deadline = Deadline {
+        within: FRAME_WAIT,
+        clock: &elapsed,
+    };
     loop {
-        match read_frame(stream, MAX_REPLY) {
+        match read_frame(stream, MAX_REPLY, deadline) {
             Ok(frame) => return Ok(Reply::decode(&frame)?),
             Err(WireError::Idle) if clock.elapsed() < REPLY_WAIT => {}
             Err(WireError::Idle) => return Err(LinkError::NoAnswer),
@@ -195,9 +202,10 @@ fn open(program: Option<&Path>) -> Result<PipeStream, LinkError> {
                 return match ask(&mut stream, &Request::Hello)? {
                     Reply::Welcome => Ok(stream),
                     Reply::Refusal(refusal) => Err(LinkError::Refused(refusal)),
-                    Reply::State { .. } | Reply::Applied { .. } | Reply::Refused(_) => {
-                        Err(LinkError::OutOfTurn)
-                    }
+                    Reply::State { .. }
+                    | Reply::Applied { .. }
+                    | Reply::Refused(_)
+                    | Reply::Stopping => Err(LinkError::OutOfTurn),
                 };
             }
             Err(PipeError::NotRunning) if !started => {
@@ -221,7 +229,9 @@ fn state(reply: Reply) -> Result<(StateVersion, DeviceList), LinkError> {
     match reply {
         Reply::State { version, devices } => Ok((version, devices)),
         Reply::Refusal(refusal) => Err(LinkError::Refused(refusal)),
-        Reply::Welcome | Reply::Applied { .. } | Reply::Refused(_) => Err(LinkError::OutOfTurn),
+        Reply::Welcome | Reply::Applied { .. } | Reply::Refused(_) | Reply::Stopping => {
+            Err(LinkError::OutOfTurn)
+        }
     }
 }
 
@@ -293,7 +303,9 @@ fn talk(
             Reply::Applied { .. } => true,
             Reply::Refused(error) => events.send_blocking(Event::Refused(error)).is_ok(),
             Reply::Refusal(refusal) => return Err(LinkError::Refused(refusal)),
-            Reply::Welcome | Reply::State { .. } => return Err(LinkError::OutOfTurn),
+            Reply::Welcome | Reply::State { .. } | Reply::Stopping => {
+                return Err(LinkError::OutOfTurn);
+            }
         };
         let settled = pending.fetch_sub(1, Ordering::AcqRel) == 1;
         if !told || (settled && events.send_blocking(Event::Settled).is_err()) {

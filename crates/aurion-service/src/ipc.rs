@@ -9,8 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use aurion_hal::pacing::Stopwatch;
 use aurion_hal::pipe::{PipeError, PipeListener, PipeStream};
-use aurion_proto::wire::{MAX_REPLY, MAX_REQUEST, WireError, read_frame, write_frame};
+use aurion_proto::wire::{Deadline, MAX_REPLY, MAX_REQUEST, WireError, read_frame, write_frame};
 use aurion_proto::{Refusal, Reply, Request};
 
 use crate::model::Model;
@@ -24,6 +25,8 @@ const ACCEPT_WAIT: Duration = Duration::from_millis(250);
 const STREAM_WAIT: Duration = Duration::from_millis(500);
 /// How long a watch waits for a change before it answers with the state as it is.
 pub(crate) const WATCH_WAIT: Duration = Duration::from_secs(5);
+/// How long a request may take to arrive whole once its first byte has come.
+const FRAME_WAIT: Duration = Duration::from_secs(2);
 /// Accept failures in a row after which the service stops serving clients.
 const ACCEPT_FAILURES: usize = 3;
 
@@ -34,9 +37,16 @@ pub(crate) fn answer(request: Request, greeted: &mut bool, model: &Model) -> Rep
             *greeted = true;
             Reply::Welcome
         }
-        Request::ListDevices | Request::Apply(_) | Request::Watch { .. } if !*greeted => {
+        Request::ListDevices
+        | Request::Apply(_)
+        | Request::Watch { .. }
+        | Request::Rescan
+        | Request::Stop
+            if !*greeted =>
+        {
             Reply::Refusal(Refusal::HelloFirst)
         }
+        Request::Rescan | Request::Stop => Reply::Refusal(Refusal::Malformed),
         Request::ListDevices => {
             let (version, devices) = model.snapshot();
             Reply::State { version, devices }
@@ -59,8 +69,14 @@ pub(crate) fn answer(request: Request, greeted: &mut bool, model: &Model) -> Rep
 /// the service stops.
 pub(crate) fn converse<S: Read + Write>(stream: &mut S, model: &Model) {
     let mut greeted = false;
+    let clock = Stopwatch::start();
+    let elapsed = || clock.elapsed();
+    let deadline = Deadline {
+        within: FRAME_WAIT,
+        clock: &elapsed,
+    };
     loop {
-        let frame = match read_frame(stream, MAX_REQUEST) {
+        let frame = match read_frame(stream, MAX_REQUEST, deadline) {
             Ok(frame) => frame,
             Err(WireError::Idle) if !model.stopping() => continue,
             Err(_) => return,
@@ -137,6 +153,7 @@ mod tests {
     use std::io;
 
     use aurion_core::EffectKind;
+    use aurion_proto::wire::Deadline;
     use aurion_proto::{Command, CommandError, DeviceId, StateVersion, Target};
 
     use super::*;
@@ -183,7 +200,12 @@ mod tests {
         converse(&mut script, model);
         let mut replies = Vec::new();
         let mut output = script.output.as_slice();
-        while let Ok(frame) = read_frame(&mut output, MAX_REPLY) {
+        let still = || Duration::ZERO;
+        let deadline = Deadline {
+            within: Duration::from_secs(1),
+            clock: &still,
+        };
+        while let Ok(frame) = read_frame(&mut output, MAX_REPLY, deadline) {
             replies.push(Reply::decode(&frame).unwrap());
         }
         replies

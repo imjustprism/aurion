@@ -28,6 +28,10 @@ pub enum Request {
         /// The version the client holds.
         since: StateVersion,
     },
+    /// Asks the service to look for devices again and to drive again the ones it lost.
+    Rescan,
+    /// Asks the service to put every device back and end.
+    Stop,
 }
 
 /// Why the service would not take a request at all.
@@ -65,6 +69,8 @@ pub enum Reply {
     Refused(CommandError),
     /// The request was not taken.
     Refusal(Refusal),
+    /// The service is putting every device back and ending.
+    Stopping,
 }
 
 impl Request {
@@ -84,6 +90,8 @@ impl Request {
                 writer.u64(since.0);
                 writer
             }
+            Self::Rescan => Writer::new(4),
+            Self::Stop => Writer::new(5),
         };
         writer.u8(END);
         writer.finish()
@@ -104,6 +112,8 @@ impl Request {
             3 => Self::Watch {
                 since: StateVersion(reader.u64()?),
             },
+            4 => Self::Rescan,
+            5 => Self::Stop,
             tag => {
                 return Err(WireError::UnknownTag {
                     what: "request",
@@ -147,6 +157,7 @@ impl Reply {
                 });
                 writer
             }
+            Self::Stopping => Writer::new(5),
         };
         writer.u8(END);
         writer.finish()
@@ -181,6 +192,7 @@ impl Reply {
                     });
                 }
             }),
+            5 => Self::Stopping,
             tag => return Err(WireError::UnknownTag { what: "reply", tag }),
         };
         end(reader)?;
@@ -216,6 +228,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::wire::VERSION;
     use crate::{
         Control, Device, DeviceId, DeviceKind, Fault, Hardware, ProtoError, Reach, Target, Unit,
         Zone,
@@ -391,9 +404,159 @@ mod tests {
             Reply::Refusal(Refusal::HelloFirst),
             Reply::Refusal(Refusal::Malformed),
             Reply::Refusal(Refusal::Busy),
+            Reply::Stopping,
         ];
         replies.extend(every_refusal().into_iter().map(Reply::Refused));
         replies
+    }
+
+    /// Returns which kind of request `request` is, by an exhaustive match, so a new kind must
+    /// be added here and to the lists the tests send.
+    const fn request_kind(request: &Request) -> usize {
+        match request {
+            Request::Hello => 0,
+            Request::ListDevices => 1,
+            Request::Apply(_) => 2,
+            Request::Watch { .. } => 3,
+            Request::Rescan => 4,
+            Request::Stop => 5,
+        }
+    }
+
+    /// Returns which kind of reply `reply` is, by an exhaustive match.
+    const fn reply_kind(reply: &Reply) -> usize {
+        match reply {
+            Reply::Welcome => 0,
+            Reply::State { .. } => 1,
+            Reply::Applied { .. } => 2,
+            Reply::Refused(_) => 3,
+            Reply::Refusal(_) => 4,
+            Reply::Stopping => 5,
+        }
+    }
+
+    /// Returns which kind of command `command` is, by an exhaustive match.
+    const fn command_kind(command: &Command) -> usize {
+        match command {
+            Command::SetEffect { .. } => 0,
+            Command::SetParam { .. } => 1,
+            Command::SetBrightness { .. } => 2,
+            Command::SetRunAcross { .. } => 3,
+            Command::SetLighting { .. } => 4,
+            Command::SetStripCounts { .. } => 5,
+            Command::SetLayoutPosition { .. } => 6,
+            Command::ResetLayout => 7,
+            Command::ApplyToAll { .. } => 8,
+        }
+    }
+
+    /// Returns which kind of refusal `error` is, by an exhaustive match.
+    const fn refusal_kind(error: &CommandError) -> usize {
+        match error {
+            CommandError::UnknownDevice(_) => 0,
+            CommandError::NotDrivable(_) => 1,
+            CommandError::Faulted { .. } => 2,
+            CommandError::CountsNotSet(_) => 3,
+            CommandError::NothingReady => 4,
+            CommandError::ParamNotTaken { .. } => 5,
+            CommandError::Model(_) => 6,
+        }
+    }
+
+    /// Checks that `items` hold every kind `kind` names, 0 to `last`.
+    ///
+    /// # Panics
+    ///
+    /// When a kind is missing.
+    fn assert_covers<T>(items: &[T], kind: impl Fn(&T) -> usize, last: usize) {
+        let mut seen: Vec<usize> = items.iter().map(kind).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..=last).collect::<Vec<_>>());
+    }
+
+    /// Checks that the test lists hold every kind of command, refusal and reply.
+    ///
+    /// # Panics
+    ///
+    /// When a list misses a kind.
+    #[test]
+    fn the_lists_hold_every_kind() {
+        assert_covers(&every_command(), command_kind, 8);
+        assert_covers(&every_refusal(), refusal_kind, 6);
+        assert_covers(&every_reply(), reply_kind, 5);
+    }
+
+    /// Checks that every variant of `T` goes on the wire as the tag written beside it.
+    ///
+    /// # Panics
+    ///
+    /// When a tag differs or a variant has none.
+    fn tags<T: VariantArray + PartialEq + std::fmt::Debug>(expected: &[(T, u8)]) {
+        assert_eq!(
+            expected.len(),
+            T::VARIANTS.len(),
+            "a variant has no tag here"
+        );
+        for (value, tag) in expected {
+            let mut writer = Writer::new(0);
+            crate::codec::put_variant(&mut writer, value);
+            assert_eq!(writer.finish(), [VERSION, 0, *tag], "{value:?}");
+        }
+    }
+
+    /// Checks the wire tag of every variant of every enum sent by its index, written out, so a
+    /// reordered enum fails here rather than between a window and a service of other builds.
+    ///
+    /// # Panics
+    ///
+    /// When a tag moved or a variant is missing.
+    #[test]
+    fn enum_tags_are_written_out() {
+        use aurion_core::{Direction as D, EffectKind as E, ParamId as P, RunAcross as R};
+        tags(&[
+            (E::Solid, 0),
+            (E::Breathing, 1),
+            (E::Rainbow, 2),
+            (E::Wave, 3),
+            (E::ColourCycle, 4),
+            (E::Gradient, 5),
+            (E::Comet, 6),
+            (E::Twinkle, 7),
+            (E::Chase, 8),
+            (E::Aurora, 9),
+        ]);
+        tags(&[
+            (D::Forward, 0),
+            (D::Backward, 1),
+            (D::Down, 2),
+            (D::Up, 3),
+            (D::DownRight, 4),
+            (D::UpRight, 5),
+        ]);
+        tags(&[(R::EachDevice, 0), (R::WholeLayout, 1)]);
+        tags(&[
+            (P::Colour, 0),
+            (P::Colour2, 1),
+            (P::Speed, 2),
+            (P::Direction, 3),
+            (P::Size, 4),
+            (P::Density, 5),
+        ]);
+        tags(&[
+            (DeviceKind::FanHub, 0),
+            (DeviceKind::Motherboard, 1),
+            (DeviceKind::Graphics, 2),
+        ]);
+        tags(&[
+            (Fault::NotOpened, 0),
+            (Fault::AlreadyDriven, 1),
+            (Fault::UnknownReply, 2),
+            (Fault::WriteFailed, 3),
+            (Fault::NoAnswer, 4),
+            (Fault::Lost, 5),
+        ]);
+        tags(&[(Unit::Port, 0), (Unit::Header, 1), (Unit::Card, 2)]);
     }
 
     /// Checks that every request and reply comes back as it went.
@@ -411,6 +574,8 @@ mod tests {
             Request::Watch {
                 since: StateVersion(3),
             },
+            Request::Rescan,
+            Request::Stop,
         ];
         requests.extend(every_command().into_iter().map(Request::Apply));
         requests.extend(EffectKind::VARIANTS.iter().map(|effect| {
@@ -419,6 +584,7 @@ mod tests {
                 effect: *effect,
             })
         }));
+        assert_covers(&requests, request_kind, 5);
         for request in requests {
             assert_eq!(Request::decode(&request.encode()), Ok(request));
         }
@@ -444,23 +610,31 @@ mod tests {
     /// When the check fails.
     #[test]
     fn messages_have_their_documented_bytes() {
-        assert_eq!(Request::Hello.encode(), [1, 0, 0xA5]);
+        assert_eq!(Request::Hello.encode(), [2, 0, 0xA5]);
         let watch = Request::Watch {
             since: StateVersion(0x0102),
         };
-        assert_eq!(watch.encode(), [1, 3, 0x02, 0x01, 0, 0, 0, 0, 0, 0, 0xA5]);
+        assert_eq!(watch.encode(), [2, 3, 0x02, 0x01, 0, 0, 0, 0, 0, 0, 0xA5]);
         let dim = Command::SetBrightness {
             target: Target::Device(DeviceId::new(7)),
             brightness: Brightness::new(50).unwrap(),
         };
         assert_eq!(
             Request::Apply(dim).encode(),
-            [1, 2, 2, 1, 7, 0, 0, 0, 50, 0xA5]
+            [2, 2, 2, 1, 7, 0, 0, 0, 50, 0xA5]
         );
         assert_eq!(
             Reply::Refused(CommandError::NothingReady).encode(),
-            [1, 3, 3, 0xA5]
+            [2, 3, 3, 0xA5]
         );
+        assert_eq!(Request::Rescan.encode(), [2, 4, 0xA5]);
+        assert_eq!(Request::Stop.encode(), [2, 5, 0xA5]);
+        assert_eq!(Reply::Stopping.encode(), [2, 5, 0xA5]);
+        let tagged = Request::Apply(Command::SetEffect {
+            target: Target::AllDevices,
+            effect: EffectKind::Aurora,
+        });
+        assert_eq!(tagged.encode(), [2, 2, 0, 0, 9, 0xA5]);
     }
 
     /// Checks one refusal per way a request can be wrong.
@@ -476,51 +650,51 @@ mod tests {
             Some(WireError::Truncated { need: 1, left: 0 })
         );
         assert_eq!(
-            refused(&[2, 0, 0xA5]),
-            Some(WireError::BadVersion { got: 2 })
+            refused(&[1, 0, 0xA5]),
+            Some(WireError::BadVersion { got: 1 })
         );
         assert_eq!(
-            refused(&[1, 9, 0xA5]),
+            refused(&[2, 9, 0xA5]),
             Some(WireError::UnknownTag {
                 what: "request",
                 tag: 9
             })
         );
         assert_eq!(
-            refused(&[1, 2, 42, 0xA5]),
+            refused(&[2, 2, 42, 0xA5]),
             Some(WireError::UnknownTag {
                 what: "command",
                 tag: 42
             })
         );
         assert_eq!(
-            refused(&[1, 2, 2, 1, 7, 0, 0, 0, 101, 0xA5]),
+            refused(&[2, 2, 2, 1, 7, 0, 0, 0, 101, 0xA5]),
             Some(WireError::OutOfRange {
                 what: "brightness",
                 value: 101
             })
         );
         assert_eq!(
-            refused(&[1, 3, 1, 0, 0]),
+            refused(&[2, 3, 1, 0, 0]),
             Some(WireError::Truncated { need: 8, left: 3 })
         );
         assert_eq!(
-            refused(&[1, 0]),
+            refused(&[2, 0]),
             Some(WireError::Truncated { need: 1, left: 0 })
         );
         assert_eq!(
-            refused(&[1, 0, 0x00]),
+            refused(&[2, 0, 0x00]),
             Some(WireError::OutOfRange {
                 what: "end byte",
                 value: 0
             })
         );
         assert_eq!(
-            refused(&[1, 0, 0xA5, 0]),
+            refused(&[2, 0, 0xA5, 0]),
             Some(WireError::Trailing { extra: 1 })
         );
         assert_eq!(
-            refused(&[1, 2, 5, 4, 0, 0, 0, 33, 0, 0, 0]),
+            refused(&[2, 2, 5, 4, 0, 0, 0, 33, 0, 0, 0]),
             Some(WireError::OutOfRange {
                 what: "strip counts",
                 value: 33

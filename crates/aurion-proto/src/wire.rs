@@ -2,15 +2,17 @@
 //!
 //! A frame is a little-endian `u32` length, then that many bytes: the protocol version, a tag
 //! naming the message, and the message's body. Integers are little-endian, text is a `u8`
-//! length then UTF-8, a list is a `u8` count then its items. Every length is checked against
-//! its cap before anything is read or allocated, and a decoder reads only from its own frame.
+//! length then UTF-8, a list is a little-endian `u32` count then its items. Every length and
+//! count is checked against its cap before anything is read or allocated, a decoder reads only
+//! from its own frame, and a frame once begun must arrive whole within its deadline.
 
 use std::io::{self, Read, Write};
+use std::time::Duration;
 
 use crate::ProtoError;
 
 /// The protocol version both ends speak; any change to the format moves it.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 /// The longest request frame the service takes, in bytes after the length.
 pub const MAX_REQUEST: usize = 4 * 1024;
 /// The longest reply frame a client takes, in bytes after the length.
@@ -44,6 +46,9 @@ pub enum WireError {
         /// The cap.
         max: usize,
     },
+    /// A frame began but did not arrive whole within its deadline.
+    #[error("a frame did not arrive whole in time")]
+    Late,
     /// A frame or a value ended before all its bytes.
     #[error("needed {need} more bytes, {left} left")]
     Truncated {
@@ -88,27 +93,79 @@ pub enum WireError {
     Model(ProtoError),
 }
 
+/// How long a frame may take once its first byte has come, by a clock the caller reads.
+#[derive(Clone, Copy)]
+pub struct Deadline<'a> {
+    /// The longest a whole frame may take from its first byte.
+    pub within: Duration,
+    /// Returns the time on the caller's clock.
+    pub clock: &'a dyn Fn() -> Duration,
+}
+
+impl std::fmt::Debug for Deadline<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Deadline")
+            .field("within", &self.within)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Fills `buf` from `stream`; `begun` is when the frame's first byte came, set here when it
+/// comes.
+///
+/// # Errors
+///
+/// [`WireError::Idle`] or [`WireError::Closed`] before any byte of the frame,
+/// [`WireError::Late`] past the deadline, [`WireError::Stream`] when the stream fails or ends
+/// inside the frame.
+fn fill<R: Read>(
+    stream: &mut R,
+    buf: &mut [u8],
+    begun: &mut Option<Duration>,
+    deadline: Deadline<'_>,
+) -> Result<(), WireError> {
+    let mut got = 0;
+    while let Some(rest) = buf.get_mut(got..).filter(|rest| !rest.is_empty()) {
+        let read = stream.read(rest);
+        let now = (deadline.clock)();
+        match read {
+            Ok(0) if begun.is_none() => return Err(WireError::Closed),
+            Ok(0) => return Err(WireError::Stream(io::ErrorKind::UnexpectedEof)),
+            Ok(read) => {
+                got = got.saturating_add(read);
+                begun.get_or_insert(now);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if is_timeout(error.kind()) && begun.is_none() => {
+                return Err(WireError::Idle);
+            }
+            Err(error) if is_timeout(error.kind()) => {}
+            Err(error) => return Err(WireError::Stream(error.kind())),
+        }
+        if begun.is_some_and(|start| now.saturating_sub(start) > deadline.within) {
+            return Err(WireError::Late);
+        }
+    }
+    Ok(())
+}
+
 /// Reads one frame from `stream`, at most `max` bytes after the length; returns those bytes.
 ///
 /// # Errors
 ///
 /// [`WireError::Idle`] when the stream timed out before the frame's first byte,
-/// [`WireError::Closed`] when it ended there, [`WireError::Stream`] when it failed or ended or
-/// timed out inside the frame, [`WireError::TooLong`] past `max`, [`WireError::Truncated`]
-/// for a frame too short to hold a version and a tag.
-pub fn read_frame<R: Read>(stream: &mut R, max: usize) -> Result<Vec<u8>, WireError> {
+/// [`WireError::Closed`] when it ended there, [`WireError::Late`] when the frame did not come
+/// whole within `deadline` of its first byte, [`WireError::Stream`] when the stream failed or
+/// ended inside the frame, [`WireError::TooLong`] past `max`, [`WireError::Truncated`] for a
+/// frame too short to hold a version and a tag.
+pub fn read_frame<R: Read>(
+    stream: &mut R,
+    max: usize,
+    deadline: Deadline<'_>,
+) -> Result<Vec<u8>, WireError> {
+    let mut begun = None;
     let mut length = [0; LENGTH_BYTES];
-    let mut got = 0;
-    while let Some(rest) = length.get_mut(got..).filter(|rest| !rest.is_empty()) {
-        match stream.read(rest) {
-            Ok(0) if got == 0 => return Err(WireError::Closed),
-            Ok(0) => return Err(WireError::Stream(io::ErrorKind::UnexpectedEof)),
-            Ok(read) => got = got.saturating_add(read),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if got == 0 && is_timeout(error.kind()) => return Err(WireError::Idle),
-            Err(error) => return Err(WireError::Stream(error.kind())),
-        }
-    }
+    fill(stream, &mut length, &mut begun, deadline)?;
     let len = usize::try_from(u32::from_le_bytes(length)).unwrap_or(usize::MAX);
     if len > max {
         return Err(WireError::TooLong { len, max });
@@ -120,9 +177,7 @@ pub fn read_frame<R: Read>(stream: &mut R, max: usize) -> Result<Vec<u8>, WireEr
         });
     }
     let mut frame = vec![0; len];
-    stream
-        .read_exact(&mut frame)
-        .map_err(|error| WireError::Stream(error.kind()))?;
+    fill(stream, &mut frame, &mut begun, deadline)?;
     Ok(frame)
 }
 
@@ -146,11 +201,9 @@ pub fn write_frame<W: Write>(stream: &mut W, frame: &[u8], max: usize) -> Result
         return Err(too_long);
     }
     let length = u32::try_from(frame.len()).map_err(|_| too_long)?;
-    let mut whole = Vec::with_capacity(frame.len().saturating_add(LENGTH_BYTES));
-    whole.extend_from_slice(&length.to_le_bytes());
-    whole.extend_from_slice(frame);
     stream
-        .write_all(&whole)
+        .write_all(&length.to_le_bytes())
+        .and_then(|()| stream.write_all(frame))
         .and_then(|()| stream.flush())
         .map_err(|error| WireError::Stream(error.kind()))
 }
@@ -366,7 +419,15 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    /// A clock that stands still, so no frame is ever late.
+    const STILL: Deadline<'static> = Deadline {
+        within: Duration::from_secs(1),
+        clock: &|| Duration::ZERO,
+    };
 
     /// Returns `frame` with its length in front.
     ///
@@ -389,7 +450,7 @@ mod tests {
         let out = framed(&[VERSION, 7, 0xAA]);
         assert_eq!(out, [3, 0, 0, 0, VERSION, 7, 0xAA]);
         assert_eq!(
-            read_frame(&mut out.as_slice(), MAX_REQUEST),
+            read_frame(&mut out.as_slice(), MAX_REQUEST, STILL),
             Ok(vec![VERSION, 7, 0xAA])
         );
     }
@@ -402,28 +463,31 @@ mod tests {
     /// When the check fails.
     #[test]
     fn bad_frames_are_refused() {
-        assert_eq!(read_frame(&mut [].as_slice(), 9), Err(WireError::Closed));
         assert_eq!(
-            read_frame(&mut [3, 0].as_slice(), 9),
+            read_frame(&mut [].as_slice(), 9, STILL),
+            Err(WireError::Closed)
+        );
+        assert_eq!(
+            read_frame(&mut [3, 0].as_slice(), 9, STILL),
             Err(WireError::Stream(io::ErrorKind::UnexpectedEof))
         );
         assert_eq!(
-            read_frame(&mut [3, 0, 0, 0, VERSION].as_slice(), 9),
+            read_frame(&mut [3, 0, 0, 0, VERSION].as_slice(), 9, STILL),
             Err(WireError::Stream(io::ErrorKind::UnexpectedEof))
         );
         assert_eq!(
-            read_frame(&mut [10, 0, 0, 0].as_slice(), 9),
+            read_frame(&mut [10, 0, 0, 0].as_slice(), 9, STILL),
             Err(WireError::TooLong { len: 10, max: 9 })
         );
         assert_eq!(
-            read_frame(&mut [0xFF, 0xFF, 0xFF, 0xFF].as_slice(), MAX_REPLY),
+            read_frame(&mut [0xFF, 0xFF, 0xFF, 0xFF].as_slice(), MAX_REPLY, STILL),
             Err(WireError::TooLong {
                 len: 0xFFFF_FFFF,
                 max: MAX_REPLY
             })
         );
         assert_eq!(
-            read_frame(&mut [1, 0, 0, 0, VERSION].as_slice(), 9),
+            read_frame(&mut [1, 0, 0, 0, VERSION].as_slice(), 9, STILL),
             Err(WireError::Truncated { need: 2, left: 1 })
         );
         assert_eq!(
@@ -441,6 +505,58 @@ mod tests {
         }
     }
 
+    /// A stream that gives one byte, then only time-outs, each read a second later.
+    struct Trickle<'a> {
+        /// The bytes left to give, one per read.
+        left: &'a [u8],
+        /// The clock each read moves on.
+        now: &'a Cell<Duration>,
+    }
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.now.set(self.now.get() + Duration::from_secs(1));
+            match (self.left.split_first(), buf.first_mut()) {
+                (Some((byte, rest)), Some(slot)) => {
+                    *slot = *byte;
+                    self.left = rest;
+                    Ok(1)
+                }
+                _ => Err(io::ErrorKind::TimedOut.into()),
+            }
+        }
+    }
+
+    /// Checks that a frame that begins and then stalls is late once its deadline passes,
+    /// while a stall inside its deadline is waited out.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_stalled_frame_is_late() {
+        let now = Cell::new(Duration::ZERO);
+        let clock = || now.get();
+        let deadline = Deadline {
+            within: Duration::from_secs(3),
+            clock: &clock,
+        };
+        let mut stalled = Trickle {
+            left: &[5],
+            now: &now,
+        };
+        assert_eq!(read_frame(&mut stalled, 9, deadline), Err(WireError::Late));
+        let mut slow = Trickle {
+            left: &[2, 0, 0, 0, VERSION, 9],
+            now: &now,
+        };
+        let generous = Deadline {
+            within: Duration::from_secs(10),
+            ..deadline
+        };
+        assert_eq!(read_frame(&mut slow, 9, generous), Ok(vec![VERSION, 9]));
+    }
+
     /// Checks that a quiet peer between frames is idle, not an error that drops the link.
     ///
     /// # Panics
@@ -448,7 +564,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn a_quiet_peer_is_idle() {
-        assert_eq!(read_frame(&mut Quiet, 9), Err(WireError::Idle));
+        assert_eq!(read_frame(&mut Quiet, 9, STILL), Err(WireError::Idle));
     }
 
     /// Checks the reader: version first, values little-endian, text checked, nothing read past
@@ -460,8 +576,8 @@ mod tests {
     #[test]
     fn the_reader_stays_in_its_frame() {
         assert_eq!(
-            Reader::open(&[2, 0]).err(),
-            Some(WireError::BadVersion { got: 2 })
+            Reader::open(&[1, 0]).err(),
+            Some(WireError::BadVersion { got: 1 })
         );
         assert_eq!(
             Reader::open(&[VERSION]).err(),
