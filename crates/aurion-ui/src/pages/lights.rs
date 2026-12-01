@@ -275,7 +275,7 @@ fn ring_block(
         .flex()
         .items_center()
         .gap(theme::SPACE_32)
-        .child(ring(cx.entity(), params.colour, Selection::Selected))
+        .child(ring(cx.entity(), params.colour))
         .child(
             div()
                 .flex()

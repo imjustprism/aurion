@@ -306,8 +306,8 @@ the card read alike, in every theme.
 | window (the frame) | `#0D0D0D`, painted at the material's alpha | `#F0F0EE` |
 | centre (the card), panel (floating layers) | `#161616`, `#1D1D1D` | `#FFFFFF`, `#FFFFFF` |
 | stage (the layout canvas) | `#080808` | `#0A0A0A` |
-| elevated, selected, field (opaque equivalents of the fills) | `#222222`, `#2B2B2B`, `#222222` | `#F4F4F4`, `#ECECEC`, `#F4F4F4` |
-| border (floating layers' edge), border soft, border strong (focus) | `#343434`, `#222222`, `#3D3D3D` | `#E6E6E6`, `#ECECEC`, `#CFCFCF` |
+| elevated (badges), field (the toolkit's muted fill) | `#222222`, `#222222` | `#F4F4F4`, `#F4F4F4` |
+| border (floating layers' edge), border strong (focus) | `#343434`, `#3D3D3D` | `#E6E6E6`, `#CFCFCF` |
 | edge (the window's own edge, drawn by the window manager) | `#1E1E1E` | `#D8D8D6` |
 | control | `#7A7A7A` | `#8A8A8A` |
 | text, text 2, text 3, off | `#EDEDED`, `#A3A3A3`, `#898989`, `#5A5A5A` | `#171717`, `#5C5C5C`, `#6D6D6D`, `#A8A8A8` |
@@ -453,7 +453,7 @@ states: run with `--kit`.
 | List row, menu row | `row` | 32 tall, radius 8, icon 16, 12 px to the name, trailing slot; the selected fill when chosen | sidebar, settings categories, menus |
 | Popover | `popover` | radius 12, 1 px border, panel fill, 4 px padding; fades in over 140 ms each time it opens | select, menus, palette, profile popovers |
 | Empty state | `empty` | one line and one quiet button, left-aligned | the layout canvas with no devices, a palette query nothing matches |
-| State colours | `ink` | `lit` reports hover to a fade and returns its level; `label_ink` mixes the second text colour to the text colour; `icon_colour` gives an icon's colour for its `IconState` (rest, hover, selected, disabled) and `icon_ink` mixes rest to hover by the fade | every row, icon button and segment |
+| State colours | `ink` | `lit` reports hover to a fade and returns its level; `label_ink` mixes the second text colour to the text colour; `icon_colour` gives an icon's colour for its `IconState` (rest, hover, selected, disabled) and `icon_ink_on` mixes rest to hover by the fade on its ground | every row, icon button and segment |
 
 ### 6.1 Effects and parameters
 

@@ -4,7 +4,7 @@
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
     Brightness, CommandError, Control, Device, DeviceId, DeviceKind, DeviceList, Hardware,
-    Lighting, NotReady, ProtoError, Reach, Unit,
+    Lighting, ProtoError, Reach, Unit,
 };
 use gpui_kit::assets::IconName;
 
@@ -78,7 +78,7 @@ pub(crate) enum Readiness {
     /// The controls change at least one device.
     Ready,
     /// The one device selected cannot light yet, for this reason.
-    NotReady(NotReady),
+    NotReady,
     /// The controls would change nothing: no device is ready, or the device is gone.
     NothingReady,
 }
@@ -92,7 +92,7 @@ pub(crate) fn readiness(list: &DeviceList, pick: Pick) -> Readiness {
             list.get(id)
                 .map_or(Readiness::NothingReady, |device| match device.ready() {
                     Ok(_) => Readiness::Ready,
-                    Err(why) => Readiness::NotReady(why),
+                    Err(_) => Readiness::NotReady,
                 })
         }
     }
@@ -463,11 +463,11 @@ mod tests {
         );
         assert_eq!(
             readiness(&list, Pick::Device(DeviceId::new(2))),
-            Readiness::NotReady(NotReady::NeedsSetup)
+            Readiness::NotReady
         );
         assert_eq!(
             readiness(&list, Pick::Device(DeviceId::new(3))),
-            Readiness::NotReady(NotReady::Unsupported)
+            Readiness::NotReady
         );
         assert_eq!(
             readiness(&list, Pick::Device(DeviceId::new(9))),

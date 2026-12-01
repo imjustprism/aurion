@@ -75,12 +75,6 @@ pub(crate) fn icon_ink_on(level: f32, ground: Ground, cx: &App) -> Rgba {
     )
 }
 
-/// Returns the colour of an icon on a solid ground `level` of the way from rest to hovered or
-/// selected.
-pub(crate) fn icon_ink(level: f32, cx: &App) -> Rgba {
-    icon_ink_on(level, Ground::Solid, cx)
-}
-
 /// Returns the colour of a label `level` of the way from dim to bright.
 pub(crate) fn label_ink(level: f32, cx: &App) -> Rgba {
     fade::mix(pal(cx).text_2, pal(cx).text, level)

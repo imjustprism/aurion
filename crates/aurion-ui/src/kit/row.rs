@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
-use crate::kit::ink::{icon_ink, label_ink, lit};
+use crate::kit::ink::{Ground, icon_ink_on, label_ink, lit};
 use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
@@ -58,7 +58,7 @@ pub(crate) fn row_content() -> Div {
 pub(crate) fn row_icon(glyph: IconName, level: f32, cx: &App) -> Div {
     div()
         .flex_shrink_0()
-        .text_color(icon_ink(level, cx))
+        .text_color(icon_ink_on(level, Ground::Solid, cx))
         .child(icon(glyph, theme::ICON))
 }
 
@@ -99,7 +99,7 @@ pub(crate) fn menu_row(
         })
         .children(leading.map(|glyph| {
             div()
-                .text_color(icon_ink(level, cx))
+                .text_color(icon_ink_on(level, Ground::Solid, cx))
                 .child(icon(glyph, theme::ICON))
         }))
         .child(div().flex_1().min_w_0().truncate().child(label))

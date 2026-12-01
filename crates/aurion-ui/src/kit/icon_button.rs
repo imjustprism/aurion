@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
-use crate::kit::ink::{icon_ink, lit};
+use crate::kit::ink::{Ground, icon_ink_on, lit};
 use crate::kit::tooltip::Tip;
 use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
@@ -36,7 +36,7 @@ pub(crate) fn icon_button(
         .rounded(theme::RADIUS)
         .border(theme::HAIRLINE)
         .border_color(gpui_kit::transparent_black())
-        .text_color(icon_ink(level, cx))
+        .text_color(icon_ink_on(level, Ground::Solid, cx))
         .cursor_pointer()
         .hover(|style| style.bg(fill(pal(cx), Fill::Control)))
         .active(|style| style.bg(fill(pal(cx), Fill::Selected)))

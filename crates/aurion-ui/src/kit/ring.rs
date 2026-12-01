@@ -12,7 +12,6 @@ use gpui_kit::{
 
 use crate::app::{Lights, Press};
 use crate::colour;
-use crate::selection::Selection;
 
 /// The colour ring's diameter.
 const RING: f32 = 144.;
@@ -65,8 +64,8 @@ fn on_circle(centre: Point<Pixels>, radius: f32, turns: f32) -> Point<Pixels> {
 }
 
 /// Paints the hue ring around `centre` as thin segments, each a two-stop gradient between the
-/// hues at its ends, at `alpha`; GPUI gradients take two stops, so the colour wheel is many.
-fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, alpha: f32, window: &mut Window) {
+/// hues at its ends; GPUI gradients take two stops, so the colour wheel is many.
+fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, window: &mut Window) {
     let step = 1. / f32::from(SEGMENTS);
     for index in 0..SEGMENTS {
         let start = f32::from(index) * step;
@@ -80,8 +79,8 @@ fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, alpha: f32, window:
         let Ok(path) = path.build() else {
             continue;
         };
-        let from = colour::to_hsla(colour::from_hue(start)).alpha(alpha);
-        let to = colour::to_hsla(colour::from_hue(end)).alpha(alpha);
+        let from = colour::to_hsla(colour::from_hue(start));
+        let to = colour::to_hsla(colour::from_hue(end));
         let angle = (start + step / 2.).mul_add(360., 90.);
         window.paint_path(
             path,
@@ -97,22 +96,17 @@ fn paint_ring(centre: Point<Pixels>, outer: f32, inner: f32, alpha: f32, window:
 /// Returns the colour ring with the current colour in its middle, setting the hue through
 /// `entity`.
 ///
-/// Clicking on the ring sets it, and so does dragging from a press that began on it. It is
-/// dimmed and inert when `live` is unselected.
-pub(crate) fn ring(entity: Entity<Lights>, current: Rgb8, live: Selection) -> impl IntoElement {
+/// Clicking on the ring sets it, and so does dragging from a press that began on it.
+pub(crate) fn ring(entity: Entity<Lights>, current: Rgb8) -> impl IntoElement {
     let middle = colour::to_hsla(current);
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, _| {
             let centre = bounds.center();
             let (outer, inner) = (RING / 2., RING / 2. - RING_WIDTH);
-            let alpha = if live.is_selected() { 1. } else { 0.25 };
-            paint_ring(centre, outer, inner, alpha, window);
+            paint_ring(centre, outer, inner, window);
             let disc = Bounds::centered_at(centre, size(px(DISC), px(DISC)));
-            window.paint_quad(fill(disc, middle.alpha(alpha)).corner_radii(px(DISC / 2.)));
-            if !live.is_selected() {
-                return;
-            }
+            window.paint_quad(fill(disc, middle).corner_radii(px(DISC / 2.)));
             let down = entity.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 let over = if phase.bubble() && hitbox.is_hovered(window) {

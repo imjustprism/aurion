@@ -64,8 +64,8 @@ pub(crate) struct Chooser {
 }
 
 impl Chooser {
-    /// Closes the actions menu when the sidebar holding the chooser folds or opens, so no
-    /// menu opened from where the chooser was stays open over a sidebar that moved.
+    /// Closes the profiles' menu when the sidebar folds or opens, so a menu opened beside the
+    /// sidebar never stays open over a layout that moved.
     pub(crate) const fn fold(&mut self) {
         self.menu = None;
     }

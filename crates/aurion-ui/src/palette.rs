@@ -62,8 +62,6 @@ palette! {
     stage,
     /// A row or button under the pointer.
     elevated,
-    /// The selected row, and a pressed control.
-    selected,
     /// The fill of an input.
     field,
     /// Region dividers, and the 1 px edge of a floating layer.
@@ -71,8 +69,6 @@ palette! {
     /// The window's own 1 px edge, which the window manager draws: white at 7 % over the
     /// frame on a dark theme, black at 10 % on a light one, as the design draws it.
     edge,
-    /// Dividers inside a dock, and tree indent guides.
-    border_soft,
     /// Control outlines and hovered outlines.
     border_strong,
     /// The 3:1 boundary of an input or switch.
@@ -140,11 +136,9 @@ pub(crate) const DARK: Palette = Palette {
     panel: hex(0x1D_1D1D),
     stage: hex(0x08_0808),
     elevated: hex(0x22_2222),
-    selected: hex(0x2B_2B2B),
     field: hex(0x22_2222),
     border: hex(0x34_3434),
     edge: hex(0x1E_1E1E),
-    border_soft: hex(0x22_2222),
     border_strong: hex(0x3D_3D3D),
     control: hex(0x7A_7A7A),
     text: hex(0xED_EDED),
@@ -170,11 +164,9 @@ pub(crate) const BLACK: Palette = Palette {
     panel: hex(0x0A_0A0A),
     stage: hex(0x00_0000),
     elevated: hex(0x11_1111),
-    selected: hex(0x1A_1A1A),
     field: hex(0x0A_0A0A),
     border: hex(0x1F_1F1F),
     edge: hex(0x1E_1E1E),
-    border_soft: hex(0x1F_1F1F),
     border_strong: hex(0x2E_2E2E),
     control: hex(0x6B_6B6B),
     text: hex(0xED_EDED),
@@ -199,11 +191,9 @@ pub(crate) const LIGHT: Palette = Palette {
     panel: hex(0xFF_FFFF),
     stage: hex(0x0A_0A0A),
     elevated: hex(0xF4_F4F4),
-    selected: hex(0xEC_ECEC),
     field: hex(0xF4_F4F4),
     border: hex(0xE6_E6E6),
     edge: hex(0xD8_D8D6),
-    border_soft: hex(0xEC_ECEC),
     border_strong: hex(0xCF_CFCF),
     control: hex(0x8A_8A8A),
     text: hex(0x17_1717),
@@ -921,7 +911,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn every_field_is_reachable_from_a_theme() {
-        assert_eq!(FIELD_NAMES.len(), 24);
+        assert_eq!(FIELD_NAMES.len(), 22);
         for (index, name) in FIELD_NAMES.iter().enumerate() {
             let value = u8::try_from(index).unwrap() + 1;
             let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");
@@ -946,7 +936,6 @@ mod tests {
         assert_eq!(names.get(..3), Some(["Dark", "Black", "Light"].as_slice()));
         assert_eq!(BLACK.center, hex(0x00_0000));
         assert_eq!(BLACK.panel, hex(0x0A_0A0A));
-        assert_eq!(BLACK.selected, hex(0x1A_1A1A));
         assert_eq!(BLACK.text_3, hex(0x8F_8F8F));
         let taken = parse_theme(b"name = \"black\"\nbase = \"dark\"\n", &themes);
         assert!(matches!(taken, Err(ThemeError::DuplicateName(_))));
