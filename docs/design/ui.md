@@ -69,7 +69,8 @@ the first direction's reasoning, kept as written for its research.
 - **Settings window** (760 x 480): its categories (Appearance, General, About, each with its Lucide icon)
   on the frame under the search field, and the chosen category's rows in a card under its
   title, 56 px each, the name over one short line in a 232 px column and the control after.
-  About shows the ring banner, the mark, "Aurion" and the version, then the facts.
+  About shows the ring banner, a 1 px full-width line in the `border` tone at its bottom edge
+  (`kit::section::divider`), the mark, "Aurion" and the version, then the facts.
 - **Window buttons** are drawn as Windows 11 draws its own: 46 px wide and the titlebar's
   height, flush to the corner, 10 px glyphs from Segoe Fluent Icons (else Segoe MDL2 Assets;
   found once at start, nothing bundled), close red with a white glyph under the pointer. The

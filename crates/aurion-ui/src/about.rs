@@ -1,5 +1,5 @@
-//! The settings window's About page: the banner, the app's mark, name and version, and its
-//! facts.
+//! The settings window's About page: the banner, a divider under it, the app's mark, name and
+//! version, and its facts.
 
 use gpui_kit::component::Icon;
 use gpui_kit::{
@@ -10,6 +10,7 @@ use strum::VariantArray as _;
 use crate::app::Lights;
 use crate::art;
 use crate::icons::MARK;
+use crate::kit::section::divider;
 use crate::palette::pal;
 use crate::settings::{Category, Setting, fact};
 use crate::theme::{self, Face};
@@ -42,8 +43,8 @@ const fn listed(setting: Setting) -> bool {
     }
 }
 
-/// Returns the About page of `screen`: the banner, the mark with the name and version, then
-/// each other fact as a key and its value.
+/// Returns the About page of `screen`: the banner over a 1 px divider, the mark with the name
+/// and version, then each other fact as a key and its value.
 pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let (width, height) = art::ABOUT_SIZE;
     let facts = Setting::VARIANTS
@@ -106,6 +107,7 @@ pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .flex()
         .flex_col()
         .child(banner)
+        .child(divider(cx))
         .child(
             div()
                 .flex()
