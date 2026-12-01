@@ -144,7 +144,8 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> anyhow::Result<()>
 ///
 /// When the pipe is taken by another service or cannot be made, or a thread cannot start.
 fn run() -> anyhow::Result<()> {
-    let listener = PipeListener::bind().context("taking the service pipe")?;
+    let listener = PipeListener::bind(u32::try_from(ipc::MAX_CLIENTS).unwrap_or(4))
+        .context("taking the service pipe")?;
     let candidates = discover();
     let devices: Vec<_> = candidates.iter().map(|each| each.device.clone()).collect();
     let model = Arc::new(Model::new(

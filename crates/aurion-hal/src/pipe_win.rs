@@ -10,8 +10,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, GENERIC_READ,
-    GENERIC_WRITE, HANDLE, HLOCAL, LocalFree,
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY,
+    GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -26,8 +26,8 @@ use windows::Win32::Storage::FileSystem::{
     WriteFile,
 };
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{HRESULT, PCWSTR, PWSTR};
@@ -35,8 +35,9 @@ use windows::core::{HRESULT, PCWSTR, PWSTR};
 use crate::overlapped::{Overlapped, Stalled};
 use crate::pipe::{PIPE_PREFIX, PipeError};
 
-/// The most pipe instances at once: the clients the service serves plus the one waiting.
-const MAX_INSTANCES: u32 = 8;
+/// Clients that left before their connect was taken, in a row, that one accept clears before
+/// it reports no client.
+const EARLY_LEAVERS: usize = 4;
 /// The bytes the pipe buffers each way.
 const PIPE_BUFFER: u32 = 64 * 1024;
 /// The most bytes one read or write moves.
@@ -161,18 +162,21 @@ pub struct PipeListener {
     waiting: OwnedHandle,
     /// The transfer slot the connect waits in.
     io: Overlapped,
+    /// The most instances at once: the clients served plus the one waiting.
+    instances: u32,
 }
 
 impl PipeListener {
-    /// Makes this user's pipe; fails when another process already serves the name.
+    /// Makes this user's pipe for up to `clients` clients at once; fails when another process
+    /// already serves the name.
     ///
     /// # Errors
     ///
     /// [`PipeError::InUse`] when the name is taken, else the error reading the user, building
     /// the descriptor or making the pipe.
-    pub fn bind() -> Result<Self, PipeError> {
+    pub fn bind(clients: u32) -> Result<Self, PipeError> {
         let (name, sid) = this_user()?;
-        Self::bind_as(name, &sid)
+        Self::bind_as(name, &sid, clients)
     }
 
     /// Makes the pipe `name`, open only to the user `sid`.
@@ -180,15 +184,17 @@ impl PipeListener {
     /// # Errors
     ///
     /// As [`PipeListener::bind`].
-    fn bind_as(name: Vec<u16>, sid: &str) -> Result<Self, PipeError> {
+    fn bind_as(name: Vec<u16>, sid: &str, clients: u32) -> Result<Self, PipeError> {
         let security = OwnerOnly::new(sid)?;
-        let waiting = instance(&name, &security, Instance::First)?;
+        let instances = clients.saturating_add(1);
+        let waiting = instance(&name, &security, (Instance::First, instances))?;
         let io = Overlapped::new(0).map_err(PipeError::Create)?;
         Ok(Self {
             name,
             security,
             waiting,
             io,
+            instances,
         })
     }
 
@@ -196,22 +202,42 @@ impl PipeListener {
     ///
     /// # Errors
     ///
-    /// [`PipeError::Accept`] when the wait fails, [`PipeError::Create`] when the next instance
-    /// cannot be made, [`PipeError::Abandoned`] once a cancelled wait never ended.
+    /// A client that connected and left before the wait began leaves the instance broken; it
+    /// is disconnected and the wait reports no client, so the next one is taken.
+    ///
+    /// # Errors
+    ///
+    /// [`PipeError::Accept`] when the wait fails otherwise (the instance is disconnected and
+    /// ready again), [`PipeError::Create`] when the next instance cannot be made,
+    /// [`PipeError::Abandoned`] once a cancelled wait never ended.
     pub fn accept(&mut self, wait: Duration) -> Result<Option<PipeStream>, PipeError> {
         let handle = HANDLE(self.waiting.as_raw_handle());
-        let start = |_: &mut Vec<u8>, block| {
-            // SAFETY: `block` lives in the slot until the connect ends; `handle` is the waiting instance.
-            unsafe { ConnectNamedPipe(handle, Some(block)) }
-        };
-        // SAFETY: `start` begins one connect on `handle`, which `self` keeps open.
-        match unsafe { self.io.run(handle, wait, start) } {
-            Ok(_) => {}
-            Err(Stalled::TimedOut) => return Ok(None),
-            Err(Stalled::Os(error)) => return Err(PipeError::Accept(error)),
-            Err(Stalled::Abandoned) => return Err(PipeError::Abandoned),
+        let mut tries = 0;
+        loop {
+            let start = |_: &mut Vec<u8>, block| {
+                // SAFETY: `block` lives in the slot until the connect ends; `handle` is the waiting instance.
+                unsafe { ConnectNamedPipe(handle, Some(block)) }
+            };
+            // SAFETY: `start` begins one connect on `handle`, which `self` keeps open.
+            let error = match unsafe { self.io.run(handle, wait, start) } {
+                Ok(_) => break,
+                Err(Stalled::TimedOut) => return Ok(None),
+                Err(Stalled::Abandoned) => return Err(PipeError::Abandoned),
+                Err(Stalled::Os(error)) => error,
+            };
+            // SAFETY: `handle` is the waiting instance, which `self` keeps open.
+            let reset = unsafe { DisconnectNamedPipe(handle) };
+            let left = [ERROR_NO_DATA, ERROR_BROKEN_PIPE]
+                .iter()
+                .any(|code| error.raw_os_error() == Some(HRESULT::from_win32(code.0).0));
+            tries += 1;
+            match reset {
+                Ok(()) if left && tries < EARLY_LEAVERS => {}
+                Ok(()) if left => return Ok(None),
+                Ok(()) | Err(_) => return Err(PipeError::Accept(error)),
+            }
         }
-        let next = instance(&self.name, &self.security, Instance::Next)?;
+        let next = instance(&self.name, &self.security, (Instance::Next, self.instances))?;
         let connected = std::mem::replace(&mut self.waiting, next);
         PipeStream::new(connected).map(Some)
     }
@@ -227,13 +253,17 @@ enum Instance {
 }
 
 /// Makes one instance of the pipe `name`, open only to the user `security` names, refusing
-/// remote clients.
+/// remote clients, of at most `instances` at once.
 ///
 /// # Errors
 ///
 /// [`PipeError::InUse`] when the first instance's name is taken, [`PipeError::Create`] when
 /// the system refuses otherwise.
-fn instance(name: &[u16], security: &OwnerOnly, which: Instance) -> Result<OwnedHandle, PipeError> {
+fn instance(
+    name: &[u16],
+    security: &OwnerOnly,
+    (which, instances): (Instance, u32),
+) -> Result<OwnedHandle, PipeError> {
     let attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
         lpSecurityDescriptor: security.0.0,
@@ -249,7 +279,7 @@ fn instance(name: &[u16], security: &OwnerOnly, which: Instance) -> Result<Owned
             PCWSTR(name.as_ptr()),
             PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | first,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            MAX_INSTANCES,
+            instances,
             PIPE_BUFFER,
             PIPE_BUFFER,
             0,
@@ -445,9 +475,9 @@ mod tests {
     #[test]
     fn a_client_and_the_server_talk() {
         let (name, sid) = test_pipe("talk");
-        let mut listener = PipeListener::bind_as(name.clone(), &sid).unwrap();
+        let mut listener = PipeListener::bind_as(name.clone(), &sid, 4).unwrap();
         assert!(matches!(
-            PipeListener::bind_as(name.clone(), &sid),
+            PipeListener::bind_as(name.clone(), &sid, 4),
             Err(PipeError::InUse)
         ));
         assert!(
@@ -473,6 +503,29 @@ mod tests {
         );
         drop(client);
         assert_eq!(server.read(&mut got).unwrap(), 0);
+    }
+
+    /// Checks that a client that connects and leaves before the wait for it does not break
+    /// the pipe: the wait reports no client, and the next client is taken.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_client_that_left_early_breaks_nothing() {
+        let (name, sid) = test_pipe("early");
+        let mut listener = PipeListener::bind_as(name.clone(), &sid, 4).unwrap();
+        let left = PipeStream::connect_to(&name, Duration::from_secs(1)).unwrap();
+        drop(left);
+        let none = listener.accept(Duration::from_millis(100)).unwrap();
+        assert!(none.is_none(), "the early client is cleared, not taken");
+        let mut next = PipeStream::connect_to(&name, Duration::from_secs(1)).unwrap();
+        let taken = listener.accept(Duration::from_secs(1)).unwrap();
+        let mut served = taken.unwrap();
+        served.write_all(&[7]).unwrap();
+        let mut back = [0; 1];
+        next.read_exact(&mut back).unwrap();
+        assert_eq!(back, [7]);
     }
 
     /// Checks that a client finds no service on a name nobody serves.

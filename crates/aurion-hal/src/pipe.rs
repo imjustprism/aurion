@@ -51,6 +51,50 @@ pub enum PipeError {
 #[cfg(windows)]
 pub use crate::pipe_win::{PipeListener, PipeStream};
 
+/// Why the machine-wide claim on the devices was not taken.
+#[derive(Debug, Error)]
+pub enum ClaimError {
+    /// Another Aurion service, of this or another user, holds it and drives the devices.
+    #[error("another Aurion service drives the devices")]
+    Held,
+    /// The system refused for another reason.
+    #[error("taking the device claim failed: {0}")]
+    Os(io::Error),
+    /// This platform has no claim yet.
+    #[error("the device claim is not implemented on this platform")]
+    Unsupported,
+}
+
+#[cfg(windows)]
+pub use crate::claim_win::DeviceClaim;
+
+/// Takes the machine-wide claim on the devices, which one service holds at a time whatever
+/// user runs it; the claim is held while the value lives.
+///
+/// # Errors
+///
+/// [`ClaimError::Held`] when another service holds it, [`ClaimError::Os`] when the system
+/// refuses.
+#[cfg(windows)]
+pub fn claim_devices() -> Result<DeviceClaim, ClaimError> {
+    crate::claim_win::claim_named(crate::claim_win::CLAIM_NAME)
+}
+
+/// The claim on the devices; never taken on this platform.
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub struct DeviceClaim(());
+
+/// Fails: this platform has no claim yet.
+///
+/// # Errors
+///
+/// Always [`ClaimError::Unsupported`].
+#[cfg(not(windows))]
+pub fn claim_devices() -> Result<DeviceClaim, ClaimError> {
+    Err(ClaimError::Unsupported)
+}
+
 /// Starts `program` with no window and no standard streams, and does not wait for it.
 ///
 /// # Errors
@@ -88,7 +132,7 @@ mod unsupported {
         /// # Errors
         ///
         /// Always [`PipeError::Unsupported`].
-        pub fn bind() -> Result<Self, PipeError> {
+        pub fn bind(_: u32) -> Result<Self, PipeError> {
             Err(PipeError::Unsupported)
         }
 

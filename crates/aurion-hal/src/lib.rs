@@ -11,6 +11,8 @@ use aurion_core::{ProductId, ReportKind, Usage, UsagePage, VendorId};
 use thiserror::Error;
 
 #[cfg(windows)]
+mod claim_win;
+#[cfg(windows)]
 mod console_win;
 pub mod gpu;
 #[cfg(windows)]

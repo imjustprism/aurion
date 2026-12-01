@@ -22,7 +22,7 @@ use windows::Win32::Devices::HumanInterfaceDevice::{
 
 use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ,
+    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, OPEN_EXISTING, WriteFile,
 };
 use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
@@ -52,7 +52,8 @@ const IOCTL_HID_GET_FEATURE: u32 = (0x0B << 16) | (100 << 2) | 2;
 enum Access {
     /// No read or write access: enough for attributes and capabilities, and allowed on keyboards and mice.
     Query,
-    /// Read and write access, for transfers.
+    /// Read and write access, for transfers, shared with no other open: one process drives a
+    /// device at a time.
     ReadWrite,
 }
 
@@ -89,16 +90,24 @@ fn raw(handle: &OwnedHandle) -> HANDLE {
 ///
 /// [`HidError::Io`] when the OS refuses to open it.
 fn open(path: &HidPath, access: Access) -> Result<OwnedHandle, HidError> {
-    let (rights, flags) = match access {
-        Access::Query => (0, FILE_FLAGS_AND_ATTRIBUTES(0)),
-        Access::ReadWrite => (GENERIC_READ.0 | GENERIC_WRITE.0, FILE_FLAG_OVERLAPPED),
+    let (rights, share, flags) = match access {
+        Access::Query => (
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+        ),
+        Access::ReadWrite => (
+            GENERIC_READ.0 | GENERIC_WRITE.0,
+            FILE_SHARE_MODE(0),
+            FILE_FLAG_OVERLAPPED,
+        ),
     };
     // SAFETY: the path is NUL-terminated UTF-16 that outlives the call.
     let opened = unsafe {
         CreateFileW(
             PCWSTR(path.as_wide().as_ptr()),
             rights,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            share,
             None,
             OPEN_EXISTING,
             flags,
