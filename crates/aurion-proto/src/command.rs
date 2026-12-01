@@ -11,7 +11,7 @@ use aurion_core::{
     StripLength,
 };
 
-use crate::{Device, DeviceList, NotReady, ProtoError};
+use crate::{Device, DeviceList, Fault, NotReady, ProtoError};
 
 /// Which devices a lighting command changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +113,14 @@ pub enum CommandError {
     /// Aurion sees the device but cannot drive its light.
     #[error("device {} cannot be driven", .0.get())]
     NotDrivable(DeviceId),
+    /// Aurion has a driver for the device but does not drive it now.
+    #[error("device {} is not driven: {fault}", device.get())]
+    Faulted {
+        /// The device.
+        device: DeviceId,
+        /// Why it is not driven.
+        fault: Fault,
+    },
     /// The device lights only once the user has entered its strips' LED counts.
     #[error("device {} needs its LED counts first", .0.get())]
     CountsNotSet(DeviceId),
@@ -159,6 +167,10 @@ fn ready(device: &Device) -> Result<Lighting, CommandError> {
     device.ready().map_err(|why| match why {
         NotReady::NeedsSetup => CommandError::CountsNotSet(device.id()),
         NotReady::Unsupported => CommandError::NotDrivable(device.id()),
+        NotReady::Faulted(fault) => CommandError::Faulted {
+            device: device.id(),
+            fault,
+        },
     })
 }
 

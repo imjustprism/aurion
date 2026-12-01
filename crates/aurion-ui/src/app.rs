@@ -651,7 +651,7 @@ impl Lights {
                     .get(id)
                     .and_then(|device| match device.status() {
                         Status::NeedsSetup => Some(id),
-                        Status::Ready | Status::Unsupported => None,
+                        Status::Ready | Status::Unsupported | Status::Faulted(_) => None,
                     })
             }
         };

@@ -119,7 +119,11 @@ fn start_devices(
     }
     for output in outputs.iter().filter(|output| waiting.contains(&output.id)) {
         report(&format!("device {}: {}", output.id.get(), Fault::NoAnswer));
-        model.fault(output.id, Fault::NoAnswer);
+        model.fault(
+            output.id,
+            Fault::NoAnswer,
+            "no answer within the start wait".to_owned(),
+        );
         output.mailbox.stop();
     }
     Ok(outputs)

@@ -87,7 +87,7 @@ impl Seat {
     /// Says the device could not start for `fault`, because of `why`; its thread ends.
     pub(crate) fn fail(&self, fault: Fault, why: &dyn Display) {
         report(&format!("{}: {fault}: {why}", self.name));
-        self.model.fault(self.id, fault);
+        self.model.fault(self.id, fault, why.to_string());
         self.answer();
         self.mailbox.finish();
     }
@@ -181,7 +181,8 @@ where
         report(&format!("{}: putting it back failed: {why}", seat.name));
     }
     if lost {
-        seat.model.fault(seat.id, Fault::Lost);
+        seat.model
+            .fault(seat.id, Fault::Lost, "a transfer failed".to_owned());
     }
     seat.mailbox.finish();
 }

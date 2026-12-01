@@ -266,8 +266,12 @@ mod tests {
             "Board".to_owned(),
             "Gigabyte".to_owned(),
             DeviceKind::Motherboard,
-            Control::Faulted(Fault::Lost),
+            Control::Faulted {
+                fault: Fault::Lost,
+                lighting: Lighting::of(EffectKind::Gradient),
+            },
         )
+        .with_caveat("a caveat".to_owned())
         .with_reach(Reach::OneColourPer(Unit::Header))
         .with_zone(labelled)
         .with_zone(Zone::new(
@@ -344,6 +348,10 @@ mod tests {
             CommandError::NotDrivable(id),
             CommandError::CountsNotSet(id),
             CommandError::NothingReady,
+            CommandError::Faulted {
+                device: id,
+                fault: Fault::NoAnswer,
+            },
             CommandError::ParamNotTaken {
                 device: id,
                 effect: EffectKind::Solid,
@@ -419,7 +427,8 @@ mod tests {
         }
         for fault in Fault::VARIANTS {
             let mut list = every_shape();
-            list.fault(DeviceId::new(7), *fault).unwrap();
+            list.fault(DeviceId::new(7), *fault, "the cause".to_owned())
+                .unwrap();
             let state = Reply::State {
                 version: StateVersion(1),
                 devices: list,
@@ -527,17 +536,15 @@ mod tests {
         writer
     }
 
-    /// Writes a driven-free device `id` up to its zone count: names, a graphics card that is
-    /// unsupported, every LED, no hardware, no place.
+    /// Writes a device `id` up to its zone count: names, a graphics card that is unsupported,
+    /// every LED, no hardware, no place, no caveat, no cause.
     fn bare_device(writer: &mut Writer, id: u32, zones: usize) {
         writer.u32(id);
         writer.text("A");
         writer.text("B");
-        writer.u8(2);
-        writer.u8(1);
-        writer.u8(0);
-        writer.u8(0);
-        writer.u8(0);
+        for byte in [2, 1, 0, 0, 0, 0, 0] {
+            writer.u8(byte);
+        }
         writer.count(zones);
     }
 

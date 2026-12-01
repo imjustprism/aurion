@@ -228,7 +228,7 @@ enum Reach {
 /// Returns what a press on the block of a device in `status` does.
 const fn reach(status: Status) -> Reach {
     match status {
-        Status::Ready | Status::NeedsSetup => Reach::Opens,
+        Status::Ready | Status::NeedsSetup | Status::Faulted(_) => Reach::Opens,
         Status::Unsupported => Reach::Inert,
     }
 }
@@ -509,7 +509,7 @@ fn count_form(
         .filter(|form| form.device() == device.id())?;
     let (heading, ink) = match device.status() {
         Status::NeedsSetup => ("Needs LED counts", pal(cx).warn),
-        Status::Ready | Status::Unsupported => ("LED counts", pal(cx).text),
+        Status::Ready | Status::Unsupported | Status::Faulted(_) => ("LED counts", pal(cx).text),
     };
     let area = Rc::clone(&screen.form_area);
     let block = div()

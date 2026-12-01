@@ -160,7 +160,10 @@ pub(crate) fn not_driven(device: &Device) -> Option<String> {
     match device.control {
         Control::Driven(_) => None,
         Control::Unsupported => Some(format!("Aurion can't set the {name}'s lights yet")),
-        Control::Faulted(fault) => Some(format!("Aurion can't drive the {name}: {fault}")),
+        Control::Faulted { fault, .. } => Some(match device.cause() {
+            Some(cause) => format!("The {name} is not driven: {fault} ({cause})"),
+            None => format!("The {name} is not driven: {fault}"),
+        }),
     }
 }
 
@@ -211,7 +214,7 @@ pub(crate) fn needing_counts(list: &DeviceList) -> usize {
         .iter()
         .filter(|device| match device.status() {
             Status::NeedsSetup => true,
-            Status::Ready | Status::Unsupported => false,
+            Status::Ready | Status::Unsupported | Status::Faulted(_) => false,
         })
         .count()
 }
@@ -291,6 +294,9 @@ pub(crate) fn refusal(list: &DeviceList, error: &CommandError) -> String {
         CommandError::UnknownDevice(_) => "That device is no longer connected".to_owned(),
         CommandError::NotDrivable(id) => {
             format!("Aurion can't set the {}'s lights yet", device(id))
+        }
+        CommandError::Faulted { device: id, fault } => {
+            format!("The {} is not driven: {fault}", device(id))
         }
         CommandError::CountsNotSet(id) => format!("The {} needs its LED counts first", device(id)),
         CommandError::NothingReady => "No device is ready to light".to_owned(),
@@ -578,14 +584,22 @@ mod tests {
     #[test]
     fn faults_and_reach_are_said_plainly() {
         let mut list = crate::sample::devices().unwrap();
-        list.fault(DeviceId::new(2), aurion_proto::Fault::Lost)
-            .unwrap();
+        list.fault(
+            DeviceId::new(2),
+            aurion_proto::Fault::Lost,
+            "the device was removed".to_owned(),
+        )
+        .unwrap();
         let get = |id: u32| list.get(DeviceId::new(id)).unwrap();
         assert_eq!(not_driven(get(1)), None);
         assert_eq!(
             not_driven(get(2)).as_deref(),
-            Some("Aurion can't drive the Gigabyte motherboard: it stopped answering")
+            Some(concat!(
+                "The Gigabyte motherboard is not driven: it stopped answering while Aurion ",
+                "drove it (the device was removed)"
+            ))
         );
+        assert_eq!(get(2).status(), Status::Faulted(aurion_proto::Fault::Lost));
         assert_eq!(
             not_driven(get(3)).as_deref(),
             Some("Aurion can't set the Sapphire graphics card's lights yet")

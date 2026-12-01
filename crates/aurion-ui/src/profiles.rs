@@ -97,9 +97,13 @@ impl Profile {
             list.get(saved.device).is_some_and(|device| {
                 let relit = match (saved.lighting, device.status()) {
                     (Some(lighting), Status::Ready) => device.lighting() != Some(lighting),
-                    (Some(_) | None, Status::Ready | Status::NeedsSetup | Status::Unsupported) => {
-                        false
-                    }
+                    (
+                        Some(_) | None,
+                        Status::Ready
+                        | Status::NeedsSetup
+                        | Status::Unsupported
+                        | Status::Faulted(_),
+                    ) => false,
                 };
                 device.place() != Some(saved.place) || relit
             })

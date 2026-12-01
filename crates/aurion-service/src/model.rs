@@ -80,10 +80,10 @@ impl Model {
         Ok(state.version)
     }
 
-    /// Marks device `id` as faulted; a device the list does not have is left alone.
-    pub(crate) fn fault(&self, id: DeviceId, fault: Fault) {
+    /// Marks device `id` as faulted, for `cause`; a device the list does not have is left alone.
+    pub(crate) fn fault(&self, id: DeviceId, fault: Fault, cause: String) {
         let mut state = self.state();
-        if state.list.fault(id, fault).is_ok() {
+        if state.list.fault(id, fault, cause).is_ok() {
             self.moved(&mut state);
         }
     }
@@ -170,9 +170,9 @@ pub(crate) mod tests {
             model.apply(&missing),
             Err(CommandError::UnknownDevice(DeviceId::new(9)))
         );
-        model.fault(DeviceId::new(1), Fault::Lost);
+        model.fault(DeviceId::new(1), Fault::Lost, String::new());
         assert_eq!(model.snapshot().0, StateVersion(2));
-        model.fault(DeviceId::new(9), Fault::Lost);
+        model.fault(DeviceId::new(9), Fault::Lost, String::new());
         assert_eq!(model.snapshot().0, StateVersion(2));
     }
 
@@ -193,12 +193,15 @@ pub(crate) mod tests {
         let held = Arc::clone(&model);
         let watcher =
             std::thread::spawn(move || held.watch(StateVersion(0), Duration::from_secs(5)));
-        model.fault(DeviceId::new(1), Fault::NoAnswer);
+        model.fault(DeviceId::new(1), Fault::NoAnswer, String::new());
         let seen = watcher.join().unwrap();
         assert_eq!(seen.version, StateVersion(1));
         assert_eq!(
             seen.list.unwrap().get(DeviceId::new(1)).unwrap().control,
-            Control::Faulted(Fault::NoAnswer)
+            Control::Faulted {
+                fault: Fault::NoAnswer,
+                lighting: Lighting::of(EffectKind::Solid)
+            }
         );
         model.stop();
         assert!(

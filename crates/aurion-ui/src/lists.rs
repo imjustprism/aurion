@@ -74,14 +74,16 @@ const SNAPSHOT: Duration = Duration::from_millis(1200);
 pub(crate) const STRIP_COLOUR: Rgb8 = Rgb8::new(255, 122, 26);
 
 /// Returns a device's colour dot `size` across: its live colour while it lights, the warning
-/// colour when it needs setup, or grey when it is not supported.
+/// colour when it needs setup or is not driven now, or grey when it is not supported.
 pub(crate) fn device_dot(device: &Device, size: Pixels, screen: &Lights, cx: &App) -> AnyElement {
     match device.status() {
         Status::Ready => leds::dot(&screen.live, device, size)
             .flex_shrink_0()
             .size(size)
             .into_any_element(),
-        Status::NeedsSetup => colour_dot(pal(cx).warn, size).into_any_element(),
+        Status::NeedsSetup | Status::Faulted(_) => {
+            colour_dot(pal(cx).warn, size).into_any_element()
+        }
         Status::Unsupported => colour_dot(pal(cx).text_3, size).into_any_element(),
     }
 }
@@ -138,28 +140,30 @@ fn tree_row(
 /// colour for a device Aurion cannot drive, which is dimmed and carries no mark.
 fn name_ink(device: &Device, cx: &App) -> gpui_kit::Rgba {
     match device.status() {
-        Status::Ready | Status::NeedsSetup => pal(cx).text,
+        Status::Ready | Status::NeedsSetup | Status::Faulted(_) => pal(cx).text,
         Status::Unsupported => pal(cx).text_3,
     }
 }
 
-/// Returns the fault mark after a device's name while it needs setup: the warn icon and one
-/// word, in the warn colour; a healthy device carries none.
+/// Returns the fault mark after a device's name while it needs setup or is not driven: the
+/// warn icon and one or two words, in the warn colour; a healthy device carries none.
 fn fault(device: &Device, cx: &App) -> Option<Div> {
-    match device.status() {
-        Status::NeedsSetup => Some(
-            Face::Small
-                .apply(div(), cx)
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap(theme::SPACE_6)
-                .text_color(pal(cx).warn)
-                .child(icon(IconName::TriangleAlert, theme::ICON))
-                .child("Setup"),
-        ),
-        Status::Ready | Status::Unsupported => None,
-    }
+    let words = match device.status() {
+        Status::NeedsSetup => "Setup",
+        Status::Faulted(_) => "Not driven",
+        Status::Ready | Status::Unsupported => return None,
+    };
+    Some(
+        Face::Small
+            .apply(div(), cx)
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(theme::SPACE_6)
+            .text_color(pal(cx).warn)
+            .child(icon(IconName::TriangleAlert, theme::ICON))
+            .child(words),
+    )
 }
 
 /// Returns the list row of `device`: its chevron, its name, and its fault while it has one.

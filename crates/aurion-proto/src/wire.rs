@@ -15,8 +15,10 @@ pub const VERSION: u8 = 1;
 pub const MAX_REQUEST: usize = 4 * 1024;
 /// The longest reply frame a client takes, in bytes after the length.
 pub const MAX_REPLY: usize = 1024 * 1024;
-/// The longest text, in bytes: past any device, vendor, zone or controller name.
+/// The longest name, in bytes: past any device, vendor, zone or controller name.
 pub const MAX_TEXT: usize = 64;
+/// The longest note, in bytes: a fault's cause or a caveat, cut there when longer.
+pub const MAX_NOTE: usize = 255;
 /// The bytes of a frame's length prefix.
 const LENGTH_BYTES: usize = 4;
 /// The bytes of a frame after its length that come before the body: version and tag.
@@ -200,7 +202,12 @@ impl Writer {
 
     /// Writes `text`, cut at a character boundary to at most [`MAX_TEXT`] bytes.
     pub(crate) fn text(&mut self, text: &str) {
-        let mut end = text.len().min(MAX_TEXT);
+        self.text_up_to(text, MAX_TEXT);
+    }
+
+    /// Writes `text`, cut at a character boundary to at most `max` bytes, at most 255.
+    pub(crate) fn text_up_to(&mut self, text: &str, max: usize) {
+        let mut end = text.len().min(max).min(usize::from(u8::MAX));
         while !text.is_char_boundary(end) {
             end = end.saturating_sub(1);
         }
@@ -326,8 +333,18 @@ impl<'a> Reader<'a> {
     /// [`WireError::Truncated`] when it runs past the frame, [`WireError::OutOfRange`] when
     /// longer than [`MAX_TEXT`], [`WireError::BadText`] when not UTF-8.
     pub(crate) fn text(&mut self) -> Result<String, WireError> {
+        self.text_up_to(MAX_TEXT)
+    }
+
+    /// Reads a text of at most `max` bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`WireError::Truncated`] when it runs past the frame, [`WireError::OutOfRange`] when
+    /// longer than `max`, [`WireError::BadText`] when not UTF-8.
+    pub(crate) fn text_up_to(&mut self, max: usize) -> Result<String, WireError> {
         let len = self.u8()?;
-        if usize::from(len) > MAX_TEXT {
+        if usize::from(len) > max {
             return Err(WireError::OutOfRange {
                 what: "text length",
                 value: u32::from(len),

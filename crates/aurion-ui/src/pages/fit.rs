@@ -97,11 +97,11 @@ pub(crate) enum Shape {
     NoDriver,
 }
 
-/// Returns what `device` is drawn as: its zones while it lights, in the lanes
-/// `aurion_core::layout` gives them; its headers while it needs its counts; else the card.
+/// Returns what `device` is drawn as: its zones while it lights or is not driven now, in the
+/// lanes `aurion_core::layout` gives them; its headers while it needs its counts; else the card.
 pub(crate) fn shape(device: &Device) -> Shape {
     match device.status() {
-        Status::Ready => {
+        Status::Ready | Status::Faulted(_) => {
             let mut lanes = Lanes::new(device.zones().iter().map(Zone::topology));
             let mut ports = Vec::new();
             let mut rows = 0;

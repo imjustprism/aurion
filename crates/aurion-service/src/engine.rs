@@ -204,7 +204,8 @@ mod tests {
             units(2, 1, Rgb8::new(40, 50, 60), 100),
         ])
         .unwrap();
-        list.fault(DeviceId::new(2), Fault::Lost).unwrap();
+        list.fault(DeviceId::new(2), Fault::Lost, String::new())
+            .unwrap();
         let outputs = [1, 2].map(|id| Output {
             id: DeviceId::new(id),
             mailbox: Arc::new(Mailbox::default()),

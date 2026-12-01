@@ -10,7 +10,7 @@ use aurion_core::{
     Topology, VariantArray, VendorId,
 };
 
-use crate::wire::{Reader, WireError, Writer};
+use crate::wire::{MAX_NOTE, Reader, WireError, Writer};
 use crate::{
     Command, CommandError, Control, Device, DeviceKind, DeviceList, Hardware, MAX_DEVICES,
     MAX_ZONES, ProtoError, Reach, Target, Zone,
@@ -397,6 +397,11 @@ pub(crate) fn put_command_error(writer: &mut Writer, error: &CommandError) {
             writer.u32(id.get());
         }
         CommandError::NothingReady => writer.u8(3),
+        CommandError::Faulted { device, fault } => {
+            writer.u8(6);
+            writer.u32(device.get());
+            put_variant(writer, fault);
+        }
         CommandError::ParamNotTaken {
             device,
             effect,
@@ -431,6 +436,10 @@ pub(crate) fn get_command_error(reader: &mut Reader<'_>) -> Result<CommandError,
             param: get_variant(reader, "parameter")?,
         },
         5 => CommandError::Model(get_proto_error(reader)?),
+        6 => CommandError::Faulted {
+            device: DeviceId::new(reader.u32()?),
+            fault: get_variant(reader, "fault")?,
+        },
         tag => {
             return Err(WireError::UnknownTag {
                 what: "command refusal",
@@ -520,9 +529,10 @@ fn put_device(writer: &mut Writer, device: &Device) {
             put_lighting(writer, &lighting);
         }
         Control::Unsupported => writer.u8(1),
-        Control::Faulted(fault) => {
+        Control::Faulted { fault, lighting } => {
             writer.u8(2);
             put_variant(writer, &fault);
+            put_lighting(writer, &lighting);
         }
     }
     match device.reach {
@@ -546,6 +556,15 @@ fn put_device(writer: &mut Writer, device: &Device) {
         Some(at) => {
             writer.u8(1);
             put_point(writer, at);
+        }
+    }
+    for note in [device.caveat.as_deref(), device.cause()] {
+        match note {
+            None => writer.u8(0),
+            Some(note) => {
+                writer.u8(1);
+                writer.text_up_to(note, MAX_NOTE);
+            }
         }
     }
     writer.count(device.zones().len());
@@ -584,7 +603,10 @@ fn get_control(reader: &mut Reader<'_>) -> Result<Control, WireError> {
     Ok(match reader.u8()? {
         0 => Control::Driven(get_lighting(reader)?),
         1 => Control::Unsupported,
-        2 => Control::Faulted(get_variant(reader, "fault")?),
+        2 => Control::Faulted {
+            fault: get_variant(reader, "fault")?,
+            lighting: get_lighting(reader)?,
+        },
         tag => {
             return Err(WireError::UnknownTag {
                 what: "control",
@@ -620,6 +642,12 @@ fn get_device(reader: &mut Reader<'_>, leds: &mut usize) -> Result<Device, WireE
     if get_some(reader, "place")? {
         device = device.with_place(get_point(reader)?);
     }
+    device.caveat = get_some(reader, "caveat")?
+        .then(|| reader.text_up_to(MAX_NOTE))
+        .transpose()?;
+    device.cause = get_some(reader, "cause")?
+        .then(|| reader.text_up_to(MAX_NOTE))
+        .transpose()?;
     for _ in 0..reader.count("zones", MAX_ZONES)? {
         let zone_name = reader.text()?;
         let label = get_some(reader, "label")?

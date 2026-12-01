@@ -305,7 +305,7 @@ fn lighting(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
             Some(Status::from(why)),
             Some(match why {
                 NotReady::NeedsSetup => "Enter its LED counts on the stage first.".to_owned(),
-                NotReady::Unsupported => not_driven(list, screen.pick()),
+                NotReady::Unsupported | NotReady::Faulted(_) => not_driven(list, screen.pick()),
             }),
         ),
         Readiness::NothingReady => (None, Some("No device is ready to light.".to_owned())),

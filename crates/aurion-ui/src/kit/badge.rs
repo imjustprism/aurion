@@ -23,6 +23,7 @@ pub(crate) const fn for_status(status: Status) -> Option<(Badge, &'static str)> 
         Status::Ready => None,
         Status::NeedsSetup => Some((Badge::Warn, "Needs setup")),
         Status::Unsupported => Some((Badge::Neutral, "Not supported yet")),
+        Status::Faulted(_) => Some((Badge::Warn, "Not driven")),
     }
 }
 

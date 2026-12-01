@@ -230,7 +230,7 @@ fn midpoint(from: Point<Pixels>, to: Point<Pixels>) -> Point<Pixels> {
 fn drawing(screen: &Lights, device: &Device, scale: f32) -> AnyElement {
     let shown = match device.status() {
         Status::Ready => Shown::Lit,
-        Status::Unsupported | Status::NeedsSetup => Shown::Outline,
+        Status::Unsupported | Status::NeedsSetup | Status::Faulted(_) => Shown::Outline,
     };
     let footprint = device.footprint();
     leds::painter(&screen.live, device, move |device, bounds, window, _| {

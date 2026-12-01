@@ -56,7 +56,9 @@ fn effects_line(target: Target, list: &DeviceList) -> String {
                 match device.status() {
                     Status::Ready => set_on(name),
                     Status::NeedsSetup => format!("{name} needs its LED counts before an effect"),
-                    Status::Unsupported => model::not_driven(device).unwrap_or_default(),
+                    Status::Unsupported | Status::Faulted(_) => {
+                        model::not_driven(device).unwrap_or_default()
+                    }
                 }
             },
         ),

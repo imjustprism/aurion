@@ -88,25 +88,29 @@ impl Link for Recording {
     }
 }
 
+/// Returns solid white at full brightness.
+fn white() -> Lighting {
+    Lighting {
+        params: EffectParams {
+            colour: Rgb8::new(255, 255, 255),
+            ..EffectParams::for_effect(EffectKind::Solid)
+        },
+        ..Lighting::of(EffectKind::Solid)
+    }
+}
+
 /// Returns the model of one card, one unit, lit solid white.
 ///
 /// # Panics
 ///
 /// Never: one device has no duplicate id.
 fn one_card() -> Arc<Model> {
-    let white = Lighting {
-        params: EffectParams {
-            colour: Rgb8::new(255, 255, 255),
-            ..EffectParams::for_effect(EffectKind::Solid)
-        },
-        ..Lighting::of(EffectKind::Solid)
-    };
     let card = Device::new(
         DeviceId::new(1),
         "Card".to_owned(),
         "Test".to_owned(),
         DeviceKind::Graphics,
-        Control::Driven(white),
+        Control::Driven(white()),
     )
     .with_reach(Reach::OneColourPer(Unit::Card))
     .with_zone(Zone::new("Card".to_owned(), Topology::Single));
@@ -255,7 +259,10 @@ fn a_lost_card_is_faulted_and_put_back() {
     let (_, list) = rig.model.snapshot();
     assert_eq!(
         list.get(DeviceId::new(1)).unwrap().control,
-        Control::Faulted(Fault::Lost)
+        Control::Faulted {
+            fault: Fault::Lost,
+            lighting: white(),
+        }
     );
 }
 
