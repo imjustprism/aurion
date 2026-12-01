@@ -8,7 +8,7 @@
 //! ring when its effect takes a colour. A light that is not ready shows its state instead
 //! ([`crate::pages::states`]).
 
-use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
+use aurion_core::{EffectKind, EffectParams, ParamId, RunAcross, VariantArray as _};
 use aurion_proto::{Device, DeviceList, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,7 +23,7 @@ use crate::icons::icon;
 use crate::kit::ink::{Ground, IconState, icon_colour, lit};
 use crate::kit::ring::ring;
 use crate::left::unit_dot;
-use crate::model::{self, Pick, Readiness, Shared, kind_icon};
+use crate::model::{self, Pick, Readiness, Shared, Together, kind_icon};
 use crate::pages::states;
 use crate::palette::{Fill, fill, pal};
 use crate::params;
@@ -268,7 +268,7 @@ impl ColourAt {
 /// Returns the control rows of the chosen `effect` with `params` under its name: the main
 /// colour's row first when it takes one and `at` sets it in a row.
 fn controls(
-    (effect, params, at): (EffectKind, &EffectParams, ColourAt),
+    (effect, params, at, run): (EffectKind, &EffectParams, ColourAt, Shared<RunAcross>),
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
@@ -282,7 +282,7 @@ fn controls(
         .flex()
         .flex_col()
         .children(colour)
-        .children(params::options((screen, effect, params), window, cx))
+        .children(params::options((screen, effect, params, run), window, cx))
 }
 
 /// Returns a unit's ring block: the ring, and beside it the effect's name and line, the
@@ -317,32 +317,40 @@ fn ring_block(
         )
 }
 
-/// Returns the column right of the effect list for `row`: `top` (the bars or the devices),
-/// then the chosen effect's name, line and rows, then brightness.
+/// Returns the column right of the effect list for `row` showing `shown`: `top` (the bars or
+/// the devices), then the chosen effect's name, line and rows, then brightness.
 fn detail(
-    (top, row): (Option<Div>, Row),
+    (top, row, shown): (Option<Div>, Row, &Together),
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Div {
-    let shown = screen.shown(cx);
     let chosen = match (shown.effect, shown.params) {
         (Shared::Same(effect), Shared::Same(params)) => Some((effect, params)),
         (Shared::None | Shared::Mixed | Shared::Same(_), _) => None,
     };
     let at = chosen.map_or(ColourAt::Row, |(effect, _)| ColourAt::of(row, effect));
-    let body = chosen.map(|(effect, params)| match at {
-        ColourAt::Ring => div()
-            .flex()
-            .flex_col()
-            .child(ring_block((effect, &params), screen, window, cx))
-            .child(controls((effect, &params, at), screen, window, cx)),
-        ColourAt::Row => div().flex().flex_col().child(about(effect, cx)).child(
-            div()
-                .mt(theme::SPACE_16)
-                .child(controls((effect, &params, at), screen, window, cx)),
-        ),
-    });
+    let body =
+        chosen.map(|(effect, params)| match at {
+            ColourAt::Ring => div()
+                .flex()
+                .flex_col()
+                .child(ring_block((effect, &params), screen, window, cx))
+                .child(controls(
+                    (effect, &params, at, shown.run),
+                    screen,
+                    window,
+                    cx,
+                )),
+            ColourAt::Row => div().flex().flex_col().child(about(effect, cx)).child(
+                div().mt(theme::SPACE_16).child(controls(
+                    (effect, &params, at, shown.run),
+                    screen,
+                    window,
+                    cx,
+                )),
+            ),
+        });
     let gap = match at {
         ColourAt::Ring => theme::SPACE_32,
         ColourAt::Row => theme::SPACE_16,
@@ -439,14 +447,15 @@ pub(crate) fn page(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
     }
     let row = shown_row(screen.row, list);
     let (title, sub, top) = titled(row, screen, cx);
-    let chosen = running(screen.shown(cx).effect);
+    let shown = screen.shown(cx);
+    let chosen = running(shown.effect);
     let (width, _) = centre::body(screen, window);
     editor(
         (
             head(title, Some(sub), screen, cx),
             (chosen, Lights::apply_effect),
         ),
-        detail((top, row), screen, window, cx),
+        detail((top, row, &shown), screen, window, cx),
         width,
         (screen, cx),
     )

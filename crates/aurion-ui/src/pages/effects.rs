@@ -37,10 +37,10 @@ fn shown(asked: Option<EffectKind>, shared: Shared<EffectKind>) -> EffectKind {
     })
 }
 
-/// Returns `effect` running live as a band of [`BAND_LEDS`] cells across the column, in the
-/// colour the ready devices share.
-fn band(effect: EffectKind, screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let colour = preview_colour(model::together(screen.model.read(cx)).colour);
+/// Returns `effect` running live as a band of [`BAND_LEDS`] cells across the column, in
+/// `colour`, the one the ready devices share.
+fn band(effect: EffectKind, colour: Shared<Rgb8>, screen: &Lights) -> impl IntoElement {
+    let colour = preview_colour(colour);
     let lighting = preview_lighting(effect, colour);
     live::preview_slot(&screen.live, lighting, |lighting, at, bounds, window| {
         let mut cells = [Rgb8::BLACK; BAND_LEDS];
@@ -146,7 +146,8 @@ pub(crate) fn page(
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> AnyElement {
-    let effect = shown(asked, model::together(screen.model.read(cx)).effect);
+    let all = model::together(screen.model.read(cx));
+    let effect = shown(asked, all.effect);
     let detail = div()
         .flex()
         .flex_col()
@@ -154,7 +155,7 @@ pub(crate) fn page(
             div()
                 .rounded(theme::RADIUS)
                 .overflow_hidden()
-                .child(band(effect, screen, cx)),
+                .child(band(effect, all.colour, screen)),
         )
         .child(div().mt(theme::SPACE_32).child(about(effect, cx)))
         .child(

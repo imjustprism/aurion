@@ -182,14 +182,13 @@ fn directions(run: Shared<RunAcross>) -> Vec<Direction> {
 /// Returns the select row that sets the direction, labelled as `spec` says.
 ///
 /// It offers every direction across the whole layout, and only Forward and Reverse along each
-/// device, where `chosen` shows as the way along a run it gives.
+/// device, `run` saying which the lights run across, where `chosen` shows as the way along a
+/// run it gives.
 fn direction(
-    spec: &ParamSpec,
-    chosen: Direction,
+    (spec, chosen, run): (&ParamSpec, Direction, Shared<RunAcross>),
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Div {
-    let run = screen.shown(cx).run;
     let offered = directions(run);
     let shown = if offered.contains(&chosen) {
         chosen
@@ -238,10 +237,10 @@ fn run_across(chosen: Shared<RunAcross>, screen: &Lights, cx: &Context<'_, Light
 }
 
 /// Returns the rows of `effect` with `params` after its main colour: every other colour, step
-/// and direction it declares, in its order, then what it runs across when where an LED sits
-/// changes it.
+/// and direction it declares, in its order, then what it runs across, `run`, when where an LED
+/// sits changes it.
 pub(crate) fn options(
-    (screen, effect, params): (&Lights, EffectKind, &EffectParams),
+    (screen, effect, params, run): (&Lights, EffectKind, &EffectParams, Shared<RunAcross>),
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Vec<Div> {
@@ -253,13 +252,13 @@ pub(crate) fn options(
                 let step = params.get(spec.id()).step()?;
                 steps((screen, spec, step), window, cx)
             }
-            Param::Direction(chosen) => Some(direction(spec, chosen, screen, cx)),
+            Param::Direction(chosen) => Some(direction((spec, chosen, run), screen, cx)),
             Param::Colour2(_) => other_colour((screen, spec, params), cx),
             Param::Colour(_) => None,
         })
         .collect();
     if effect.spatial() {
-        rows.push(run_across(screen.shown(cx).run, screen, cx));
+        rows.push(run_across(run, screen, cx));
     }
     rows
 }
