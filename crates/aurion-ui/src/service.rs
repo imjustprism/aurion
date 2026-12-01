@@ -210,6 +210,9 @@ impl Lights {
         };
         if first {
             self.expanded = several_zones(&devices);
+        } else {
+            let new = newly_seen(self.model.read(cx), &devices);
+            self.expanded.extend(new);
         }
         self.use_on = crate::lighting::kept_target(self.use_on, &devices);
         self.model.update(cx, |model, _| *model = devices);
@@ -249,11 +252,38 @@ pub(crate) fn several_zones(list: &DeviceList) -> HashSet<DeviceId> {
         .collect()
 }
 
+/// Returns the devices of `now` with several zones that `before` did not list, which start
+/// expanded as the first state's do, so a hub plugged in later shows its ports.
+pub(crate) fn newly_seen(before: &DeviceList, now: &DeviceList) -> HashSet<DeviceId> {
+    several_zones(now)
+        .into_iter()
+        .filter(|id| before.get(*id).is_none())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use aurion_proto::Target;
 
     use super::*;
+
+    /// Checks a hub that comes after the first state: it starts expanded and its ports show,
+    /// and a device already listed keeps how the user left it.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_hub_plugged_in_later_shows_its_ports() {
+        let empty = DeviceList::default();
+        let now = sample::devices().unwrap();
+        let hub = DeviceId::new(1);
+        let new = newly_seen(&empty, &now);
+        assert_eq!(new, HashSet::from([hub, DeviceId::new(2)]));
+        let hub_device = now.get(hub).unwrap();
+        assert!(crate::workspace::units_shown(hub_device, &new));
+        assert!(newly_seen(&now, &now).is_empty());
+    }
 
     /// Returns a linked end whose asks go to a queue the test holds.
     fn linked() -> (Service, mpsc::Receiver<Ask>) {
