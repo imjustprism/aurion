@@ -332,10 +332,8 @@ mod tests {
         assert_eq!(percent_words(100), "100%");
         assert_eq!(percent_words(7), "7%");
         let design = include_str!("../../../docs/design/ui.md");
-        assert!(design.contains(
-            r#"no space before the
-sign, as the boards write it: "80%""#
-        ));
+        assert!(design.contains("A percentage is written with no space"));
+        assert!(design.contains(r#""80%""#));
         let spaced = design
             .split(" %")
             .zip(design.split(" %").skip(1))
