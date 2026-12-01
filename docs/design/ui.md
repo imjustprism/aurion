@@ -12,8 +12,8 @@ the first direction's reasoning, kept as written for its research.
   no panel and no edge; beside it one rounded card (radius 12, solid in the theme's centre
   colour, inset 8 px at its right and bottom) shows one page. The window manager draws the
   window's corners and its 1 px edge: the app asks it for round corners and an edge in the
-  palette's `edge` tone (`material::round_window` through `aurion_hal::frame`, white at 7 %
-  over the frame on dark, black at 10 % on light). Its round corner is 8 px, not the boards'
+  palette's `edge` tone (`material::round_window` through `aurion_hal::frame`, white at 7%
+  over the frame on dark, black at 10% on light). Its round corner is 8 px, not the boards'
   14: a larger radius needs the app to draw its own shape on a window with square system
   corners, and the material's blur would still fill the square around it (section 9).
 - **Sidebar** (`left.rs`, 240 px): All lights; each device (its Lucide icon and name) with its
@@ -65,7 +65,7 @@ the first direction's reasoning, kept as written for its research.
   a 1 px edge, 32 px rows with the icon 12 px before the label and the key hint in the mono
   11/16 face, groups split by 8 px of space. The app menu, 264 px wide, opens under the app button: About,
   Settings; the theme switch, reduced animation; the command palette, the sidebar; Quit. The
-  command palette is 560 px wide, 120 px under the window's top, over a veil of black at 45 %.
+  command palette is 560 px wide, 120 px under the window's top, over a veil of black at 45%.
 - **Settings window** (760 x 480): its categories (Appearance, General, About, each with its Lucide icon)
   on the frame under the search field, and the chosen category's rows in a card under its
   title, 56 px each, the name over one short line in a 232 px column and the control after.
@@ -298,8 +298,8 @@ no hex value. Contrast ratios are WCAG 2.1 relative-luminance ratios, computed b
 
 A theme is a `Palette`: a base (dark or light) and colours by role. The active palette is app
 state; every view reads it through `pal(cx)` and nothing else. Controls and selections are not
-palette colours but fills over what they lie on (`palette::fill`): white at 5, 9 and 13 % on a
-dark theme, black at 4.5, 7.5 and 11 % on a light one, for a control, a selected row and a
+palette colours but fills over what they lie on (`palette::fill`): white at 5, 9 and 13% on a
+dark theme, black at 4.5, 7.5 and 11% on a light one, for a control, a selected row and a
 slider's track; so a selected sidebar row on the translucent frame and a selected effect on
 the card read alike, in every theme.
 
@@ -346,7 +346,9 @@ service), never anything else.
 ### 4.2 Type
 
 IBM Plex Sans (Regular and Medium) and IBM Plex Mono (Regular), bundled with `OFL.txt`;
-tabular digits everywhere, sentence case.
+tabular digits everywhere, sentence case. A percentage is written with no space before the
+sign, as the boards write it: "80%", in the window and in this document alike
+(`params::percent_words`).
 
 | Face | Family, weight, size/line | Colour | Use |
 | --- | --- | --- | --- |
@@ -372,7 +374,7 @@ tabular digits everywhere, sentence case.
   keep Lucide's own 2 unit stroke: GPUI rasterises an svg at twice its device size and draws
   it down (`SMOOTH_SVG_SCALE_FACTOR` in gpui-pre's `window.rs`), so the 1.5 stroke of the
   boards landed as 1 px lines on fractional pixels and smeared; at 2 units the line is 1.33 px
-  at 100 % and 2 whole device pixels at 150 %. Glyphs too detailed for 16 px give way to
+  at 100% and 2 whole device pixels at 150%. Glyphs too detailed for 16 px give way to
   simpler Lucide ones: `wind` for a fan hub, `cpu` for a motherboard, `monitor` for a graphics
   card, `waves-horizontal` for Effects; `lightbulb` for All lights, `layers` for Profiles,
   `settings`, `palette`, `sliders-horizontal` and `info` as drawn. Most files come from
@@ -400,9 +402,9 @@ Direction A at the top of this file. What follows is what that list leaves out.
 
 - **Window material.** Settings > Appearance has Window material (Opaque, Blurred,
   Transparent, Mica; default Blurred) and Transparency (Subtle, Default, Strong). See-through,
-  the frame is painted at 85, 75 or 65 % (`material::frame`), so the blurred desktop shows
-  through the sidebar and the titlebar; the card is solid. 65 % is the floor: over a white
-  desktop the frame's text keeps 5.3:1 there (11.1 and 7.7:1 at 85 and 75 %). An icon at rest
+  the frame is painted at 85, 75 or 65% (`material::frame`), so the blurred desktop shows
+  through the sidebar and the titlebar; the card is solid. 65% is the floor: over a white
+  desktop the frame's text keeps 5.3:1 there (11.1 and 7.7:1 at 85 and 75%). An icon at rest
   on the frame keeps 3:1 over that worst desktop by stepping from the icon grey toward the text
   colour only as far as it must (`material::glass_icon`: `#7E7E7E`, `#999999`, `#B7B7B7` on
   Dark; `#707070`, `#5F5F5F`, `#4B4B4B` on Light, whose worst desktop is black). The blur is
@@ -539,18 +541,18 @@ A reviewer rejects the build if any of these appear.
 
 Direction A shots are in `target/ui-shots/a-*.png` of the worktree that built it (ignored by
 git), taken of the window on the sample devices (`--samples`, a scratch `--config-dir`), at
-100 % display scale, Dark unless named: `a-all.png` (P2), `a-hub.png` (P1), `a-board.png`
+100% display scale, Dark unless named: `a-all.png` (P2), `a-hub.png` (P1), `a-board.png`
 (P4), `a-card.png` (unsupported card, the state P5's card takes with the samples),
 `a-effects.png` (P6), `a-profiles.png` (P7, no profiles saved),
 `a-empty.png` (`--no-devices`, P12's layout), `a-fold.png` (P14), `a-min.png` (P15,
-1040 x 680), `a-light.png` (P16), and the 300 % crops `a-zoom-sidebar.png` and
+1040 x 680), `a-light.png` (P16), and the 300% crops `a-zoom-sidebar.png` and
 `a-zoom-caption.png`. Earlier rounds' shots described a window that no longer exists.
 
 ## 9. Not verified
 
-- **150 % display scale.** The icons' and caption buttons' crispness was checked on
-  screenshots at 100 % only; 150 % is a Windows setting this session did not change. The
-  argument for 150 % is geometric (section 4.3).
+- **150% display scale.** The icons' and caption buttons' crispness was checked on
+  screenshots at 100% only; 150% is a Windows setting this session did not change. The
+  argument for 150% is geometric (section 4.3).
 - **Window corners and edge.** The boards draw a 14 px radius and a 1 px edge; the window's
   rounding and border are Windows 11's own (8 px), since gpui draws no window shape of its own.
 - **Pages reached by a click.** The palette, the app menu, the device menu and the profile

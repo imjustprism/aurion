@@ -66,8 +66,8 @@ palette! {
     field,
     /// Region dividers, and the 1 px edge of a floating layer.
     border,
-    /// The window's own 1 px edge, which the window manager draws: white at 7 % over the
-    /// frame on a dark theme, black at 10 % on a light one, as the design draws it.
+    /// The window's own 1 px edge, which the window manager draws: white at 7% over the
+    /// frame on a dark theme, black at 10% on a light one, as the design draws it.
     edge,
     /// A focused control's outline, and a field's outline while its value is fine.
     border_strong,
@@ -223,7 +223,7 @@ pub(crate) enum Fill {
 }
 
 /// Returns `fill` for `palette`: white over a dark theme, black over a light one, at the
-/// fill's share (5, 9 and 13 % on dark; 4.5, 7.5 and 11 % on light).
+/// fill's share (5, 9 and 13% on dark; 4.5, 7.5 and 11% on light).
 pub(crate) const fn fill(palette: &Palette, fill: Fill) -> Rgba {
     let (level, share) = match (palette.base, fill) {
         (Base::Dark, Fill::Control) => (1., 0.05),
@@ -735,8 +735,8 @@ mod tests {
 
     /// Checks the window's edge and the floating layers' edge, written out.
     ///
-    /// As the boards draw them: Dark's `#1E1E1E` white at 7 % over its frame and `#343434`
-    /// white at 10 % over a layer, Light's `#D8D8D6` and `#E6E6E6` black at 10 %.
+    /// As the boards draw them: Dark's `#1E1E1E` white at 7% over its frame and `#343434`
+    /// white at 10% over a layer, Light's `#D8D8D6` and `#E6E6E6` black at 10%.
     ///
     /// # Panics
     ///

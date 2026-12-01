@@ -2,7 +2,7 @@
 //!
 //! Every icon the app shows is a Lucide icon (ISC licence, `assets/icons/LICENSE`), its file
 //! kept as Lucide publishes it on its 24 unit grid with its 2 unit stroke, drawn at 16 px: a
-//! 1.33 px line at 100 % display scale, and exactly 2 device pixels on whole pixels at 150 %.
+//! 1.33 px line at 100% display scale, and exactly 2 device pixels on whole pixels at 150%.
 //! GPUI rasterises an icon at twice its device size and draws it down, so a thinner stroke on
 //! fractional pixels comes out as a grey smear; Lucide's own does not. Each is served under its
 //! [`IconName`]'s path, so that enum stays the one table of icons; an icon a component draws

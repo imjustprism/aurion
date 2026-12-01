@@ -321,7 +321,8 @@ mod tests {
         assert_eq!(directions(Shared::Mixed), along);
     }
 
-    /// Checks a percentage as its row writes it: the number and the sign, no space.
+    /// Checks a percentage as its row writes it: the number and the sign, no space, the rule
+    /// the design document states and itself keeps.
     ///
     /// # Panics
     ///
@@ -330,5 +331,16 @@ mod tests {
     fn percentages_are_written_as_the_design_does() {
         assert_eq!(percent_words(100), "100%");
         assert_eq!(percent_words(7), "7%");
+        let design = include_str!("../../../docs/design/ui.md");
+        assert!(design.contains(
+            r#"no space before the
+sign, as the boards write it: "80%""#
+        ));
+        let spaced = design
+            .split(" %")
+            .zip(design.split(" %").skip(1))
+            .filter(|(before, _)| before.ends_with(|last: char| last.is_ascii_digit()))
+            .count();
+        assert_eq!(spaced, 0);
     }
 }

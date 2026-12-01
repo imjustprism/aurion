@@ -485,8 +485,8 @@ mod tests {
         assert_eq!(columns(792.), (184., 32., 468.));
     }
 
-    /// Checks that a graphics card shows the brightness the lights hold: All lights at 40 %
-    /// dims the card too, and its page says 40 %, with no claim that it cannot change.
+    /// Checks that a graphics card shows the brightness the lights hold: All lights at 40%
+    /// dims the card too, and its page says 40%, with no claim that it cannot change.
     ///
     /// # Panics
     ///

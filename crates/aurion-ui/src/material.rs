@@ -98,7 +98,7 @@ impl Transparency {
 /// Returns the alpha, 0 to 1, the window's frame is painted at under `material`.
 ///
 /// Solid when opaque, else 85, 75 or 65 percent as `transparency` says, so the blurred desktop
-/// shows through the sidebar and the titlebar. 65 % is as far as it goes: past it the text on
+/// shows through the sidebar and the titlebar. 65% is as far as it goes: past it the text on
 /// the frame falls under 4.5:1 over a white desktop. The content card over it is solid.
 pub(crate) const fn frame(material: Material, transparency: Transparency) -> f32 {
     match (material, transparency) {
