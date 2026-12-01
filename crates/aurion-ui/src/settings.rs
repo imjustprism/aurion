@@ -40,12 +40,14 @@ use crate::service::{self, Link};
 use crate::theme::{self, Face};
 use crate::titlebar::{Caption, window_button};
 
-/// The window's size when it opens.
-const OPEN: (f32, f32) = (760., 480.);
-/// The smallest the window may be made.
-const LEAST: (f32, f32) = (600., 420.);
-/// The width of the column holding the search field and the categories.
-const SIDE: f32 = 192.;
+/// The window's size when it opens, where the display's work area has room for it: as large
+/// as Zed's settings window, on the owner's word over the boards' 760 x 480.
+const OPEN: (f32, f32) = (1000., 680.);
+/// The smallest the window may be made: the boards' first size.
+const LEAST: (f32, f32) = (760., 480.);
+/// The width of the column holding the search field and the categories, as the main
+/// window's sidebar.
+const SIDE: f32 = theme::SIDEBAR;
 /// The width of a setting's title and line, before its control.
 const TITLE_WIDTH: f32 = 232.;
 /// The width of the block of rows in the card.
@@ -318,7 +320,11 @@ fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
     {
         return;
     }
-    let (width, height) = OPEN;
+    let work = cx.primary_display().map(|display| {
+        let area = display.visible_bounds().size;
+        (f32::from(area.width), f32::from(area.height))
+    });
+    let (width, height) = opening_size(work);
     let (least_width, least_height) = LEAST;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -393,6 +399,19 @@ enum Search {
     Blank,
     /// It holds a query: the settings matching it show, from every category.
     Typed,
+}
+
+/// Returns the window's opening size in a display work area `work` wide and tall: [`OPEN`]
+/// where it fits, else the work area, never under [`LEAST`].
+fn opening_size(work: Option<(f32, f32)>) -> (f32, f32) {
+    let (width, height) = OPEN;
+    let (least_width, least_height) = LEAST;
+    work.map_or(OPEN, |(room_width, room_height)| {
+        (
+            width.min(room_width).max(least_width),
+            height.min(room_height).max(least_height),
+        )
+    })
 }
 
 /// Returns the column of the search field and the categories, the one shown chosen while
@@ -757,6 +776,21 @@ mod tests {
                 (category.name(), titles)
             })
             .collect()
+    }
+
+    /// Checks the window's opening size: 1000 x 680 where the work area has room, the work
+    /// area where it has less, and never under 760 x 480.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_window_opens_large_within_the_work_area() {
+        assert_eq!(opening_size(None), (1000., 680.));
+        assert_eq!(opening_size(Some((1920., 1040.))), (1000., 680.));
+        assert_eq!(opening_size(Some((900., 600.))), (900., 600.));
+        assert_eq!(opening_size(Some((640., 400.))), (760., 480.));
+        assert!((SIDE - 240.).abs() < f32::EPSILON);
     }
 
     /// Checks the rows shown with a blank search: the category's own, in order.

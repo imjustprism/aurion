@@ -66,7 +66,9 @@ the first direction's reasoning, kept as written for its research.
   11/16 face, groups split by 8 px of space. The app menu, 264 px wide, opens under the app button: About,
   Settings; the theme switch, reduced animation; the command palette, the sidebar; Quit. The
   command palette is 560 px wide, 120 px under the window's top, over a veil of black at 45%.
-- **Settings window** (760 x 480): its categories (Appearance, General, About, each with its Lucide icon)
+- **Settings window** (opens at 1000 x 680, as large as Zed's, clamped to the display's work
+  area; at least 760 x 480, the boards' size, which the owner overruled; its left column 240 px
+  as the main sidebar): its categories (Appearance, General, About, each with its Lucide icon)
   on the frame under the search field, and the chosen category's rows in a card under its
   title, 56 px each, the name over one short line in a 232 px column and the control after.
   About shows the ring banner, a 1 px full-width line in the `border` tone at its bottom edge
