@@ -4,8 +4,13 @@
 //! sidebar's toggle, a search field centred in the window that opens the command palette, and
 //! the window buttons.
 //!
-//! The window buttons are Windows caption areas, so the system moves, minimises, maximises and
-//! closes the window, and double-clicking the drag area maximises it.
+//! The parts sit side by side in [`PARTS`] order, so the drag area never lies under a button:
+//! gpui answers Windows' hit test with the first caption area in paint order that holds the
+//! pointer, so a drag area under the buttons would turn every press into a window move. The
+//! window buttons are Windows caption areas, so the system minimises, maximises (offering its
+//! snap layouts) and closes the window; double-clicking the drag area maximises it. The search
+//! field lies over the drag area and blocks the pointer from it, so a press there opens the
+//! palette instead of moving the window.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -158,6 +163,7 @@ fn search(glass: Ground, cx: &Context<'_, Lights>) -> impl IntoElement {
                 .bg(fill(pal(cx), Fill::Selected))
                 .text_color(icon_colour(pal(cx), glass, IconState::Hover))
         })
+        .occlude()
         .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.open_finder(win, cx)))
         .child(icon(IconName::Search, theme::ICON))
         .child(
@@ -228,20 +234,58 @@ pub(crate) fn window_button(caption: Caption, glass: Ground, cx: &App) -> impl I
         .child(glyph)
 }
 
-/// Returns the titlebar: the app's button and the sidebar's toggle at the left, the search
-/// field centred in the window, the window buttons at the right, and the drag area under them
-/// all.
+/// A part of the titlebar's row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// The app's button.
+    App,
+    /// The sidebar's toggle.
+    Sidebar,
+    /// The drag area, taking the room left.
+    Drag,
+    /// A window button.
+    Caption(Caption),
+}
+
+/// The titlebar's parts, left to right, each beside the next: the drag area between the
+/// buttons, never under them; the second window button maximises or restores.
+const PARTS: [Part; 6] = [
+    Part::App,
+    Part::Sidebar,
+    Part::Drag,
+    Part::Caption(Caption::Minimise),
+    Part::Caption(Caption::Maximise),
+    Part::Caption(Caption::Close),
+];
+
+/// Returns the element of `part`, the window maximised as `maximised` says.
+fn part(part: Part, (screen, maximised): (&Lights, bool), cx: &Context<'_, Lights>) -> AnyElement {
+    let glass = Ground::Glass(screen.frame_alpha());
+    match part {
+        Part::App => app_button(screen, cx).into_any_element(),
+        Part::Sidebar => sidebar_button(screen, cx).into_any_element(),
+        Part::Drag => div()
+            .id("drag")
+            .window_control_area(WindowControlArea::Drag)
+            .flex_1()
+            .h_full()
+            .into_any_element(),
+        Part::Caption(Caption::Maximise | Caption::Restore) if maximised => {
+            window_button(Caption::Restore, glass, cx).into_any_element()
+        }
+        Part::Caption(caption) => window_button(caption, glass, cx).into_any_element(),
+    }
+}
+
+/// Returns the titlebar: its [`PARTS`] side by side, and the search field centred in the
+/// window over the drag area.
 pub(crate) fn titlebar(
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
     let glass = Ground::Glass(screen.frame_alpha());
-    let size = if window.is_maximized() {
-        Caption::Restore
-    } else {
-        Caption::Maximise
-    };
+    let maximised = window.is_maximized();
     div()
         .relative()
         .flex()
@@ -251,19 +295,7 @@ pub(crate) fn titlebar(
         .w_full()
         .h(theme::TITLEBAR)
         .pl(theme::SPACE_8)
-        .child(
-            div()
-                .id("drag")
-                .window_control_area(WindowControlArea::Drag)
-                .absolute()
-                .inset_0(),
-        )
-        .child(app_button(screen, cx))
-        .child(sidebar_button(screen, cx))
-        .child(div().flex_1())
-        .child(window_button(Caption::Minimise, glass, cx))
-        .child(window_button(size, glass, cx))
-        .child(window_button(Caption::Close, glass, cx))
+        .children(PARTS.map(|each| part(each, (screen, maximised), cx)))
         .child(
             div()
                 .absolute()
@@ -282,6 +314,29 @@ pub(crate) fn titlebar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the titlebar's order: the buttons at the ends and the drag area once, between
+    /// them, so it lies under no button and every button acts instead of moving the window.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_drag_area_lies_between_the_buttons() {
+        let drags: Vec<usize> = PARTS
+            .iter()
+            .enumerate()
+            .filter(|(_, each)| **each == Part::Drag)
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(drags, [2]);
+        assert_eq!(PARTS[..2], [Part::App, Part::Sidebar]);
+        assert!(
+            PARTS[3..]
+                .iter()
+                .all(|each| matches!(each, Part::Caption(_)))
+        );
+    }
 
     /// Checks the app menu's groups: only real actions, the theme switch crossing to the other
     /// base, quitting last on its own.

@@ -66,7 +66,11 @@ the first direction's reasoning, kept as written for its research.
   About shows the ring banner, the mark, "Aurion" and the version, then the facts.
 - **Window buttons** are drawn as Windows 11 draws its own: 46 px wide and the titlebar's
   height, flush to the corner, 10 px glyphs from Segoe Fluent Icons (else Segoe MDL2 Assets;
-  found once at start, nothing bundled), close red with a white glyph under the pointer.
+  found once at start, nothing bundled), close red with a white glyph under the pointer. The
+  titlebar's parts sit side by side (`titlebar::PARTS`) with the drag area between the
+  buttons: gpui answers Windows' hit test with the first caption area in paint order that
+  holds the pointer, so a drag area under the buttons would make every press a window move.
+  The search field lies over the drag area and blocks the pointer from it.
 - **What left.** The inspector and its Details tab, the stage with its fan drawing (`hardware`,
   `rings`, `pages/stage`, `pages/fit` and the rings bench), the docks' resize handles, the
   rail, the profile select at the sidebar's foot, "Apply to" (copying one device's lighting to
