@@ -461,3 +461,29 @@ fn places_stay_inside_the_space() {
         Err(ProtoError::UnknownDevice(DeviceId::new(9)))
     );
 }
+
+/// Checks that a renewed device keeps its place and lighting and takes its new zones, and that
+/// an unknown id is refused.
+///
+/// # Panics
+///
+/// When the check fails.
+#[test]
+fn a_renewed_device_keeps_its_place_and_lighting() {
+    let mut list = DeviceList::new(vec![device(1, 10), device(2, 10)]).unwrap();
+    let place = list.get(DeviceId::new(1)).unwrap().place();
+    let lighting = list.get(DeviceId::new(1)).unwrap().lighting();
+    list.fault(DeviceId::new(1), Fault::NotOpened, String::new())
+        .unwrap();
+    let fresh = bare(1).with_zone(Zone::new("Card".to_owned(), Topology::Single));
+    list.renew(fresh).unwrap();
+    let renewed = list.get(DeviceId::new(1)).unwrap();
+    assert_eq!(renewed.place(), place);
+    assert_eq!(renewed.lighting(), lighting);
+    assert_eq!(renewed.status(), Status::Ready);
+    assert_eq!(renewed.zones().len(), 1);
+    assert_eq!(
+        list.renew(bare(9)),
+        Err(ProtoError::UnknownDevice(DeviceId::new(9)))
+    );
+}

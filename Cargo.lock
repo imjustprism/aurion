@@ -528,12 +528,12 @@ dependencies = [
 name = "aurion-service"
 version = "0.0.1"
 dependencies = [
- "anyhow",
  "aurion-core",
  "aurion-drivers",
  "aurion-engine",
  "aurion-hal",
  "aurion-proto",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

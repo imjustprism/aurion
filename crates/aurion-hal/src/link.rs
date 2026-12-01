@@ -120,10 +120,7 @@ impl<L: Link> Turn<'_, L> {
 /// [`HidError::List`] when the OS cannot list interfaces.
 pub fn find_hid(id: HidId) -> Result<Vec<HidInfo>, HidError> {
     let mut found = crate::enumerate()?.devices;
-    found.retain(|info| {
-        (info.vendor, info.product, info.usage_page, info.usage)
-            == (id.vendor, id.product, id.usage_page, id.usage)
-    });
+    found.retain(|info| info.is(id));
     Ok(found)
 }
 

@@ -1,11 +1,11 @@
-//! One device's I/O thread, which sends each frame's changes and puts its device back.
+//! One device's I/O thread, which starts its device, sends each frame's changes and puts the
+//! device back.
 //!
-//! It takes the newest frame from its mailbox and sends what changed; it puts the device back
-//! in its defined state when told to stop, when the device is lost, and when the service
-//! panics.
-//!
-//! The thread keeps its driver and link in a thread-local restorer as well, so a panic hook
-//! running on this thread can still put the device back.
+//! It waits out the driver's frame period first and only then takes the newest frame, so a
+//! frame never waits a period after it was taken. It puts the device back when told to stop,
+//! when the device is lost, when the start failed after a write, and when the service panics;
+//! the thread keeps its driver and link in a thread-local restorer too, so a panic hook running
+//! on this thread can still put the device back, or say that it could not.
 
 use std::cell::RefCell;
 use std::fmt::Display;
@@ -13,27 +13,23 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use aurion_drivers::{Driver, Encoder, UnitColours};
+use aurion_drivers::{Driver, Encoder, FrameError};
 use aurion_hal::link::{Link, Paced};
-use aurion_proto::{Device, DeviceId, Fault};
+use aurion_proto::{DeviceId, Fault};
 
-use crate::mailbox::{Mailbox, Take};
-use crate::model::Model;
-use crate::report;
+use crate::mailbox::{Ending, Mailbox, Take};
+use crate::{Core, Touched, Unstarted, report};
 
-/// Puts one thread's device back and records its thread as ended.
+/// Puts one thread's device back and records how its thread ended.
 type Restorer = Box<dyn FnMut()>;
-
-/// Opens, starts and drives one device on its own thread.
-type Opener = Box<dyn FnOnce(&Seat) + Send>;
 
 thread_local! {
     /// Puts this thread's device back, when this is a device thread; for the panic hook.
     static RESTORE: RefCell<Option<Restorer>> = const { RefCell::new(None) };
 }
 
-/// Puts this thread's device back if it has one and is not mid-transfer, then records its
-/// thread as ended; for the panic hook.
+/// Puts this thread's device back if it has one and is not mid-transfer, and records how its
+/// thread ended; for the panic hook.
 pub(crate) fn restore_here() {
     let restored = RESTORE.try_with(|slot| {
         if let Ok(mut held) = slot.try_borrow_mut()
@@ -47,31 +43,15 @@ pub(crate) fn restore_here() {
     }
 }
 
-/// A device found, and how its thread starts and drives it.
-pub(crate) struct Candidate {
-    /// The device as the service lists it.
-    pub(crate) device: Device,
-    /// Opens, starts and drives the device on its own thread.
-    pub(crate) open: Opener,
-}
-
-impl std::fmt::Debug for Candidate {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Candidate")
-            .field("device", &self.device)
-            .finish_non_exhaustive()
-    }
-}
-
-/// Where a device thread reports to: its device, the model, its mailbox and the start line.
+/// Where a device thread reports to: its device, the service, its mailbox and the start line.
 #[derive(Debug)]
 pub(crate) struct Seat {
     /// The device.
     pub(crate) id: DeviceId,
     /// The device's name, for messages.
     pub(crate) name: String,
-    /// The service's state, told of a fault.
-    pub(crate) model: Arc<Model>,
+    /// The service, told of a fault.
+    pub(crate) core: Arc<Core>,
     /// The frames for the device.
     pub(crate) mailbox: Arc<Mailbox>,
     /// Where the thread says it has started or failed to.
@@ -79,28 +59,21 @@ pub(crate) struct Seat {
 }
 
 impl Seat {
-    /// Says the device started and is ready for frames.
-    pub(crate) fn ready(&self) {
-        self.answer();
-    }
-
-    /// Says the device could not start for `fault`, because of `why`; its thread ends.
-    pub(crate) fn fail(&self, fault: Fault, why: &dyn Display) {
-        report(&format!("{}: {fault}: {why}", self.name));
-        self.model.fault(self.id, fault, why.to_string());
-        self.answer();
-        self.mailbox.finish();
-    }
-
-    /// Tells the start line this device has answered; the main thread may have stopped
-    /// listening, which changes nothing here.
+    /// Tells the start line this device has answered; the watchdog may have given up on it,
+    /// which changes nothing here.
     fn answer(&self) {
         if self.started.send(self.id).is_err() {
-            report(&format!(
-                "{}: started after the service gave up on it",
-                self.name
-            ));
+            report(&format!("{}: answered after the start wait", self.name));
         }
+    }
+
+    /// Says the device did not start, for `fault` because of `why`, before anything that
+    /// changes it was sent; its thread ends.
+    pub(crate) fn untouched(&self, fault: Fault, why: &dyn Display) {
+        report(&format!("{}: {fault}: {why}", self.name));
+        self.core.model.fault(self.id, fault, why.to_string());
+        self.answer();
+        self.mailbox.end(Ending::Untouched);
     }
 }
 
@@ -112,47 +85,30 @@ struct Driven<D: Driver, L> {
     link: Paced<L>,
 }
 
-/// Why a frame was not shown.
-enum Unshown<E> {
-    /// The frame does not fit the driver; a bug, reported once.
-    Refused(aurion_drivers::FrameError),
-    /// A transfer failed: the device is lost.
-    Lost(E),
-}
-
-impl<D: Driver, L: Link<Packet = D::Packet>> Driven<D, L> {
-    /// Sends what `frame` changes, and records it once every packet went.
-    ///
-    /// # Errors
-    ///
-    /// [`Unshown::Refused`] for a frame of the wrong size, [`Unshown::Lost`] for a failed
-    /// transfer.
-    fn show(&mut self, frame: &UnitColours) -> Result<(), Unshown<L::Error>> {
-        let Some(pending) = self.encoder.encode(frame).map_err(Unshown::Refused)? else {
-            return Ok(());
-        };
-        self.link
-            .send_frame(pending.packets())
-            .map_err(Unshown::Lost)?;
-        pending.commit();
-        Ok(())
-    }
-
-    /// Sends the packets that put the device back.
-    ///
-    /// # Errors
-    ///
-    /// The link's error for the first packet that failed.
-    fn restore(&mut self) -> Result<(), L::Error> {
-        let packets = self.encoder.restore();
-        self.link.send_frame(packets)
-    }
-}
-
-/// Drives the device of `seat` with `driver` over `link` until told to stop or the device is
-/// lost, then puts it back and ends the thread.
-pub(crate) fn drive<D, L>(seat: &Seat, driver: D, link: Paced<L>)
+impl<D: Driver, L: Link<Packet = D::Packet>> Driven<D, L>
 where
+    L::Error: Display,
+{
+    /// Sends the packets that put the device back; returns how that went.
+    fn restore(&mut self, name: &str) -> Ending {
+        let packets = self.encoder.restore();
+        match self.link.send_frame(packets) {
+            Ok(()) => Ending::PutBack,
+            Err(why) => {
+                report(&format!("{name}: putting it back failed: {why}"));
+                Ending::NotPutBack
+            }
+        }
+    }
+}
+
+/// Starts the device of `seat` over `link` with `start`, then drives it with `driver` until
+/// told to stop or the device is lost, and puts it back.
+pub(crate) fn drive<D, L>(
+    seat: &Seat,
+    (driver, link): (D, Paced<L>),
+    start: impl FnOnce(&mut Paced<L>) -> Result<(), Unstarted>,
+) where
     D: Driver + 'static,
     L: Link<Packet = D::Packet> + 'static,
     L::Error: Display,
@@ -165,31 +121,61 @@ where
     let (name, mailbox) = (seat.name.clone(), Arc::clone(&seat.mailbox));
     RESTORE.with_borrow_mut(|slot| {
         *slot = Some(Box::new(move || {
-            if let Ok(mut driven) = held.try_borrow_mut()
-                && let Err(why) = driven.restore()
-            {
-                report(&format!("{name}: putting it back failed: {why}"));
-            }
-            mailbox.finish();
+            let ending = held.try_borrow_mut().map_or_else(
+                |_| {
+                    report(&format!(
+                        "{name}: a panic came mid-transfer; it was not put back"
+                    ));
+                    Ending::NotPutBack
+                },
+                |mut driven| driven.restore(&name),
+            );
+            mailbox.end(ending);
         }));
     });
-    let lost = run(seat, &shared);
+    let started = shared
+        .try_borrow_mut()
+        .map_err(|_| Unstarted {
+            fault: Fault::NotOpened,
+            cause: "the device was in use on its own thread".to_owned(),
+            touched: Touched::Nothing,
+        })
+        .and_then(|mut driven| start(&mut driven.link));
+    let lost = match started {
+        Ok(()) => {
+            seat.answer();
+            run(seat, &shared)
+        }
+        Err(unstarted) => {
+            report(&format!(
+                "{}: {}: {}",
+                seat.name, unstarted.fault, unstarted.cause
+            ));
+            seat.core
+                .model
+                .fault(seat.id, unstarted.fault, unstarted.cause);
+            seat.answer();
+            if unstarted.touched == Touched::Nothing {
+                RESTORE.with_borrow_mut(|slot| *slot = None);
+                seat.mailbox.end(Ending::Untouched);
+                return;
+            }
+            None
+        }
+    };
     RESTORE.with_borrow_mut(|slot| *slot = None);
-    if let Ok(mut driven) = shared.try_borrow_mut()
-        && let Err(why) = driven.restore()
-    {
-        report(&format!("{}: putting it back failed: {why}", seat.name));
+    let ending = shared
+        .try_borrow_mut()
+        .map_or(Ending::NotPutBack, |mut driven| driven.restore(&seat.name));
+    if let Some(cause) = lost {
+        seat.core.model.fault(seat.id, Fault::Lost, cause);
     }
-    if lost {
-        seat.model
-            .fault(seat.id, Fault::Lost, "a transfer failed".to_owned());
-    }
-    seat.mailbox.finish();
+    seat.mailbox.end(ending);
 }
 
-/// Shows each frame the mailbox gives until a stop or a lost device; returns whether the
-/// device was lost.
-fn run<D, L>(seat: &Seat, driven: &RefCell<Driven<D, L>>) -> bool
+/// Shows each frame the mailbox gives, a frame period apart, until a stop or a lost device;
+/// returns the cause when the device was lost.
+fn run<D, L>(seat: &Seat, driven: &RefCell<Driven<D, L>>) -> Option<String>
 where
     D: Driver,
     L: Link<Packet = D::Packet>,
@@ -197,23 +183,33 @@ where
 {
     let mut refused = false;
     loop {
+        let Ok(mut held) = driven.try_borrow_mut() else {
+            return None;
+        };
+        let Driven { encoder, link } = &mut *held;
+        let turn = link.turn();
         let frame = match seat.mailbox.take() {
-            Take::Stop => return false,
+            Take::Stop => return None,
             Take::Frame(frame) => frame,
         };
-        let Ok(mut held) = driven.try_borrow_mut() else {
-            return false;
-        };
-        match held.show(&frame) {
-            Err(Unshown::Lost(why)) => {
-                report(&format!("{}: {}: {why}", seat.name, Fault::Lost));
-                return true;
-            }
-            Err(Unshown::Refused(why)) if !refused => {
-                refused = true;
-                report(&format!("{}: a frame was not sent: {why}", seat.name));
-            }
-            Ok(()) | Err(Unshown::Refused(_)) => {}
+        match encoder.encode(&frame) {
+            Ok(None) => {}
+            Ok(Some(pending)) => match turn.send(pending.packets()) {
+                Ok(()) => pending.commit(),
+                Err(why) => {
+                    report(&format!("{}: {}: {why}", seat.name, Fault::Lost));
+                    return Some(why.to_string());
+                }
+            },
+            Err(why) => refuse(seat, why, &mut refused),
         }
+    }
+}
+
+/// Reports once that a frame did not fit the driver.
+fn refuse(seat: &Seat, why: FrameError, refused: &mut bool) {
+    if !*refused {
+        *refused = true;
+        report(&format!("{}: a frame was not sent: {why}", seat.name));
     }
 }

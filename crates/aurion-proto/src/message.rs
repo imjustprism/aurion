@@ -126,18 +126,24 @@ impl Request {
     }
 }
 
+/// Returns the frame of a [`Reply::State`] of `devices` at `version`, without a copy of the
+/// list.
+#[must_use]
+pub fn state_frame(version: StateVersion, devices: &DeviceList) -> Vec<u8> {
+    let mut writer = Writer::new(1);
+    writer.u64(version.0);
+    put_list(&mut writer, devices);
+    writer.u8(END);
+    writer.finish()
+}
+
 impl Reply {
     /// Returns the reply as a frame for [`crate::wire::write_frame`].
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = match self {
             Self::Welcome => Writer::new(0),
-            Self::State { version, devices } => {
-                let mut writer = Writer::new(1);
-                writer.u64(version.0);
-                put_list(&mut writer, devices);
-                writer
-            }
+            Self::State { version, devices } => return state_frame(*version, devices),
             Self::Applied { version } => {
                 let mut writer = Writer::new(2);
                 writer.u64(version.0);

@@ -2,8 +2,8 @@
 //!
 //! The engine puts the newest frame in; a frame not yet taken is replaced, never queued, so a
 //! slow device drops frames and never slows the engine or another device. A stop wins over any
-//! frame. The I/O thread says when it has finished, after putting its device back. The lock is
-//! held only to move a frame in or out, never across a transfer.
+//! frame. The I/O thread says how it ended: device put back, never touched, or not put back.
+//! The lock is held only to move a frame in or out, never across a transfer.
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -23,16 +23,27 @@ pub(crate) enum Take {
     Stop,
 }
 
+/// How a device's thread ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ending {
+    /// The device was put back in its defined state.
+    PutBack,
+    /// Nothing that changes the device was ever sent, so it needs no putting back.
+    Untouched,
+    /// The device was changed and could not be put back.
+    NotPutBack,
+}
+
 /// Where the I/O thread is in its life.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Life {
-    /// It shows frames.
+    /// It starts or shows frames.
     #[default]
     Driving,
     /// It was told to put its device back and end.
     Stopping,
-    /// It has ended, its device put back or given up.
-    Ended,
+    /// It has ended, as said.
+    Ended(Ending),
 }
 
 /// What the slot holds.
@@ -99,20 +110,32 @@ impl Mailbox {
         self.slot().frame.is_some()
     }
 
-    /// Records that the I/O thread has ended.
-    pub(crate) fn finish(&self) {
-        self.slot().life = Life::Ended;
+    /// Records how the I/O thread ended; the first word stands.
+    pub(crate) fn end(&self, ending: Ending) {
+        let mut slot = self.slot();
+        if !matches!(slot.life, Life::Ended(_)) {
+            slot.life = Life::Ended(ending);
+        }
+        drop(slot);
         self.ring.notify_all();
     }
 
-    /// Waits up to `wait` for the I/O thread to end; returns whether it did.
-    pub(crate) fn wait_finished(&self, wait: Duration) -> bool {
+    /// Returns whether the I/O thread has ended, however.
+    pub(crate) fn ended(&self) -> bool {
+        matches!(self.slot().life, Life::Ended(_))
+    }
+
+    /// Waits up to `wait` for the I/O thread to end; returns how, or `None` while it runs.
+    pub(crate) fn wait_end(&self, wait: Duration) -> Option<Ending> {
         let slot = self.slot();
         let (slot, _) = self
             .ring
-            .wait_timeout_while(slot, wait, |slot| slot.life != Life::Ended)
+            .wait_timeout_while(slot, wait, |slot| !matches!(slot.life, Life::Ended(_)))
             .unwrap_or_else(PoisonError::into_inner);
-        slot.life == Life::Ended
+        match slot.life {
+            Life::Ended(ending) => Some(ending),
+            Life::Driving | Life::Stopping => None,
+        }
     }
 }
 
@@ -150,7 +173,8 @@ mod tests {
         assert_eq!(mailbox.take(), Take::Stop);
     }
 
-    /// Checks that a waiting thread wakes for a frame, and that the end is seen in time.
+    /// Checks that a waiting thread wakes for a frame, that its end is seen in time, and that
+    /// the first word on how it ended stands.
     ///
     /// # Panics
     ///
@@ -161,12 +185,18 @@ mod tests {
         let held = Arc::clone(&mailbox);
         let thread = std::thread::spawn(move || {
             let taken = held.take();
-            held.finish();
+            held.end(Ending::NotPutBack);
             taken
         });
-        assert!(!mailbox.wait_finished(Duration::from_millis(10)));
+        assert_eq!(mailbox.wait_end(Duration::from_millis(10)), None);
         mailbox.publish(one(9));
-        assert!(mailbox.wait_finished(Duration::from_secs(5)));
+        assert_eq!(
+            mailbox.wait_end(Duration::from_secs(5)),
+            Some(Ending::NotPutBack)
+        );
+        mailbox.end(Ending::PutBack);
+        assert_eq!(mailbox.wait_end(Duration::ZERO), Some(Ending::NotPutBack));
+        assert!(mailbox.ended());
         assert_eq!(thread.join().unwrap(), Take::Frame(one(9)));
     }
 }

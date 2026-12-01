@@ -7,7 +7,7 @@
 use std::fmt;
 use std::io;
 
-use aurion_core::{ProductId, ReportKind, Usage, UsagePage, VendorId};
+use aurion_core::{HidId, ProductId, ReportKind, Usage, UsagePage, VendorId};
 use thiserror::Error;
 
 #[cfg(windows)]
@@ -123,6 +123,15 @@ pub struct HidInfo {
     pub lengths: ReportLengths,
     /// Product string, when the device answers with one.
     pub product_name: Option<String>,
+}
+
+impl HidInfo {
+    /// Returns whether this interface is the collection `id` names.
+    #[must_use]
+    pub fn is(&self, id: HidId) -> bool {
+        (self.vendor, self.product, self.usage_page, self.usage)
+            == (id.vendor, id.product, id.usage_page, id.usage)
+    }
 }
 
 /// The HID interfaces found, and the ones that could not be queried.

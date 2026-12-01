@@ -52,6 +52,10 @@ pub const PACING: Pacing = Pacing {
 /// The ARGB headers of the owner's board (OpenRGB layout `it5711_10`), the ones the static
 /// effect was confirmed on; Aurion lights each one colour.
 pub const BOARD_HEADERS: [Header; 3] = [Header::Dled1, Header::Dled2, Header::Dled3];
+/// The name the owner's controller gives in its info reply (`aurion-probe fusion-info`,
+/// 2026-11-29): the one controller whose headers [`BOARD_HEADERS`] are known; any other is
+/// not given headers.
+pub const OWNER_CONTROLLER: &str = "IT5711-GIGABYTE V1.0.19.6";
 /// What every header shows when the board is put back: lights off, as the static effect.
 pub const RESTORE: Rgb8 = Rgb8::BLACK;
 
@@ -262,6 +266,17 @@ impl Header {
             Self::Dled2 => ZoneMask(0x0000_0040),
             Self::Dled3 => ZoneMask(0x0000_0080),
             Self::Dled4 => ZoneMask(0x0000_0100),
+        }
+    }
+
+    /// Returns the name printed beside the header on the board, such as `D_LED1`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dled1 => "D_LED1",
+            Self::Dled2 => "D_LED2",
+            Self::Dled3 => "D_LED3",
+            Self::Dled4 => "D_LED4",
         }
     }
 

@@ -14,7 +14,7 @@ pub mod wire;
 
 pub use codec::MAX_LEDS;
 pub use command::{Change, Command, CommandError, Target, Was};
-pub use message::{Refusal, Reply, Request, StateVersion};
+pub use message::{Refusal, Reply, Request, StateVersion, state_frame};
 
 use aurion_core::layout::{self, RoomSize};
 pub use aurion_core::{Brightness, DeviceId, FanCount, LedCount, Lighting, StripLength, Topology};
@@ -739,6 +739,35 @@ impl DeviceList {
         device.control = Control::Driven(lighting);
         device.cause = None;
         Ok(true)
+    }
+
+    /// Puts `device` in place of the device with its id, keeping that device's place and the
+    /// lighting it was asked to show; its zones, names and control come from `device`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::UnknownDevice`] when the list has no device of its id,
+    /// [`ProtoError::TooManyZones`] past [`MAX_ZONES`]; the list is then unchanged.
+    pub fn renew(&mut self, mut device: Device) -> Result<(), ProtoError> {
+        if device.zones.len() > MAX_ZONES {
+            return Err(ProtoError::TooManyZones {
+                device: device.id,
+                count: device.zones.len(),
+            });
+        }
+        let old = self.found_mut(device.id)?;
+        if let (Control::Driven(fresh), Some(kept)) = (&mut device.control, old.lighting()) {
+            *fresh = kept;
+        }
+        device.place = old.place;
+        *old = device;
+        let space = layout::space_for(self.devices.iter().map(Device::footprint));
+        self.space = space;
+        for each in &mut self.devices {
+            let size = each.footprint();
+            each.place = each.place.map(|at| layout::clamp(at, size, space));
+        }
+        Ok(())
     }
 
     /// Adds `device` after the others, at the first free place when it has none.

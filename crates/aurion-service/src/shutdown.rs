@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use aurion_hal::pacing::Stopwatch;
 
-use crate::mailbox::Mailbox;
+use crate::fleet::Fleet;
+use crate::mailbox::Ending;
 use crate::{device, report};
 
 /// How long a panic waits for every device to be put back before the process ends.
@@ -33,17 +34,17 @@ pub(crate) struct Shutdown {
     phase: Mutex<Phase>,
     /// Rung when the phase moves.
     bell: Condvar,
-    /// Every device thread's mailbox.
-    mailboxes: Vec<Arc<Mailbox>>,
+    /// Every device thread, as started so far.
+    fleet: Arc<Fleet>,
 }
 
 impl Shutdown {
-    /// Returns a stop over the device threads of `mailboxes`.
-    pub(crate) fn new(mailboxes: Vec<Arc<Mailbox>>) -> Self {
+    /// Returns a stop over the device threads of `fleet`.
+    pub(crate) fn new(fleet: Arc<Fleet>) -> Self {
         Self {
             phase: Mutex::new(Phase::Running),
             bell: Condvar::new(),
-            mailboxes,
+            fleet,
         }
     }
 
@@ -96,15 +97,21 @@ impl Shutdown {
     }
 
     /// Tells every device thread to put its device back and end, then waits up to `wait` in
-    /// all for them; returns how many had not ended.
+    /// all for them; returns how many devices were changed and not put back, or had not ended.
     pub(crate) fn stop_devices(&self, wait: Duration) -> usize {
-        for mailbox in &self.mailboxes {
+        let mailboxes = self.fleet.mailboxes();
+        for mailbox in &mailboxes {
             mailbox.stop();
         }
         let clock = Stopwatch::start();
-        self.mailboxes
+        mailboxes
             .iter()
-            .filter(|mailbox| !mailbox.wait_finished(wait.saturating_sub(clock.elapsed())))
+            .filter(
+                |mailbox| match mailbox.wait_end(wait.saturating_sub(clock.elapsed())) {
+                    Some(Ending::PutBack | Ending::Untouched) => false,
+                    Some(Ending::NotPutBack) | None => true,
+                },
+            )
             .count()
     }
 }
