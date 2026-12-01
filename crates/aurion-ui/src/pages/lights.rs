@@ -9,7 +9,7 @@
 //! ([`crate::pages::states`]).
 
 use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
-use aurion_proto::{Device, Status};
+use aurion_proto::{Device, DeviceList, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -245,16 +245,39 @@ fn devices(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         }))
 }
 
+/// Where the detail column sets the chosen effect's main colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ColourAt {
+    /// In a colour row among the controls, or nowhere when the effect takes none.
+    Row,
+    /// On the ring at the head of a unit's column.
+    Ring,
+}
+
+impl ColourAt {
+    /// Returns where the column for `row` sets the main colour of `effect`: on the ring for a
+    /// unit whose effect takes one, in a row otherwise.
+    fn of(row: Row, effect: EffectKind) -> Self {
+        match row {
+            Row::Zone(..) if effect.uses(ParamId::Colour) => Self::Ring,
+            Row::All | Row::Device(_) | Row::Zone(..) => Self::Row,
+        }
+    }
+}
+
 /// Returns the control rows of the chosen `effect` with `params` under its name: the main
-/// colour's row first when it takes one, unless `ringed` shows it with the ring already.
+/// colour's row first when it takes one and `at` sets it in a row.
 fn controls(
-    (effect, params, ringed): (EffectKind, &EffectParams, bool),
+    (effect, params, at): (EffectKind, &EffectParams, ColourAt),
     screen: &Lights,
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> Div {
-    let colour = (effect.uses(ParamId::Colour) && !ringed)
-        .then(|| params::colour_row((screen, params.colour), window, cx));
+    let colour = match at {
+        ColourAt::Row => effect.uses(ParamId::Colour),
+        ColourAt::Ring => false,
+    }
+    .then(|| params::colour_row((screen, params.colour), window, cx));
     div()
         .flex()
         .flex_col()
@@ -294,55 +317,66 @@ fn ring_block(
         )
 }
 
-/// Returns the column right of the effect list: `top` (the bars or the devices), then the
-/// chosen effect's name, line and rows, then brightness.
-fn detail(top: Option<Div>, screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
+/// Returns the column right of the effect list for `row`: `top` (the bars or the devices),
+/// then the chosen effect's name, line and rows, then brightness.
+fn detail(
+    (top, row): (Option<Div>, Row),
+    screen: &Lights,
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
     let shown = screen.shown(cx);
     let chosen = match (shown.effect, shown.params) {
         (Shared::Same(effect), Shared::Same(params)) => Some((effect, params)),
         (Shared::None | Shared::Mixed | Shared::Same(_), _) => None,
     };
-    let unit = matches!(screen.row, Row::Zone(..));
-    let ringed = unit && chosen.is_some_and(|(effect, _)| effect.uses(ParamId::Colour));
-    let head = chosen.map(|(effect, params)| {
-        if ringed {
-            ring_block((effect, &params), screen, window, cx)
-        } else {
-            div().flex().flex_col().child(about(effect, cx)).child(
-                div().mt(theme::SPACE_16).child(controls(
-                    (effect, &params, false),
-                    screen,
-                    window,
-                    cx,
-                )),
-            )
-        }
+    let at = chosen.map_or(ColourAt::Row, |(effect, _)| ColourAt::of(row, effect));
+    let body = chosen.map(|(effect, params)| match at {
+        ColourAt::Ring => div()
+            .flex()
+            .flex_col()
+            .child(ring_block((effect, &params), screen, window, cx))
+            .child(controls((effect, &params, at), screen, window, cx)),
+        ColourAt::Row => div().flex().flex_col().child(about(effect, cx)).child(
+            div()
+                .mt(theme::SPACE_16)
+                .child(controls((effect, &params, at), screen, window, cx)),
+        ),
     });
-    let ringed_rows = chosen
-        .filter(|_| ringed)
-        .map(|(effect, params)| controls((effect, &params, true), screen, window, cx));
+    let gap = match at {
+        ColourAt::Ring => theme::SPACE_32,
+        ColourAt::Row => theme::SPACE_16,
+    };
     div()
         .flex()
         .flex_col()
         .children(top.map(|top| top.mb(theme::SPACE_32)))
-        .children(head)
-        .children(ringed_rows)
+        .children(body)
         .child(
             div()
-                .mt(if ringed {
-                    theme::SPACE_32
-                } else {
-                    theme::SPACE_16
-                })
+                .mt(gap)
                 .child(params::brightness((screen, shown.brightness), window, cx)),
         )
 }
 
-/// Returns the title, the line under it and the top of the controls' column for the selected
-/// row: All lights with its devices, a device with its bars, a unit with its device's name.
-fn titled(screen: &Lights, cx: &Context<'_, Lights>) -> (String, String, Option<Div>) {
+/// Returns the row the page shows for the selected `row`: a unit `list` no longer holds falls
+/// back to its device, and a device it no longer holds to All lights.
+fn shown_row(row: Row, list: &DeviceList) -> Row {
+    match row {
+        Row::All => Row::All,
+        Row::Device(id) => list.get(id).map_or(Row::All, |_| row),
+        Row::Zone(id, index) => list.get(id).map_or(Row::All, |device| {
+            device.zones().get(index).map_or(Row::Device(id), |_| row)
+        }),
+    }
+}
+
+/// Returns the title, the line under it and the top of the controls' column for `row`, as
+/// [`shown_row`] gives it: All lights with its devices, a device with its bars, a unit with its
+/// device's name.
+fn titled(row: Row, screen: &Lights, cx: &Context<'_, Lights>) -> (String, String, Option<Div>) {
     let list = screen.model.read(cx);
-    match screen.row {
+    match row {
         Row::All => (
             "All lights".to_owned(),
             model::counted(list.devices().len(), "device", "devices"),
@@ -403,7 +437,8 @@ pub(crate) fn page(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
         Readiness::NothingReady => return states::none_ready(screen, cx),
         Readiness::Ready | Readiness::NotReady => {}
     }
-    let (title, sub, top) = titled(screen, cx);
+    let row = shown_row(screen.row, list);
+    let (title, sub, top) = titled(row, screen, cx);
     let chosen = running(screen.shown(cx).effect);
     let (width, _) = centre::body(screen, window);
     editor(
@@ -411,7 +446,7 @@ pub(crate) fn page(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
             head(title, Some(sub), screen, cx),
             (chosen, Lights::apply_effect),
         ),
-        detail(top, screen, window, cx),
+        detail((top, row), screen, window, cx),
         width,
         (screen, cx),
     )
@@ -461,6 +496,59 @@ mod tests {
         let shown = crate::lighting::shown_of(&list, Pick::Device(DeviceId::new(3)));
         assert_eq!(shown.brightness, Shared::Same(forty));
         assert_eq!(params::brightness_words(shown.brightness), "40%");
+    }
+
+    /// Checks the row the page shows: a unit past its device's last falls back to the device,
+    /// a device the list no longer holds to All lights, and rows it holds stay.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_missing_unit_shows_its_device() {
+        use aurion_proto::{Control, DeviceId, DeviceKind, Lighting, Topology, Zone};
+        let hub = Device::new(
+            DeviceId::new(7),
+            "UNI HUB SL-Infinity".to_owned(),
+            "Lian Li".to_owned(),
+            DeviceKind::FanHub,
+            Control::Driven(Lighting::of(EffectKind::Solid)),
+        )
+        .with_zone(Zone::new("Fan 1".to_owned(), Topology::Single))
+        .with_zone(Zone::new("Fan 2".to_owned(), Topology::Single));
+        let list = DeviceList::new(vec![hub]).unwrap();
+        let id = DeviceId::new(7);
+        assert_eq!(shown_row(Row::Zone(id, 1), &list), Row::Zone(id, 1));
+        assert_eq!(shown_row(Row::Zone(id, 2), &list), Row::Device(id));
+        assert_eq!(shown_row(Row::Device(id), &list), Row::Device(id));
+        let gone = DeviceId::new(9);
+        assert_eq!(shown_row(Row::Zone(gone, 0), &list), Row::All);
+        assert_eq!(shown_row(Row::Device(gone), &list), Row::All);
+        assert_eq!(shown_row(Row::All, &list), Row::All);
+    }
+
+    /// Checks where the main colour is set: on the ring for a unit whose effect takes one, in
+    /// a row for a unit whose effect takes none and for a device or All lights.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_a_unit_with_a_colour_gets_the_ring() {
+        let id = aurion_proto::DeviceId::new(2);
+        assert_eq!(
+            ColourAt::of(Row::Zone(id, 0), EffectKind::Solid),
+            ColourAt::Ring
+        );
+        assert_eq!(
+            ColourAt::of(Row::Zone(id, 0), EffectKind::Rainbow),
+            ColourAt::Row
+        );
+        assert_eq!(
+            ColourAt::of(Row::Device(id), EffectKind::Solid),
+            ColourAt::Row
+        );
+        assert_eq!(ColourAt::of(Row::All, EffectKind::Solid), ColourAt::Row);
     }
 
     /// Checks what All lights says of a device not driven now: why, in the fault's words,
