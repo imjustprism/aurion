@@ -565,6 +565,38 @@ mod tests {
     use super::*;
     use crate::files::tests::scratch;
 
+    /// Returns `fill` as it is drawn over `surface`.
+    fn drawn(palette: &Palette, fill: Fill, surface: Rgba) -> Rgba {
+        let tint = super::fill(palette, fill);
+        let blend = |top: f32, under: f32| (top - under).mul_add(tint.a, under);
+        Rgba {
+            r: blend(tint.r, surface.r),
+            g: blend(tint.g, surface.g),
+            b: blend(tint.b, surface.b),
+            a: 1.,
+        }
+    }
+
+    /// Checks the fills as drawn, written out.
+    ///
+    /// Dark's selected fill over its card is `#2A2A2A` and its second text reads 5.69:1 on
+    /// it; Light's over white is `#EBEBEB` and its second text reads 5.61:1.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn text_reads_on_the_fills_drawn() {
+        let dark = colour::from_rgba(drawn(&DARK, Fill::Selected, DARK.center));
+        assert_eq!(dark, Rgb8::new(0x2A, 0x2A, 0x2A));
+        let ratio = contrast(colour::from_rgba(DARK.text_2), dark);
+        assert!((ratio - 5.69).abs() < 0.02, "{ratio}");
+        let light = colour::from_rgba(drawn(&LIGHT, Fill::Selected, LIGHT.center));
+        assert_eq!(light, Rgb8::new(0xEB, 0xEB, 0xEB));
+        let on_light = contrast(colour::from_rgba(LIGHT.text_2), light);
+        assert!((on_light - 5.61).abs() < 0.02, "{on_light}");
+    }
+
     /// The text and surface pairs the views draw, each needing 4.5:1.
     fn text_pairs(palette: &Palette) -> Vec<(&'static str, Rgba, Rgba)> {
         let mut pairs = Vec::new();
@@ -572,8 +604,24 @@ mod tests {
             ("center", palette.center),
             ("panel", palette.panel),
             ("elevated", palette.elevated),
-            ("selected", palette.selected),
             ("field", palette.field),
+            (
+                "control on card",
+                drawn(palette, Fill::Control, palette.center),
+            ),
+            (
+                "selected on card",
+                drawn(palette, Fill::Selected, palette.center),
+            ),
+            (
+                "selected on layer",
+                drawn(palette, Fill::Selected, palette.panel),
+            ),
+            (
+                "selected on frame",
+                drawn(palette, Fill::Selected, palette.window),
+            ),
+            ("track on card", drawn(palette, Fill::Track, palette.center)),
         ] {
             pairs.push((surface_name, palette.text, surface));
             pairs.push((surface_name, palette.text_2, surface));
