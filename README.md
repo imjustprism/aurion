@@ -59,4 +59,4 @@ Aurion is developed in the open and help is welcome: drivers for the parts you o
 
 ## Licence
 
-Not chosen yet. Until a licence file lands in this repository, no licence is granted.
+Aurion is free software under the [GNU General Public License, version 3 or later](LICENSE). Bundled fonts and icons keep their own licences, named beside them.

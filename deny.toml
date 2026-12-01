@@ -18,8 +18,8 @@ ignore = []
 
 [licenses]
 version = 2
-# Permissive licences only for dependencies, so Aurion's own licence stays a
-# free choice. A copyleft dependency needs a decision logged in the plan first.
+# Aurion is GPL-3.0-or-later. Dependencies stay permissive, so nothing they ask
+# conflicts with it; a copyleft dependency needs a decision logged in the plan first.
 allow = [
   "MIT",
   "Apache-2.0",
