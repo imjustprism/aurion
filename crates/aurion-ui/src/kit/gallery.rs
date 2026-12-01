@@ -17,7 +17,7 @@ use crate::kit::input::{Script, text_input};
 use crate::kit::kbd::kbd;
 use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
-use crate::kit::row::{list_row, row_content, row_icon, row_name};
+use crate::kit::row::{Response, list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, select};
@@ -183,7 +183,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 .child(badge(Badge::Code, "D_LED1", cx))
         };
         list_row(
-            (&ElementId::Name(key.into()), depth),
+            (&ElementId::Name(key.into()), depth, Response::Fade),
             chosen,
             content,
             screen,

@@ -53,7 +53,7 @@ pub(crate) enum End {
 
 impl End {
     /// Returns the level of this end.
-    const fn level(self) -> f32 {
+    pub(crate) const fn level(self) -> f32 {
         match self {
             Self::Low => 0.,
             Self::High => 1.,

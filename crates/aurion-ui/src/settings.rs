@@ -26,7 +26,7 @@ use crate::fade::Surface;
 use crate::icons::icon;
 use crate::kit::ink::{Ground, icon_ink_on};
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::row::{list_row, row_content, row_name};
+use crate::kit::row::{Response, list_row, row_content, row_name};
 use crate::kit::select::SelectState;
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
@@ -423,7 +423,7 @@ fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Light
                 )
                 .child(row_name(category.name(), level, cx))
         };
-        list_row((&key, 0), chosen, content, screen, cx).on_click(cx.listener(
+        list_row((&key, 0, Response::Fade), chosen, content, screen, cx).on_click(cx.listener(
             move |this, _: &ClickEvent, _, cx| {
                 this.settings.turn_to(category);
                 cx.notify();

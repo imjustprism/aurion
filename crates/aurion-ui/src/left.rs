@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::ink::{Ground, IconState, icon_colour, icon_ink_on};
-use crate::kit::row::{list_row, row_content};
+use crate::kit::row::{Response, list_row, row_content};
 use crate::kit::swatch::colour_dot;
 use crate::leds;
 use crate::model::{self, kind_icon};
@@ -51,6 +51,7 @@ fn row(
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
     let glass = Ground::Glass(screen.frame_alpha());
+    let response = response(glyph, rest);
     let content = |level: f32| {
         let glyph_ink = match rest {
             IconState::Disabled => icon_colour(pal(cx), glass, IconState::Disabled),
@@ -77,7 +78,16 @@ fn row(
             )
             .children(tail)
     };
-    list_row((&key, 0), chosen, content, screen, cx)
+    list_row((&key, 0, response), chosen, content, screen, cx)
+}
+
+/// Returns whether a sidebar row with `glyph`, at rest as `rest` says, fades while hovered:
+/// only its glyph brightens, so a row with none, or one Aurion cannot act on, stays still.
+const fn response(glyph: Option<IconName>, rest: IconState) -> Response {
+    match (glyph, rest) {
+        (Some(_), IconState::Rest | IconState::Hover | IconState::Selected) => Response::Fade,
+        (None, _) | (Some(_), IconState::Disabled) => Response::Still,
+    }
 }
 
 /// Returns the halo and dot that say a device needs the user, in the attention colour.
@@ -351,6 +361,20 @@ mod tests {
     fn all_lights_is_there_with_no_devices() {
         let none = aurion_proto::DeviceList::default();
         assert_eq!(rows(&none, &std::collections::HashSet::new()), [Row::All]);
+    }
+
+    /// Checks which sidebar rows fade while hovered: one whose glyph brightens, never one
+    /// with no glyph or one Aurion cannot act on, where a fade would change nothing seen.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn only_rows_that_change_fade() {
+        let glyph = Some(IconName::Settings);
+        assert_eq!(response(glyph, IconState::Rest), Response::Fade);
+        assert_eq!(response(glyph, IconState::Disabled), Response::Still);
+        assert_eq!(response(None, IconState::Rest), Response::Still);
     }
 
     /// Checks the units' keys: unique over devices and units, the device in the high bits.

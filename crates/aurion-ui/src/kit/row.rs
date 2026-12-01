@@ -10,23 +10,37 @@ use gpui_kit::{
 };
 
 use crate::app::Lights;
+use crate::fade::End;
 use crate::icons::icon;
 use crate::kit::ink::{Ground, icon_ink_on, label_ink, lit};
 use crate::palette::{Fill, fill, pal};
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 
-/// Returns a row at tree `depth` keyed `id`, holding what `content` makes for its brightness;
-/// inset from its list's edges and indented by its depth, with no guide line.
+/// Whether a row's content changes with the pointer over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Response {
+    /// It brightens over a fade while hovered.
+    Fade,
+    /// It looks the same hovered or not, so no fade runs: its brightness is its selection's.
+    Still,
+}
+
+/// Returns a row at tree `depth` keyed `id`, holding what `content` makes for its brightness,
+/// fading while hovered as `response` says; inset from its list's edges and indented by its
+/// depth, with no guide line.
 pub(crate) fn list_row(
-    (id, depth): (&ElementId, u8),
+    (id, depth, response): (&ElementId, u8, Response),
     chosen: Selection,
     content: impl FnOnce(f32) -> Div,
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
     let indent = theme::INDENT * f32::from(depth);
-    let (row, level) = lit(div().id(id.clone()), id, chosen, screen, cx);
+    let (row, level) = match response {
+        Response::Fade => lit(div().id(id.clone()), id, chosen, screen, cx),
+        Response::Still => (div().id(id.clone()), End::from(chosen).level()),
+    };
     row.relative()
         .flex()
         .flex_shrink_0()
