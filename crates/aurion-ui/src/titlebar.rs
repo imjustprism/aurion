@@ -18,6 +18,7 @@ use gpui_kit::{
 use crate::actions::Action;
 use crate::app::{Lights, Shown};
 use crate::icons::{MARK, icon};
+use crate::kit::ink::{IconState, icon_colour};
 use crate::kit::kbd::spaced;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
@@ -66,8 +67,14 @@ fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement
 fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
     let open = screen.app_menu.is_some();
     let tip = Tip::new("App menu").show(if open { Show::Hidden } else { Show::Always });
+    let chevron = if open {
+        IconState::Selected
+    } else {
+        IconState::Rest
+    };
     let button = Face::Strong
         .apply(div().id("app-menu"), cx)
+        .group("app-menu")
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -87,7 +94,10 @@ fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
         .child("Aurion")
         .child(
             div()
-                .text_color(pal(cx).text_3)
+                .text_color(icon_colour(pal(cx), chevron))
+                .group_hover("app-menu", |style| {
+                    style.text_color(icon_colour(pal(cx), IconState::Hover))
+                })
                 .child(icon(IconName::ChevronDown, theme::ICON)),
         )
         .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
@@ -113,9 +123,13 @@ fn sidebar_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
         .justify_center()
         .size(theme::TITLE_BUTTON)
         .rounded(theme::RADIUS)
-        .text_color(pal(cx).text)
+        .text_color(icon_colour(pal(cx), IconState::Rest))
         .cursor_pointer()
-        .hover(|style| style.bg(fill(pal(cx), Fill::Control)))
+        .hover(|style| {
+            style
+                .bg(fill(pal(cx), Fill::Control))
+                .text_color(icon_colour(pal(cx), IconState::Hover))
+        })
         .tooltip(Tip::new(words).keys(Action::Sidebar.shortcut()).build())
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_sidebar(cx)))
         .child(icon(glyph, theme::ICON))
@@ -135,9 +149,13 @@ fn search(cx: &Context<'_, Lights>) -> impl IntoElement {
         .px(theme::SPACE_12)
         .rounded(theme::RADIUS)
         .bg(fill(pal(cx), Fill::Control))
-        .text_color(pal(cx).text_2)
+        .text_color(icon_colour(pal(cx), IconState::Rest))
         .cursor_pointer()
-        .hover(|style| style.bg(fill(pal(cx), Fill::Selected)))
+        .hover(|style| {
+            style
+                .bg(fill(pal(cx), Fill::Selected))
+                .text_color(icon_colour(pal(cx), IconState::Hover))
+        })
         .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.open_finder(win, cx)))
         .child(icon(IconName::Search, theme::ICON))
         .child(
@@ -178,8 +196,8 @@ impl Caption {
 /// Returns window button `caption` as Windows 11 draws its own.
 ///
 /// It is 46 px wide and the titlebar's height, flush to the window's corner, its 10 px glyph
-/// from the system's caption font in the second text colour, a soft fill under the pointer,
-/// and red with a white glyph for close.
+/// from the system's caption font in the icon grey, the text colour on a soft fill under the
+/// pointer, and red with a white glyph for close.
 pub(crate) fn window_button(caption: Caption, cx: &App) -> impl IntoElement {
     let (area, glyph, name) = caption.facts();
     let close = caption == Caption::Close;
@@ -194,14 +212,14 @@ pub(crate) fn window_button(caption: Caption, cx: &App) -> impl IntoElement {
         .h_full()
         .font_family(theme::caption_font(cx))
         .text_size(theme::CAPTION_GLYPH)
-        .text_color(pal(cx).text_2)
+        .text_color(icon_colour(pal(cx), IconState::Rest))
         .hover(move |style| {
             if close {
                 style.bg(theme::CLOSE_HOVER).text_color(gpui_kit::white())
             } else {
                 style
                     .bg(fill(pal(cx), Fill::Control))
-                    .text_color(pal(cx).text)
+                    .text_color(icon_colour(pal(cx), IconState::Hover))
             }
         })
         .tooltip(Tip::new(name).build())

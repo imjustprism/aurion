@@ -15,6 +15,7 @@ use crate::centre::{centred, head};
 use crate::chooser::Ask;
 use crate::icons::icon;
 use crate::kit::button::{Height, Variant, button};
+use crate::kit::ink::{IconState, icon_colour};
 use crate::kit::menu::Anchor;
 use crate::palette::{Fill, fill, pal};
 use crate::profiles::ProfileId;
@@ -59,7 +60,11 @@ fn profile_row(
             .flex()
             .items_center()
             .gap(theme::SPACE_8)
-            .child(icon(IconName::Check, theme::ICON))
+            .child(
+                div()
+                    .text_color(icon_colour(pal(cx), IconState::Selected))
+                    .child(icon(IconName::Check, theme::ICON)),
+            )
             .child(mark.words())
     });
     div()

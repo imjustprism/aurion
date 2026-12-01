@@ -78,6 +78,9 @@ palette! {
     text,
     /// Secondary text.
     text_2,
+    /// An icon at rest: a quiet grey, dimmer than the words beside it, at least 3:1 on the
+    /// frame, the card and the floating layers.
+    icon,
     /// Headings and details.
     text_3,
     /// Disabled text.
@@ -142,6 +145,7 @@ pub(crate) const DARK: Palette = Palette {
     control: hex(0x7A_7A7A),
     text: hex(0xED_EDED),
     text_2: hex(0xA3_A3A3),
+    icon: hex(0x6A_6A6A),
     text_3: hex(0x89_8989),
     text_off: hex(0x5A_5A5A),
     ok: hex(0x3D_D68C),
@@ -170,6 +174,7 @@ pub(crate) const BLACK: Palette = Palette {
     control: hex(0x6B_6B6B),
     text: hex(0xED_EDED),
     text_2: hex(0xA1_A1A1),
+    icon: hex(0x6A_6A6A),
     text_3: hex(0x8F_8F8F),
     text_off: hex(0x52_5252),
     ok: hex(0x3D_D68C),
@@ -197,6 +202,7 @@ pub(crate) const LIGHT: Palette = Palette {
     control: hex(0x8A_8A8A),
     text: hex(0x17_1717),
     text_2: hex(0x5C_5C5C),
+    icon: hex(0x85_8585),
     text_3: hex(0x6D_6D6D),
     text_off: hex(0xA8_A8A8),
     ok: hex(0x1F_8A4C),
@@ -645,6 +651,10 @@ mod tests {
                 colour::from_rgba(palette.stage),
             );
             assert!(label >= 4.5, "{} stage label: {label}", theme.name);
+            for surface in [palette.window, palette.center, palette.panel] {
+                let ratio = contrast(colour::from_rgba(palette.icon), colour::from_rgba(surface));
+                assert!(ratio >= 3., "{} icon: {ratio}", theme.name);
+            }
             for surface in [palette.center, palette.panel, palette.field] {
                 let ratio = contrast(
                     colour::from_rgba(palette.control),
@@ -653,6 +663,30 @@ mod tests {
                 assert!(ratio >= 3., "{} control: {ratio}", theme.name);
             }
         }
+    }
+
+    /// Checks the icon at rest, its value and contrast written out.
+    ///
+    /// `#6A6A6A` on Dark: 3.59:1 on its frame, 3.35:1 on its card and 3.12:1 on its floating
+    /// layers; `#858585` on Light: 3.23:1 on its frame and 3.69:1 on white; dimmer than the
+    /// third text colour on both.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn icons_rest_dim_but_seen() {
+        let ratio = |a: Rgba, b: Rgba| contrast(colour::from_rgba(a), colour::from_rgba(b));
+        assert_eq!(DARK.icon, hex(0x6A_6A6A));
+        assert_eq!(LIGHT.icon, hex(0x85_8585));
+        let near = |got: f32, want: f32| (got - want).abs() < 0.01;
+        assert!(near(ratio(DARK.icon, DARK.window), 3.59));
+        assert!(near(ratio(DARK.icon, DARK.center), 3.35));
+        assert!(near(ratio(DARK.icon, DARK.panel), 3.12));
+        assert!(near(ratio(LIGHT.icon, LIGHT.window), 3.23));
+        assert!(near(ratio(LIGHT.icon, LIGHT.center), 3.69));
+        assert!(ratio(DARK.icon, DARK.center) < ratio(DARK.text_3, DARK.center));
+        assert!(ratio(LIGHT.icon, LIGHT.center) < ratio(LIGHT.text_3, LIGHT.center));
     }
 
     /// Checks theme ids: Dark is the default, every id the list hands out finds its theme in
@@ -809,7 +843,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn every_field_is_reachable_from_a_theme() {
-        assert_eq!(FIELD_NAMES.len(), 22);
+        assert_eq!(FIELD_NAMES.len(), 23);
         for (index, name) in FIELD_NAMES.iter().enumerate() {
             let value = u8::try_from(index).unwrap() + 1;
             let text = format!("name = \"F\"\nbase = \"dark\"\n{name} = \"#0000{value:02X}\"\n");

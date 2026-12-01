@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
+use crate::kit::ink::{IconState, icon_colour, icon_ink};
 use crate::kit::row::{list_row, row_content};
 use crate::kit::swatch::colour_dot;
 use crate::leds;
@@ -43,13 +44,17 @@ pub(crate) fn width(screen: &Lights) -> Pixels {
 /// then `tail`, selected as `chosen` says; the caller adds what it does.
 fn row(
     (key, glyph, words): (ElementId, Option<IconName>, SharedString),
-    (ink, tail): (Rgba, Option<AnyElement>),
+    (ink, rest, tail): (Rgba, IconState, Option<AnyElement>),
     chosen: Selection,
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
-    let content = |_: f32| {
-        let lead = div().flex_shrink_0().w(theme::ICON).text_color(ink);
+    let content = |level: f32| {
+        let glyph_ink = match rest {
+            IconState::Disabled => icon_colour(pal(cx), IconState::Disabled),
+            IconState::Rest | IconState::Hover | IconState::Selected => icon_ink(level, cx),
+        };
+        let lead = div().flex_shrink_0().w(theme::ICON).text_color(glyph_ink);
         let lead = match glyph {
             Some(glyph) => lead.child(icon(glyph, theme::ICON)),
             None => lead,
@@ -105,7 +110,7 @@ fn device_tail(device: &Device, screen: &Lights, cx: &App) -> Option<AnyElement>
         Status::Faulted(_) => Some(
             div()
                 .flex_shrink_0()
-                .text_color(pal(cx).text_3)
+                .text_color(icon_colour(pal(cx), IconState::Rest))
                 .child(icon(IconName::Unplug, theme::ICON))
                 .into_any_element(),
         ),
@@ -148,9 +153,9 @@ fn selecting(line: Stateful<Div>, row: Row, cx: &Context<'_, Lights>) -> AnyElem
 /// row, a right click on the device opens its menu.
 fn device_rows(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Vec<AnyElement> {
     let id = device.id();
-    let ink = match device.status() {
-        Status::Ready | Status::NeedsSetup => pal(cx).text,
-        Status::Unsupported | Status::Faulted(_) => pal(cx).text_3,
+    let (ink, rest) = match device.status() {
+        Status::Ready | Status::NeedsSetup => (pal(cx).text, IconState::Rest),
+        Status::Unsupported | Status::Faulted(_) => (pal(cx).text_3, IconState::Disabled),
     };
     let key = ElementId::NamedInteger("side-device".into(), u64::from(id.get()));
     let head = row(
@@ -159,7 +164,7 @@ fn device_rows(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Ve
             Some(kind_icon(device.kind)),
             model::friendly_name(device).into(),
         ),
-        (ink, device_tail(device, screen, cx)),
+        (ink, rest, device_tail(device, screen, cx)),
         on(Row::Device(id), screen),
         screen,
         cx,
@@ -178,7 +183,11 @@ fn device_rows(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Ve
             let unit = Row::Zone(id, index);
             let line = row(
                 (unit_id, None, zone.name().to_owned().into()),
-                (pal(cx).text_2, Some(unit_dot(device, index, screen))),
+                (
+                    pal(cx).text_2,
+                    IconState::Rest,
+                    Some(unit_dot(device, index, screen)),
+                ),
                 on(unit, screen),
                 screen,
                 cx,
@@ -202,7 +211,7 @@ fn lights(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Stateful<Div>> {
             Some(Nav::Lights.icon()),
             Nav::Lights.name().into(),
         ),
-        (pal(cx).text, None),
+        (pal(cx).text, IconState::Rest, None),
         on(Row::All, screen),
         screen,
         cx,
@@ -236,7 +245,7 @@ fn nav_row(
     let chosen = Selection::of(&nav, &screen.nav());
     row(
         (key, Some(nav.icon()), nav.name().into()),
-        (pal(cx).text, tail),
+        (pal(cx).text, IconState::Rest, tail),
         chosen,
         screen,
         cx,
@@ -273,7 +282,7 @@ pub(crate) fn sidebar(screen: &Lights, cx: &Context<'_, Lights>) -> Option<AnyEl
             Some(IconName::Settings),
             "Settings".into(),
         ),
-        (pal(cx).text, None),
+        (pal(cx).text, IconState::Rest, None),
         Selection::Unselected,
         screen,
         cx,

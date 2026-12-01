@@ -18,6 +18,7 @@ use crate::actions::{self, Action, score};
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::empty::empty_state;
+use crate::kit::ink::{IconState, icon_colour};
 use crate::kit::{
     kbd::shortcut,
     popover::{Popover, popover},
@@ -185,10 +186,15 @@ fn query(open: &Finder, cx: &Context<'_, Lights>) -> impl IntoElement {
         .gap(theme::SPACE_12)
         .h(px(QUERY_ROW))
         .px(theme::SPACE_8)
-        .text_color(pal(cx).text_3)
+        .text_color(icon_colour(pal(cx), IconState::Rest))
         .child(icon(IconName::Search, theme::ICON))
         .child(div().flex_1().min_w_0().child(input))
-        .child(Face::Key.apply(div(), cx).child("Esc"))
+        .child(
+            Face::Key
+                .apply(div(), cx)
+                .text_color(pal(cx).text_3)
+                .child("Esc"),
+        )
 }
 
 /// Returns the palette while it is open, near the window's top over a veil.

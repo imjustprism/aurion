@@ -20,6 +20,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
+use crate::kit::ink::{IconState, icon_colour};
 use crate::kit::popover::{Popover, popover};
 use crate::kit::row::menu_row;
 use crate::palette::{Fill, fill, pal};
@@ -329,7 +330,7 @@ pub(crate) fn select<T: Copy + PartialEq + 'static>(
         .children(trail)
         .child(
             div()
-                .text_color(pal(cx).text_3)
+                .text_color(icon_colour(pal(cx), IconState::Rest))
                 .child(icon(IconName::ChevronDown, theme::ICON)),
         );
     let open = (state.listing.open == Open::Shown).then(|| {

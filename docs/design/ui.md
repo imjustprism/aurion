@@ -354,7 +354,10 @@ tabular digits everywhere, sentence case.
   selects, segmented controls) 32; effect list rows 36; control rows 40; setting rows 56;
   colour bars 48; key caps 18.
 - **Icons.** Lucide (ISC, `assets/icons/LICENSE`), the files as Lucide publishes them, served
-  by `icons.rs` under their `IconName`, 16 px, in the colour of the words beside them. They
+  by `icons.rs` under their `IconName`, 16 px. At rest an icon is the palette's `icon` grey
+  (`#6A6A6A` on Dark, 3.59:1 on the frame, 3.35:1 on the card, 3.12:1 on floating layers;
+  `#858585` on Light), dimmer than the words beside it; hovered or selected it is the text
+  colour; on a row Aurion cannot act on it is the off colour (`kit::ink::IconState`). They
   keep Lucide's own 2 unit stroke: GPUI rasterises an svg at twice its device size and draws
   it down (`SMOOTH_SVG_SCALE_FACTOR` in gpui-pre's `window.rs`), so the 1.5 stroke of the
   boards landed as 1 px lines on fractional pixels and smeared; at 2 units the line is 1.33 px
@@ -430,7 +433,7 @@ states: run with `--kit`.
 | List row, menu row | `row` | 32 tall, radius 8, icon 16, 12 px to the name, trailing slot; the selected fill when chosen | sidebar, settings categories, menus |
 | Popover | `popover` | radius 12, 1 px border, panel fill, 4 px padding; fades in over 140 ms each time it opens | select, menus, palette, profile popovers |
 | Empty state | `empty` | one line and one quiet button, left-aligned | the layout canvas with no devices, a palette query nothing matches |
-| State colours | `ink` | `lit` reports hover to a fade and returns its level; `label_ink` mixes the second text colour to the text colour, and `icon_ink` is the same, so an icon never reads fainter than its words | every row, icon button and segment |
+| State colours | `ink` | `lit` reports hover to a fade and returns its level; `label_ink` mixes the second text colour to the text colour; `icon_colour` gives an icon's colour for its `IconState` (rest, hover, selected, disabled) and `icon_ink` mixes rest to hover by the fade | every row, icon button and segment |
 
 ### 6.1 Effects and parameters
 
