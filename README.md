@@ -1,6 +1,6 @@
 # Aurion
 
-Fast, free RGB lighting control for your PC. Written in Rust, built by its community, with no ads, no account and no telemetry.
+Blazing fast, free RGB lighting control for your PC. Written in Rust, drawn with GPUI, built by its community, with no ads, no account and no telemetry.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/showcase-light.png">
@@ -15,7 +15,7 @@ Aurion talks to your lighting hardware through drivers it owns, keeps your light
 
 Most RGB software is heavy, shows ads, wants an account, or only speaks to one vendor's parts. Aurion is the opposite:
 
-- **Light.** A per-user service that idles near zero CPU, and a native GPU-drawn window. No browser engine inside.
+- **Blazing fast.** Rust from the driver to the pixel. A per-user service that idles near zero CPU, and a native window drawn on the GPU with [GPUI](https://www.gpui.rs/), the toolkit behind the Zed editor. No browser engine inside.
 - **Free and ad free.** No account, no telemetry, no upsell. It never phones home.
 - **Its own drivers.** Aurion does not bridge to another RGB program and does not ship WinRing0.
 - **Careful with your hardware.** It never scans a bus, never sends a byte whose meaning is not written down, never writes to device flash unless you ask, and puts every device back in a defined state on exit.
@@ -37,8 +37,6 @@ Per-LED effects, more devices and more vendors come next. If your device is not 
 - `aurion` is the window. It is only a view; it talks to the service over a per-user named pipe and never touches a device.
 - `aurion-drivers` holds the device protocols as pure packet encoders and parsers, tested against written-out bytes.
 - `aurion-hal` is the only crate that calls the operating system.
-
-The window is drawn with [GPUI](https://www.gpui.rs/).
 
 ## Build from source
 
