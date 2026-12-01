@@ -11,7 +11,6 @@
 use std::ffi::c_void;
 use std::io;
 use std::ptr;
-use std::time::Duration;
 
 use aurion_core::{I2cAddress, SmbusByteRead, SmbusByteWrite};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -30,10 +29,9 @@ use windows::Win32::System::Memory::{GetProcessHeap, HEAP_NONE, HeapAlloc};
 use windows::core::{PCSTR, PCWSTR, s, w};
 
 use crate::gpu::{
-    AdapterList, AdlCall, AdlEntry, AdlIndex, DisplayAdapter, GpuError, PciBus, adl_index_for,
-    parse_pci_ids,
+    AdapterList, AdlCall, AdlEntry, AdlIndex, DisplayAdapter, GpuError, MatchedCard, PciBus,
+    adl_index_for, parse_pci_ids,
 };
-use crate::pacing::Pacer;
 
 /// Times the adapter list is re-read when it grows between sizing and reading it.
 const LIST_RETRIES: usize = 4;
@@ -471,39 +469,46 @@ impl Drop for Session {
     }
 }
 
-/// The OEM I2C line of one AMD GPU, through ADL, with a minimum gap between transfers.
+/// The OEM I2C line of one matched AMD GPU, through ADL, talking to one fixed address.
 ///
 /// Holds a raw ADL context, so it is neither `Send` nor `Sync`: ADL2 does not
-/// serialise calls, and one owner calling through `&mut self` does.
+/// serialise calls, and one owner calling through `&mut self` does. It has no
+/// pacing of its own: [`crate::link::Paced`] holds every read and write to the
+/// driver's gap.
 pub struct AdlI2c {
     /// The ADL context and functions.
     session: Session,
     /// The ADL index of the GPU.
     index: AdlIndex,
-    /// Holds transfers at least the driver's gap apart.
-    pacer: Pacer,
+    /// The one address every transfer goes to.
+    address: I2cAddress,
 }
 
 impl std::fmt::Debug for AdlI2c {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AdlI2c")
             .field("index", &self.index)
+            .field("address", &self.address)
             .finish_non_exhaustive()
     }
 }
 
 impl AdlI2c {
-    /// Opens ADL and finds the adapter for `adapter`; sends nothing on any bus.
+    /// Opens ADL and finds the adapter for `card`, for transfers to `address` only; sends
+    /// nothing on any bus.
     ///
-    /// The ADL adapter used is the lowest index on `adapter`'s bus whose PNP
-    /// string carries `adapter`'s four ids. Transfers are held `gap` apart.
+    /// The ADL adapter used is the lowest index on the card's bus whose PNP
+    /// string carries the card's four ids.
     ///
     /// # Errors
     ///
+    /// [`GpuError::Address`] when `address` does not fit 7 bits,
     /// [`GpuError::Library`], [`GpuError::MissingExport`] or [`GpuError::Adl`]
     /// when ADL will not open or list adapters, [`GpuError::NotInAdl`] when no
     /// ADL adapter matches.
-    pub fn open(adapter: &DisplayAdapter, gap: Duration) -> Result<Self, GpuError> {
+    pub fn open(card: &MatchedCard, address: I2cAddress) -> Result<Self, GpuError> {
+        wire_address(address)?;
+        let adapter = card.adapter();
         let session = Session::open()?;
         let index = adl_index_for(&session.entries()?, adapter).ok_or(GpuError::NotInAdl {
             ids: adapter.ids,
@@ -512,7 +517,7 @@ impl AdlI2c {
         Ok(Self {
             session,
             index,
-            pacer: Pacer::new(gap),
+            address,
         })
     }
 
@@ -522,63 +527,73 @@ impl AdlI2c {
         self.index
     }
 
-    /// Reads one byte with an SMBus read-byte-data transfer on the OEM line, once, after the gap.
+    /// Checks that a transfer goes to the address fixed at open.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::OtherAddress`] when it does not.
+    fn ours(&self, address: I2cAddress) -> Result<(), GpuError> {
+        if address == self.address {
+            Ok(())
+        } else {
+            Err(GpuError::OtherAddress {
+                fixed: self.address,
+                asked: address,
+            })
+        }
+    }
+
+    /// Reads one byte with an SMBus read-byte-data transfer on the OEM line, once.
     ///
     /// The register goes in `iOffset` and one byte comes back, the mapping
     /// OpenRGB's ADL backend uses for a read-byte-data.
     ///
     /// # Errors
     ///
-    /// [`GpuError::Address`] when the address does not fit 7 bits,
-    /// [`GpuError::Adl`] when ADL reports a failure.
+    /// [`GpuError::OtherAddress`] for another address than the one fixed at
+    /// open, [`GpuError::Adl`] when ADL reports a failure.
     pub fn read_byte(&mut self, request: SmbusByteRead) -> Result<u8, GpuError> {
+        self.ours(request.address)?;
         let mut byte = [0_u8];
         let offset = i32::from(request.register.0);
-        self.transfer(request.address, offset, ACTION_READ, &mut byte)?;
+        self.transfer(offset, ACTION_READ, &mut byte)?;
         let [value] = byte;
         Ok(value)
     }
 
-    /// Writes one byte with an SMBus write-byte-data transfer on the OEM line, once, after the gap.
+    /// Writes one byte with an SMBus write-byte-data transfer on the OEM line, once.
     ///
     /// `iOffset` is 0 and the data is the register then the value, the mapping
     /// OpenRGB's ADL backend uses for a write-byte-data.
     ///
     /// # Errors
     ///
-    /// [`GpuError::Address`] when the address does not fit 7 bits,
-    /// [`GpuError::Adl`] when ADL reports a failure.
+    /// [`GpuError::OtherAddress`] for another address than the one fixed at
+    /// open, [`GpuError::Adl`] when ADL reports a failure.
     pub fn write_byte(&mut self, request: SmbusByteWrite) -> Result<(), GpuError> {
+        self.ours(request.address)?;
         let mut data = [request.register.0, request.value];
-        self.transfer(request.address, 0, ACTION_WRITE, &mut data)
+        self.transfer(0, ACTION_WRITE, &mut data)
     }
 
-    /// Waits out the gap, then makes one `ADL2_Display_WriteAndReadI2C` call on the OEM line.
+    /// Makes one `ADL2_Display_WriteAndReadI2C` call on the OEM line to the fixed address.
     ///
     /// # Errors
     ///
-    /// [`GpuError::Address`] when the address does not fit 7 bits,
     /// [`GpuError::DataSize`] when `data` is empty or longer than ADL takes,
     /// [`GpuError::Adl`] when ADL reports a failure.
-    fn transfer(
-        &mut self,
-        address: I2cAddress,
-        offset: i32,
-        action: i32,
-        data: &mut [u8],
-    ) -> Result<(), GpuError> {
+    fn transfer(&mut self, offset: i32, action: i32, data: &mut [u8]) -> Result<(), GpuError> {
         let data_size = data_size(data.len())?;
         let mut transfer = AdlI2cTransfer {
             size: TRANSFER_SIZE,
             line: LINE_OEM,
-            address: wire_address(address)?,
+            address: wire_address(self.address)?,
             offset,
             action,
             speed: SPEED_KHZ,
             data_size,
             data: data.as_mut_ptr(),
         };
-        self.pacer.wait();
         // SAFETY: `i2c` is ADL2_Display_WriteAndReadI2C on a live context; `transfer` and the `data_size` bytes it points at outlive the call.
         let status = unsafe {
             (self.session.api.i2c)(self.session.context, self.index.0, &raw mut transfer)

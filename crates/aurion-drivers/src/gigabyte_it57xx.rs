@@ -504,14 +504,14 @@ pub fn reset() -> [HidReport; 12] {
 /// Encodes what goes after the info reply and before the first frame.
 ///
 /// As `aurion-probe fusion-effect` sent it: `LampArray` off when `info` says the firmware
-/// takes it, beat mode off, then built-in effects on for every zone. The controller then
-/// needs [`EFFECT_SWITCH_SETTLE`] before the first frame.
+/// takes it, beat mode off, then built-in effects on for every zone. That last report carries
+/// [`EFFECT_SWITCH_SETTLE`], which the transport waits out before the next report.
 pub fn start(info: &DeviceInfo, out: &mut Vec<HidReport>) {
     if info.support_flags & SUPPORTS_LAMP_ARRAY != 0 {
         out.push(feature(lamp_array_off()));
     }
     out.push(feature(beat_off()));
-    out.push(feature(builtin_effects_off(&[])));
+    out.push(feature(builtin_effects_off(&[])).with_settle(EFFECT_SWITCH_SETTLE));
 }
 
 /// Appends the static effects of the headers that changed, then one apply naming them.

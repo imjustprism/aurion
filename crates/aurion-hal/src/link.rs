@@ -1,11 +1,15 @@
 //! Device links: the one way a driver's packets reach a device, held to the driver's pacing.
 //!
-//! A [`Link`] moves one packet; [`Paced`] wraps it so that every frame waits out the driver's
-//! frame period and every packet its minimum gap, whoever calls it.
+//! A [`Link`] moves one packet; [`Paced`] wraps it and is the one owner of the device's
+//! pacing: a frame is sent only through a [`Turn`], which waits out the driver's frame period,
+//! every packet and every read waits the minimum gap, and a packet that asks for a settle is
+//! followed by that pause.
+
+use std::time::Duration;
 
 use aurion_core::{HidId, Pacing};
 
-use crate::pacing::Pacer;
+use crate::pacing::{Pacer, settle};
 use crate::{HidError, HidInfo};
 
 /// A connection to one device that takes one packet at a time.
@@ -21,6 +25,12 @@ pub trait Link {
     ///
     /// The link's error when the transfer fails or does not finish in time.
     fn send(&mut self, packet: &Self::Packet) -> Result<(), Self::Error>;
+
+    /// Returns how long the device needs after `packet` before it takes the next; none unless
+    /// the packet says.
+    fn settle_after(_packet: &Self::Packet) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// A link held to a driver's [`Pacing`]: frames at most its rate apart, packets at least its
@@ -46,20 +56,20 @@ impl<L: Link> Paced<L> {
         }
     }
 
-    /// Sends `packets` as one frame, in order: waits until a frame period has passed since the
-    /// last frame started, then sends each packet once its gap has passed. Stops at the first
-    /// failure; nothing is retried.
+    /// Waits until a frame period has passed since the last frame began, and returns the turn
+    /// to send the next frame in.
+    pub fn turn(&mut self) -> Turn<'_, L> {
+        self.frames.wait();
+        Turn { paced: self }
+    }
+
+    /// Sends `packets` as one frame in the next turn, as [`Turn::send`] does.
     ///
     /// # Errors
     ///
     /// The link's error for the first packet that failed.
     pub fn send_frame(&mut self, packets: &[L::Packet]) -> Result<(), L::Error> {
-        self.frames.wait();
-        for packet in packets {
-            self.packets.wait();
-            self.link.send(packet)?;
-        }
-        Ok(())
+        self.turn().send(packets)
     }
 
     /// Returns the device behind the pacing.
@@ -67,10 +77,39 @@ impl<L: Link> Paced<L> {
         &self.link
     }
 
-    /// Returns the device behind the pacing, for a read; writes go through
-    /// [`Paced::send_frame`].
-    pub(crate) const fn link_mut(&mut self) -> &mut L {
+    /// Waits the minimum gap, then returns the device for one read; writes go through a
+    /// [`Turn`].
+    pub(crate) fn paced_read(&mut self) -> &mut L {
+        self.packets.wait();
         &mut self.link
+    }
+}
+
+/// The right to send one frame, given once the frame period has passed.
+#[derive(Debug)]
+#[must_use = "a turn sends nothing until its frame is given"]
+pub struct Turn<'a, L> {
+    /// The paced link the turn belongs to.
+    paced: &'a mut Paced<L>,
+}
+
+impl<L: Link> Turn<'_, L> {
+    /// Sends `packets` in order, each once its gap has passed and after any settle the one
+    /// before asked for. Stops at the first failure; nothing is retried.
+    ///
+    /// # Errors
+    ///
+    /// The link's error for the first packet that failed.
+    pub fn send(self, packets: &[L::Packet]) -> Result<(), L::Error> {
+        for packet in packets {
+            self.paced.packets.wait();
+            self.paced.link.send(packet)?;
+            let pause = L::settle_after(packet);
+            if !pause.is_zero() {
+                settle(pause);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -91,7 +130,9 @@ pub fn find_hid(id: HidId) -> Result<Vec<HidInfo>, HidError> {
 /// The Windows devices as links.
 #[cfg(windows)]
 mod platform {
-    use aurion_core::{HidReport, ReportId, SmbusByteWrite};
+    use std::time::Duration;
+
+    use aurion_core::{HidReport, ReportId, SmbusByteRead, SmbusByteWrite};
 
     use super::{Link, Paced};
     use crate::{AdlI2c, GpuError, HidDevice, HidError};
@@ -102,6 +143,10 @@ mod platform {
 
         fn send(&mut self, packet: &HidReport) -> Result<(), HidError> {
             self.write(packet.kind(), packet.bytes())
+        }
+
+        fn settle_after(packet: &HidReport) -> Duration {
+            packet.settle()
         }
     }
 
@@ -115,13 +160,25 @@ mod platform {
     }
 
     impl Paced<HidDevice> {
-        /// Reads the feature report `id` the device answers a request with.
+        /// Reads the feature report `id` the device answers a request with, once its gap has
+        /// passed.
         ///
         /// # Errors
         ///
         /// The [`HidError`] of the read.
         pub fn read_feature(&mut self, id: ReportId) -> Result<Vec<u8>, HidError> {
-            self.link_mut().read_feature(id)
+            self.paced_read().read_feature(id)
+        }
+    }
+
+    impl Paced<AdlI2c> {
+        /// Reads one register, once its gap has passed.
+        ///
+        /// # Errors
+        ///
+        /// The [`GpuError`] of the read.
+        pub fn read_byte(&mut self, request: SmbusByteRead) -> Result<u8, GpuError> {
+            self.paced_read().read_byte(request)
         }
     }
 }
@@ -151,6 +208,39 @@ mod tests {
             self.sent.push((*packet, self.start.elapsed()));
             if *packet == 0xFF { Err(()) } else { Ok(()) }
         }
+
+        fn settle_after(packet: &u8) -> Duration {
+            if *packet == 0x5E {
+                Duration::from_millis(40)
+            } else {
+                Duration::ZERO
+            }
+        }
+    }
+
+    /// Returns a recording link held to `max_rate` and `min_gap`, its clock started now.
+    fn clocked(max_rate: Hz, min_gap: Duration) -> Paced<Clocked> {
+        let link = Clocked {
+            start: Stopwatch::start(),
+            sent: Vec::new(),
+        };
+        Paced::new(link, Pacing { max_rate, min_gap })
+    }
+
+    /// Checks that a packet that asks for a settle holds the next packet that long, while
+    /// others keep only their gap.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_settle_holds_the_next_packet() {
+        let mut paced = clocked(Hz::clamped(1000), Duration::ZERO);
+        paced.send_frame(&[1, 0x5E, 2]).unwrap();
+        let sent = &paced.link().sent;
+        let settled = sent[2].1.checked_sub(sent[1].1).unwrap();
+        assert!(settled >= Duration::from_millis(40));
+        assert!(sent[1].1.checked_sub(sent[0].1).unwrap() < Duration::from_millis(40));
     }
 
     /// Checks the pacing: packets a gap apart within a frame, frames a period apart, and a
@@ -161,15 +251,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn frames_and_packets_keep_their_pacing() {
-        let pacing = Pacing {
-            max_rate: Hz::clamped(20),
-            min_gap: Duration::from_millis(5),
-        };
-        let link = Clocked {
-            start: Stopwatch::start(),
-            sent: Vec::new(),
-        };
-        let mut paced = Paced::new(link, pacing);
+        let mut paced = clocked(Hz::clamped(20), Duration::from_millis(5));
         paced.send_frame(&[1, 2, 3]).unwrap();
         paced.send_frame(&[4]).unwrap();
         assert_eq!(paced.send_frame(&[5, 0xFF, 6]), Err(()));

@@ -78,6 +78,8 @@ pub struct HidReport {
     len: usize,
     /// The report's bytes, zero past `len`.
     bytes: [u8; Self::CAPACITY],
+    /// How long the device needs after this report before it takes the next.
+    settle: Duration,
 }
 
 impl HidReport {
@@ -95,6 +97,7 @@ impl HidReport {
             kind,
             len: bytes.len(),
             bytes: held,
+            settle: Duration::ZERO,
         })
     }
 
@@ -116,7 +119,22 @@ impl HidReport {
             kind,
             len: N,
             bytes: held,
+            settle: Duration::ZERO,
         }
+    }
+
+    /// Returns the report with the time the device needs after it before the next one; the
+    /// transport waits it out.
+    #[must_use]
+    pub const fn with_settle(mut self, settle: Duration) -> Self {
+        self.settle = settle;
+        self
+    }
+
+    /// Returns how long the device needs after this report before it takes the next.
+    #[must_use]
+    pub const fn settle(&self) -> Duration {
+        self.settle
     }
 
     /// Returns which report type carries it.

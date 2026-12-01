@@ -25,7 +25,9 @@ mod pipe_win;
 #[cfg(windows)]
 mod win;
 
-pub use gpu::{AdapterList, AdlIndex, DisplayAdapter, GpuError, PciBus, parse_pci_ids};
+pub use gpu::{
+    AdapterList, AdlIndex, DisplayAdapter, GpuError, MatchedCard, PciBus, parse_pci_ids,
+};
 #[cfg(windows)]
 pub use gpu_win::{AdlI2c, display_adapters};
 

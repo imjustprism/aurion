@@ -29,6 +29,24 @@ pub struct DisplayAdapter {
     pub bus: PciBus,
 }
 
+/// A display adapter whose four ids are in a driver's id table: the only adapter GPU I2C opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchedCard(DisplayAdapter);
+
+impl MatchedCard {
+    /// Returns `adapter` when its ids are in `table`, else `None`.
+    #[must_use]
+    pub fn of(adapter: DisplayAdapter, table: &[PciIds]) -> Option<Self> {
+        table.contains(&adapter.ids).then_some(Self(adapter))
+    }
+
+    /// Returns the adapter.
+    #[must_use]
+    pub const fn adapter(&self) -> &DisplayAdapter {
+        &self.0
+    }
+}
+
 /// The display adapters found, and the ones that could not be read as PCI adapters.
 #[derive(Debug, Default)]
 pub struct AdapterList {
@@ -176,6 +194,14 @@ pub enum GpuError {
     /// The I2C address does not fit in 7 bits.
     #[error("I2C address {0} does not fit in 7 bits")]
     Address(I2cAddress),
+    /// A transfer named another address than the one the line was opened for.
+    #[error("a transfer to {asked} on a line opened for {fixed} only")]
+    OtherAddress {
+        /// The address fixed at open.
+        fixed: I2cAddress,
+        /// The address the transfer named.
+        asked: I2cAddress,
+    },
 }
 
 /// Reads the hex field `field` from the `&`-separated parts of a hardware id.

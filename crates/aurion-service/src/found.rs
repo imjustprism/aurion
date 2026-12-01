@@ -10,8 +10,7 @@ use aurion_drivers::{
     Driver, gigabyte_it57xx as fusion, lianli_ene6k77 as lianli, sapphire_nitro_glow_v3 as nitro,
 };
 use aurion_hal::link::{Paced, find_hid};
-use aurion_hal::pacing::settle;
-use aurion_hal::{AdlI2c, DisplayAdapter, HidDevice, HidInfo};
+use aurion_hal::{AdlI2c, HidDevice, HidInfo, MatchedCard};
 use aurion_proto::{
     Control, Device, DeviceId, DeviceKind, Fault, Hardware, Reach, Topology, Unit, Zone,
 };
@@ -126,7 +125,6 @@ fn start_board(link: &mut Paced<HidDevice>) -> Result<(), (Fault, String)> {
     let mut start = Vec::with_capacity(3);
     fusion::start(&info, &mut start);
     link.send_frame(&start).map_err(silent)?;
-    settle(fusion::EFFECT_SWITCH_SETTLE);
     Ok(())
 }
 
@@ -160,7 +158,7 @@ fn board(id: DeviceId, info: HidInfo) -> Candidate {
 ///
 /// The fault and its cause: [`Fault::NoAnswer`] when a read fails, [`Fault::UnknownReply`]
 /// when the bytes do not form a state Aurion knows.
-fn read_card(i2c: &mut AdlI2c) -> Result<nitro::NitroState, (Fault, String)> {
+fn read_card(i2c: &mut Paced<AdlI2c>) -> Result<nitro::NitroState, (Fault, String)> {
     let raw = nitro::Register::STATE
         .into_iter()
         .map(|register| i2c.read_byte(nitro::read_request(register)))
@@ -173,7 +171,7 @@ fn read_card(i2c: &mut AdlI2c) -> Result<nitro::NitroState, (Fault, String)> {
 ///
 /// Its ADL session is opened on its own thread, which ADL needs, and its state is read before
 /// anything is written; a state that does not parse means nothing is written at all.
-fn card(id: DeviceId, adapter: DisplayAdapter) -> Candidate {
+fn card(id: DeviceId, card: MatchedCard) -> Candidate {
     let device = units(
         id,
         ("NITRO+ RX 9070 XT", "Sapphire"),
@@ -182,8 +180,8 @@ fn card(id: DeviceId, adapter: DisplayAdapter) -> Candidate {
     )
     .with_zone(Zone::new("Card".to_owned(), Topology::Single));
     let open = move |seat: &Seat| {
-        let mut i2c = match AdlI2c::open(&adapter, nitro::MIN_TRANSFER_GAP) {
-            Ok(i2c) => i2c,
+        let mut i2c = match AdlI2c::open(&card, nitro::ADDRESS) {
+            Ok(i2c) => Paced::new(i2c, nitro::PACING),
             Err(why) => return seat.fail(Fault::NotOpened, &why),
         };
         let before = match read_card(&mut i2c) {
@@ -191,11 +189,7 @@ fn card(id: DeviceId, adapter: DisplayAdapter) -> Candidate {
             Err((fault, why)) => return seat.fail(fault, &why),
         };
         seat.ready();
-        drive(
-            seat,
-            nitro::Card::new(before),
-            Paced::new(i2c, nitro::PACING),
-        );
+        drive(seat, nitro::Card::new(before), i2c);
     };
     Candidate {
         device,
@@ -235,7 +229,7 @@ pub(crate) fn discover() -> Vec<Candidate> {
             let cards = list
                 .adapters
                 .into_iter()
-                .filter(|adapter| nitro::ID_TABLE.contains(&adapter.ids));
+                .filter_map(|adapter| MatchedCard::of(adapter, &nitro::ID_TABLE));
             for adapter in cards {
                 found.push(card(next(&found), adapter));
             }

@@ -20,8 +20,9 @@ use aurion_core::{ProductId, ReportKind, Rgb8, SmbusByteWrite, Usage, UsagePage,
 use aurion_drivers::{
     gigabyte_it57xx as fusion, lianli_ene6k77 as lianli, sapphire_nitro_glow_v3 as nitro,
 };
+use aurion_hal::link::Paced;
 use aurion_hal::pacing::{Pacer, settle};
-use aurion_hal::{AdlI2c, DisplayAdapter, GpuError, HidDevice, HidError, HidInfo};
+use aurion_hal::{AdlI2c, GpuError, HidDevice, HidError, HidInfo, MatchedCard};
 use thiserror::Error;
 
 /// The usage line printed for a command line Aurion does not understand.
@@ -427,11 +428,11 @@ const NITRO_NAME: &str = "Sapphire NITRO+ RX 9070 XT";
 ///
 /// [`ProbeError::NotFound`] when none matches, [`ProbeError::Ambiguous`] when
 /// more than one does, else the lookup's error.
-fn nitro_adapter() -> Result<DisplayAdapter, ProbeError> {
-    let mut matching: Vec<DisplayAdapter> = aurion_hal::display_adapters()?
+fn nitro_adapter() -> Result<MatchedCard, ProbeError> {
+    let mut matching: Vec<MatchedCard> = aurion_hal::display_adapters()?
         .adapters
         .into_iter()
-        .filter(|a| nitro::ID_TABLE.contains(&a.ids))
+        .filter_map(|a| MatchedCard::of(a, &nitro::ID_TABLE))
         .collect();
     match matching.len() {
         1 => matching.pop().ok_or(ProbeError::NotFound(NITRO_NAME)),
@@ -448,7 +449,7 @@ fn nitro_adapter() -> Result<DisplayAdapter, ProbeError> {
 /// # Errors
 ///
 /// [`ProbeError::NitroRead`] naming the first register whose read failed; none is retried.
-fn nitro_read(i2c: &mut AdlI2c) -> Result<[u8; 6], ProbeError> {
+fn nitro_read(i2c: &mut Paced<AdlI2c>) -> Result<[u8; 6], ProbeError> {
     let mut raw = [0_u8; 6];
     for (slot, register) in raw.iter_mut().zip(nitro::Register::STATE) {
         *slot = i2c
@@ -477,21 +478,22 @@ fn nitro_show(raw: &[u8], out: &mut impl Write) -> Result<nitro::NitroState, Pro
 /// # Errors
 ///
 /// [`ProbeError`] when the card is missing or ambiguous or ADL will not open.
-fn nitro_open(out: &mut impl Write) -> Result<AdlI2c, ProbeError> {
-    let adapter = nitro_adapter()?;
+fn nitro_open(out: &mut impl Write) -> Result<Paced<AdlI2c>, ProbeError> {
+    let card = nitro_adapter()?;
+    let adapter = card.adapter();
     writeln!(
         out,
         "{NITRO_NAME}: {} on bus {} ({})",
         adapter.ids, adapter.bus.0, adapter.instance_id
     )?;
-    let i2c = AdlI2c::open(&adapter, nitro::MIN_TRANSFER_GAP)?;
+    let i2c = AdlI2c::open(&card, nitro::ADDRESS)?;
     writeln!(
         out,
         "ADL adapter {}, address {}",
         i2c.index().0,
         nitro::ADDRESS
     )?;
-    Ok(i2c)
+    Ok(Paced::new(i2c, nitro::PACING))
 }
 
 /// Reads [`nitro::Register::STATE`] and prints it under `label`, raw bytes first.
@@ -500,7 +502,7 @@ fn nitro_open(out: &mut impl Write) -> Result<AdlI2c, ProbeError> {
 ///
 /// [`ProbeError`] when a read fails or the bytes do not parse.
 fn nitro_state(
-    i2c: &mut AdlI2c,
+    i2c: &mut Paced<AdlI2c>,
     label: &str,
     out: &mut impl Write,
 ) -> Result<nitro::NitroState, ProbeError> {
@@ -515,12 +517,12 @@ fn nitro_state(
 ///
 /// [`ProbeError::NitroWrite`] naming the write that failed.
 fn nitro_write(
-    i2c: &mut AdlI2c,
+    i2c: &mut Paced<AdlI2c>,
     writes: &[SmbusByteWrite],
     out: &mut impl Write,
 ) -> Result<(), ProbeError> {
     for &write in writes {
-        i2c.write_byte(write)
+        i2c.send_frame(&[write])
             .map_err(|source| ProbeError::NitroWrite { write, source })?;
         writeln!(out, "  wrote 0x{} <- {:#04x}", write.register, write.value)?;
     }
