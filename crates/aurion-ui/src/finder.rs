@@ -1,35 +1,46 @@
-//! The command palette: a centred popover with a query over every action of
-//! [`crate::actions`], best matches first, each with its shortcut as a key cap.
+//! The command palette: a floating layer over a dimmed window, a query over every action of
+//! [`crate::actions`], best matches first, each with its shortcut as a key hint.
 //!
 //! Up and Down move the highlight, Enter runs it, Escape or a press outside closes it. Each
 //! keystroke scores at most every listed action against a query of at most
 //! [`crate::actions::MAX_QUERY`] characters, and shows at most [`MAX_SHOWN`] of them.
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString,
+    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
     point, px,
 };
 
 use crate::actions::{self, Action, score};
 use crate::app::Lights;
+use crate::icons::icon;
 use crate::kit::empty::empty_state;
-use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::{
     kbd::shortcut,
     popover::{Popover, popover},
     row::menu_row,
-    section::divider,
 };
+use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme;
+use crate::theme::Face;
 
 /// The palette's width.
-const WIDTH: f32 = 520.;
+const WIDTH: f32 = 560.;
 /// How far below the window's top the palette opens.
-const TOP: f32 = 72.;
+const TOP: f32 = 120.;
+/// The query's row, a little taller than a list row.
+const QUERY_ROW: f32 = 40.;
+/// The veil over the window while the palette is open: black at this share.
+const VEIL: Rgba = Rgba {
+    r: 0.,
+    g: 0.,
+    b: 0.,
+    a: 0.45,
+};
 /// The most actions shown at once.
 const MAX_SHOWN: usize = 50;
 /// The rows the list shows before it scrolls.
@@ -161,7 +172,26 @@ fn rows(finder: &Finder, screen: &Lights, cx: &Context<'_, Lights>) -> Vec<AnyEl
         .collect()
 }
 
-/// Returns the palette while it is open, centred near the window's top.
+/// Returns the palette's query row: the search icon, the query with no field round it, and
+/// the Escape hint.
+fn query(open: &Finder, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let input = Face::Ui
+        .apply(Input::new(&open.input), cx)
+        .appearance(false)
+        .bordered(false);
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_12)
+        .h(px(QUERY_ROW))
+        .px(theme::SPACE_8)
+        .text_color(pal(cx).text_3)
+        .child(icon(IconName::Search, theme::ICON))
+        .child(div().flex_1().min_w_0().child(input))
+        .child(Face::Key.apply(div(), cx).child("Esc"))
+}
+
+/// Returns the palette while it is open, near the window's top over a veil.
 pub(crate) fn finder(
     screen: &Lights,
     window: &Window,
@@ -192,17 +222,19 @@ pub(crate) fn finder(
         .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, win, cx| {
             this.close_finder(win, cx);
         }))
-        .child(text_input(
-            (&open.input, Entry::Fine, Script::Words),
-            px(WIDTH - 10.),
-            window,
-            cx,
-        ))
-        .child(divider(cx))
+        .child(query(open, cx))
         .child(list);
+    let size = window.viewport_size();
+    let veil = div().w(size.width).h(size.height).bg(VEIL).occlude();
     Some(
-        deferred(anchored().position(point(px(left), px(TOP))).child(panel))
-            .with_priority(3)
+        div()
+            .child(
+                deferred(anchored().position(point(px(0.), px(0.))).child(veil)).with_priority(3),
+            )
+            .child(
+                deferred(anchored().position(point(px(left), px(TOP))).child(panel))
+                    .with_priority(4),
+            )
             .into_any_element(),
     )
 }
