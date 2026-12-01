@@ -133,9 +133,9 @@ pub(crate) fn together(list: &DeviceList) -> Together {
 /// its name as the user sees it, its short word as in "this card", and its icon.
 const fn kind_facts(kind: DeviceKind) -> (&'static str, &'static str, IconName) {
     match kind {
-        DeviceKind::FanHub => ("fan hub", "hub", IconName::Fan),
-        DeviceKind::Motherboard => ("motherboard", "board", IconName::CircuitBoard),
-        DeviceKind::Graphics => ("graphics card", "card", IconName::Gpu),
+        DeviceKind::FanHub => ("fan hub", "hub", IconName::Wind),
+        DeviceKind::Motherboard => ("motherboard", "board", IconName::Cpu),
+        DeviceKind::Graphics => ("graphics card", "card", IconName::Monitor),
     }
 }
 

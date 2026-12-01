@@ -31,9 +31,10 @@ pub(crate) fn lit<E: StatefulInteractiveElement>(
     (element, level)
 }
 
-/// Returns the colour of an icon `level` of the way from dim to bright.
+/// Returns the colour of an icon `level` of the way from dim to bright: the label's, so an
+/// icon never reads fainter than the words beside it.
 pub(crate) fn icon_ink(level: f32, cx: &App) -> Rgba {
-    fade::mix(pal(cx).text_3, pal(cx).text, level)
+    label_ink(level, cx)
 }
 
 /// Returns the colour of a label `level` of the way from dim to bright.

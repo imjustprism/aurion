@@ -138,11 +138,7 @@ fn bars(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let bar = |index: usize| {
         let across = f32::from(theme::RADIUS);
         crate::leds::painter(&screen.live, device, move |device, bounds, window, _| {
-            let led = device
-                .zones()
-                .get(index)
-                .and_then(|zone| zone.leds().first().copied())
-                .unwrap_or(theme::LED_OFF);
+            let led = crate::leds::unit_colour(device, index);
             let shown = crate::colour::to_hsla(crate::leds::displayed(led));
             window.paint_quad(gpui_kit::fill(bounds, shown).corner_radii(px(across)));
         })

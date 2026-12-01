@@ -131,7 +131,7 @@ impl Action {
             Self::About => IconName::Info,
             Self::Motion => IconName::ZapOff,
             Self::Select(_) => Nav::Lights.icon(),
-            Self::Counts(_) => IconName::CircuitBoard,
+            Self::Counts(_) => IconName::Cpu,
             Self::CopyUsb(_) => IconName::Copy,
             Self::Effect(_) => Nav::Effects.icon(),
             Self::Theme(_) => IconName::Sun,

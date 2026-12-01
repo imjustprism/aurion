@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
-use crate::kit::row::{list_row, row_content, row_icon};
+use crate::kit::row::{list_row, row_content};
 use crate::kit::swatch::colour_dot;
 use crate::leds;
 use crate::model::{self, kind_icon};
@@ -48,11 +48,12 @@ fn row(
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
-    let content = |level: f32| {
-        let lead = glyph.map_or_else(
-            || div().flex_shrink_0().w(theme::ICON),
-            |glyph| row_icon(glyph, level, cx),
-        );
+    let content = |_: f32| {
+        let lead = div().flex_shrink_0().w(theme::ICON).text_color(ink);
+        let lead = match glyph {
+            Some(glyph) => lead.child(icon(glyph, theme::ICON)),
+            None => lead,
+        };
         row_content()
             .gap(theme::SPACE_12)
             .child(lead)
@@ -117,11 +118,7 @@ fn device_tail(device: &Device, screen: &Lights, cx: &App) -> Option<AnyElement>
 pub(crate) fn unit_dot(device: &Device, index: usize, screen: &Lights) -> AnyElement {
     let across = f32::from(theme::DOT);
     leds::painter(&screen.live, device, move |device, bounds, window, _| {
-        let led = device
-            .zones()
-            .get(index)
-            .and_then(|zone| zone.leds().first().copied())
-            .unwrap_or(theme::LED_OFF);
+        let led = leds::unit_colour(device, index);
         leds::paint_led(bounds.center(), across, Some(led), window);
     })
     .flex_shrink_0()

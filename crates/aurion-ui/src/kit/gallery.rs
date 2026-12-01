@@ -179,7 +179,7 @@ fn rows(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let row = |key: &'static str, depth: u8, chosen: Selection, name: &'static str| {
         let content = move |level| {
             row_content()
-                .child(row_icon(IconName::Fan, level, cx))
+                .child(row_icon(IconName::Wind, level, cx))
                 .child(row_name(name, level, cx))
                 .child(badge(Badge::Code, "D_LED1", cx))
         };

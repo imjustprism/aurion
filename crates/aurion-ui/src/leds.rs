@@ -146,6 +146,16 @@ pub(crate) fn painter(
     )
 }
 
+/// Returns the live colour of unit `index` of `device`: its first LED, the one colour the
+/// hardware shows for it, or the off colour when it has none.
+pub(crate) fn unit_colour(device: &Device, index: usize) -> Rgb8 {
+    device
+        .zones()
+        .get(index)
+        .and_then(|zone| zone.leds().first().copied())
+        .unwrap_or(theme::LED_OFF)
+}
+
 /// Returns a slot on `live` showing `device`'s live colour as a dot `diameter` across: its
 /// first LED, or the off slot when it has none.
 pub(crate) fn dot(live: &Board, device: &Device, diameter: Pixels) -> Canvas<Order> {

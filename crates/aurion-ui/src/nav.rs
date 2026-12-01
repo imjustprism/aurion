@@ -25,7 +25,7 @@ impl Nav {
     const fn facts(self) -> (&'static str, IconName) {
         match self {
             Self::Lights => ("All lights", IconName::Lightbulb),
-            Self::Effects => ("Effects", IconName::Sparkles),
+            Self::Effects => ("Effects", IconName::WavesHorizontal),
             Self::Profiles => ("Profiles", IconName::Layers),
             Self::Layout => ("Layout", IconName::LayoutGrid),
         }

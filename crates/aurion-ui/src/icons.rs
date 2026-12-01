@@ -1,11 +1,13 @@
 //! The icons the app draws, and the asset source that serves them.
 //!
 //! Every icon the app shows is a Lucide icon (ISC licence, `assets/icons/LICENSE`), its file
-//! kept as Lucide publishes it on its 24 unit grid and drawn with a 1.5 unit stroke in place of
-//! Lucide's 2 ([`thinned`]), at 16 px. Each is served under its [`IconName`]'s path, so that
-//! enum stays the one table of icons; an icon a component draws by itself comes from the
-//! component bundle, thinned the same way. The app's mark is one file, [`MARK`], so replacing
-//! it is one file change.
+//! kept as Lucide publishes it on its 24 unit grid with its 2 unit stroke, drawn at 16 px: a
+//! 1.33 px line at 100 % display scale, and exactly 2 device pixels on whole pixels at 150 %.
+//! GPUI rasterises an icon at twice its device size and draws it down, so a thinner stroke on
+//! fractional pixels comes out as a grey smear; Lucide's own does not. Each is served under its
+//! [`IconName`]'s path, so that enum stays the one table of icons; an icon a component draws
+//! by itself comes from the component bundle as it is. The app's mark is one file, [`MARK`],
+//! so replacing it is one file change.
 
 use std::borrow::Cow;
 
@@ -28,13 +30,8 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         IconName::ChevronRight,
         include_bytes!("../assets/icons/chevron-right.svg"),
     ),
-    (
-        IconName::CircuitBoard,
-        include_bytes!("../assets/icons/circuit-board.svg"),
-    ),
     (IconName::Copy, include_bytes!("../assets/icons/copy.svg")),
-    (IconName::Fan, include_bytes!("../assets/icons/fan.svg")),
-    (IconName::Gpu, include_bytes!("../assets/icons/gpu.svg")),
+    (IconName::Cpu, include_bytes!("../assets/icons/cpu.svg")),
     (IconName::Info, include_bytes!("../assets/icons/info.svg")),
     (
         IconName::Layers,
@@ -53,6 +50,10 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         include_bytes!("../assets/icons/log-out.svg"),
     ),
     (IconName::Minus, include_bytes!("../assets/icons/minus.svg")),
+    (
+        IconName::Monitor,
+        include_bytes!("../assets/icons/monitor.svg"),
+    ),
     (
         IconName::PanelLeft,
         include_bytes!("../assets/icons/panel-left.svg"),
@@ -84,10 +85,6 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         include_bytes!("../assets/icons/settings.svg"),
     ),
     (
-        IconName::Sparkles,
-        include_bytes!("../assets/icons/sparkles.svg"),
-    ),
-    (
         IconName::Square,
         include_bytes!("../assets/icons/square.svg"),
     ),
@@ -97,6 +94,11 @@ const LUCIDE: [(IconName, &[u8]); 30] = [
         IconName::Unplug,
         include_bytes!("../assets/icons/unplug.svg"),
     ),
+    (
+        IconName::WavesHorizontal,
+        include_bytes!("../assets/icons/waves-horizontal.svg"),
+    ),
+    (IconName::Wind, include_bytes!("../assets/icons/wind.svg")),
     (IconName::X, include_bytes!("../assets/icons/x.svg")),
     (
         IconName::ZapOff,
@@ -118,22 +120,6 @@ fn drawn(path: &str) -> Option<&'static [u8]> {
         .map(|(_, svg)| *svg)
 }
 
-/// The stroke every bundled Lucide icon is drawn with.
-const LUCIDE_STROKE: &str = "stroke-width=\"2\"";
-/// The stroke the app draws them with.
-const STROKE: &str = "stroke-width=\"1.5\"";
-
-/// Returns the icon `svg` with [`LUCIDE_STROKE`] drawn as [`STROKE`]; anything else, or bytes
-/// that are not text, as it is.
-fn thinned(svg: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
-    match std::str::from_utf8(&svg) {
-        Ok(text) if text.contains(LUCIDE_STROKE) => {
-            Cow::Owned(text.replace(LUCIDE_STROKE, STROKE).into_bytes())
-        }
-        Ok(_) | Err(_) => svg,
-    }
-}
-
 /// The app's asset source: its Lucide icons and its mark, then the component bundle.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Icons;
@@ -141,12 +127,12 @@ pub(crate) struct Icons;
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
         if let Some(svg) = drawn(path) {
-            return Ok(Some(thinned(Cow::Borrowed(svg))));
+            return Ok(Some(Cow::Borrowed(svg)));
         }
         if path == MARK {
             return Ok(Some(Cow::Borrowed(MARK_SVG)));
         }
-        Ok(Assets.load(path)?.map(thinned))
+        Assets.load(path)
     }
 
     fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
@@ -275,8 +261,8 @@ mod tests {
         assert_eq!(files, rows);
     }
 
-    /// Checks the served set: every file Lucide's, on its 24 unit grid with the 2 unit stroke
-    /// the app thins, no name twice, and the mark served from its one file.
+    /// Checks the served set: every file Lucide's, on its 24 unit grid with its 2 unit stroke,
+    /// no name twice, and the mark served from its one file.
     ///
     /// # Panics
     ///
@@ -286,7 +272,7 @@ mod tests {
         for (index, (name, svg)) in LUCIDE.iter().enumerate() {
             let text = std::str::from_utf8(svg).unwrap();
             assert!(text.contains(r#"viewBox="0 0 24 24""#), "{}", name.path());
-            assert!(text.contains(LUCIDE_STROKE), "{}", name.path());
+            assert!(text.contains(r#"stroke-width="2""#), "{}", name.path());
             assert!(
                 LUCIDE
                     .iter()
@@ -320,8 +306,8 @@ mod tests {
         assert_eq!(rc.trim(), r#"1 ICON "aurion.ico""#);
     }
 
-    /// Checks that the app's own file is served in place of the bundle's, thinned, and an
-    /// icon it has no file for still comes from the bundle.
+    /// Checks that the app's own file is served in place of the bundle's, as Lucide publishes
+    /// it, and an icon it has no file for still comes from the bundle.
     ///
     /// # Panics
     ///
@@ -333,31 +319,8 @@ mod tests {
             String::from_utf8(svg.into_owned()).unwrap()
         };
         assert!(text(IconName::Search).contains("lucide-static"));
-        assert!(text(IconName::Search).contains(STROKE));
-        assert!(!text(IconName::Search).contains(LUCIDE_STROKE));
+        assert!(text(IconName::Search).contains(r#"stroke-width="2""#));
         assert!(!text(IconName::Bell).contains("lucide-static"));
         assert_eq!(drawn("icons/search.svg"), drawn(&IconName::Search.path()));
-    }
-
-    /// Checks that a bundled icon is thinned to the 1.5 stroke and nothing else changes.
-    ///
-    /// # Panics
-    ///
-    /// When the check fails.
-    #[test]
-    fn icons_are_drawn_thin() {
-        let svg = thinned(Assets.load(&IconName::Close.path()).unwrap().unwrap());
-        assert_eq!(
-            std::str::from_utf8(&svg).unwrap(),
-            concat!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" "#,
-                r#"viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" "#,
-                r#"stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x">"#,
-                r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>"#,
-                "\n"
-            )
-        );
-        let other: Cow<'static, [u8]> = Cow::Borrowed(b"<svg stroke-width=\"1\"/>");
-        assert_eq!(&*thinned(other), b"<svg stroke-width=\"1\"/>");
     }
 }
