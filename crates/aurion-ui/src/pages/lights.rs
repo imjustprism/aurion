@@ -20,7 +20,7 @@ use gpui_kit::{
 use crate::app::Lights;
 use crate::centre::{self, centred, head};
 use crate::icons::icon;
-use crate::kit::ink::{IconState, icon_colour, lit};
+use crate::kit::ink::{Ground, IconState, icon_colour, lit};
 use crate::kit::ring::ring;
 use crate::kit::slider::Slide;
 use crate::left::unit_dot;
@@ -207,7 +207,7 @@ fn devices(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
             let chevron = waits.then(|| {
                 div()
                     .ml(theme::SPACE_4)
-                    .text_color(icon_colour(pal(cx), IconState::Rest))
+                    .text_color(icon_colour(pal(cx), Ground::Solid, IconState::Rest))
                     .child(icon(IconName::ChevronRight, theme::ICON))
             });
             Face::Ui
@@ -231,7 +231,7 @@ fn devices(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
                 })
                 .child(
                     div()
-                        .text_color(icon_colour(pal(cx), glyph))
+                        .text_color(icon_colour(pal(cx), Ground::Solid, glyph))
                         .child(icon(kind_icon(device.kind), theme::ICON)),
                 )
                 .child(

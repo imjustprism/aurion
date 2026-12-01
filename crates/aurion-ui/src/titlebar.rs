@@ -18,7 +18,7 @@ use gpui_kit::{
 use crate::actions::Action;
 use crate::app::{Lights, Shown};
 use crate::icons::{MARK, icon};
-use crate::kit::ink::{IconState, icon_colour};
+use crate::kit::ink::{Ground, IconState, icon_colour};
 use crate::kit::kbd::spaced;
 use crate::kit::menu::{Anchor, Item, menu};
 use crate::kit::popover::Popover;
@@ -65,6 +65,7 @@ fn app_menu(at: Anchor, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement
 /// Returns the app's button: its mark, "Aurion" and a chevron, on the selected fill while the
 /// app menu is open, opening it under the button.
 fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let glass = Ground::Glass(screen.frame_alpha());
     let open = screen.app_menu.is_some();
     let tip = Tip::new("App menu").show(if open { Show::Hidden } else { Show::Always });
     let chevron = if open {
@@ -94,9 +95,9 @@ fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
         .child("Aurion")
         .child(
             div()
-                .text_color(icon_colour(pal(cx), chevron))
+                .text_color(icon_colour(pal(cx), glass, chevron))
                 .group_hover("app-menu", |style| {
-                    style.text_color(icon_colour(pal(cx), IconState::Hover))
+                    style.text_color(icon_colour(pal(cx), glass, IconState::Hover))
                 })
                 .child(icon(IconName::ChevronDown, theme::ICON)),
         )
@@ -111,6 +112,7 @@ fn app_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
 
 /// Returns the sidebar's toggle: the panel icon, open or folded as the sidebar is.
 fn sidebar_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement {
+    let glass = Ground::Glass(screen.frame_alpha());
     let (glyph, words) = match screen.sidebar.shown() {
         Shown::Open => (IconName::PanelLeft, "Hide the sidebar"),
         Shown::Closed => (IconName::PanelLeftOpen, "Show the sidebar"),
@@ -123,12 +125,12 @@ fn sidebar_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
         .justify_center()
         .size(theme::TITLE_BUTTON)
         .rounded(theme::RADIUS)
-        .text_color(icon_colour(pal(cx), IconState::Rest))
+        .text_color(icon_colour(pal(cx), glass, IconState::Rest))
         .cursor_pointer()
         .hover(|style| {
             style
                 .bg(fill(pal(cx), Fill::Control))
-                .text_color(icon_colour(pal(cx), IconState::Hover))
+                .text_color(icon_colour(pal(cx), glass, IconState::Hover))
         })
         .tooltip(Tip::new(words).keys(Action::Sidebar.shortcut()).build())
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_sidebar(cx)))
@@ -137,7 +139,7 @@ fn sidebar_button(screen: &Lights, cx: &Context<'_, Lights>) -> impl IntoElement
 
 /// Returns the search field centred in the titlebar: its icon, "Search" and its key hint,
 /// opening the command palette.
-fn search(cx: &Context<'_, Lights>) -> impl IntoElement {
+fn search(glass: Ground, cx: &Context<'_, Lights>) -> impl IntoElement {
     let keys = Action::Palette.shortcut().map(spaced);
     div()
         .id("search")
@@ -149,12 +151,12 @@ fn search(cx: &Context<'_, Lights>) -> impl IntoElement {
         .px(theme::SPACE_12)
         .rounded(theme::RADIUS)
         .bg(fill(pal(cx), Fill::Control))
-        .text_color(icon_colour(pal(cx), IconState::Rest))
+        .text_color(icon_colour(pal(cx), glass, IconState::Rest))
         .cursor_pointer()
         .hover(|style| {
             style
                 .bg(fill(pal(cx), Fill::Selected))
-                .text_color(icon_colour(pal(cx), IconState::Hover))
+                .text_color(icon_colour(pal(cx), glass, IconState::Hover))
         })
         .on_click(cx.listener(|this, _: &ClickEvent, win, cx| this.open_finder(win, cx)))
         .child(icon(IconName::Search, theme::ICON))
@@ -198,7 +200,7 @@ impl Caption {
 /// It is 46 px wide and the titlebar's height, flush to the window's corner, its 10 px glyph
 /// from the system's caption font in the icon grey, the text colour on a soft fill under the
 /// pointer, and red with a white glyph for close.
-pub(crate) fn window_button(caption: Caption, cx: &App) -> impl IntoElement {
+pub(crate) fn window_button(caption: Caption, glass: Ground, cx: &App) -> impl IntoElement {
     let (area, glyph, name) = caption.facts();
     let close = caption == Caption::Close;
     div()
@@ -212,14 +214,14 @@ pub(crate) fn window_button(caption: Caption, cx: &App) -> impl IntoElement {
         .h_full()
         .font_family(theme::caption_font(cx))
         .text_size(theme::CAPTION_GLYPH)
-        .text_color(icon_colour(pal(cx), IconState::Rest))
+        .text_color(icon_colour(pal(cx), glass, IconState::Rest))
         .hover(move |style| {
             if close {
                 style.bg(theme::CLOSE_HOVER).text_color(gpui_kit::white())
             } else {
                 style
                     .bg(fill(pal(cx), Fill::Control))
-                    .text_color(icon_colour(pal(cx), IconState::Hover))
+                    .text_color(icon_colour(pal(cx), glass, IconState::Hover))
             }
         })
         .tooltip(Tip::new(name).build())
@@ -234,6 +236,7 @@ pub(crate) fn titlebar(
     window: &Window,
     cx: &Context<'_, Lights>,
 ) -> impl IntoElement {
+    let glass = Ground::Glass(screen.frame_alpha());
     let size = if window.is_maximized() {
         Caption::Restore
     } else {
@@ -258,9 +261,9 @@ pub(crate) fn titlebar(
         .child(app_button(screen, cx))
         .child(sidebar_button(screen, cx))
         .child(div().flex_1())
-        .child(window_button(Caption::Minimise, cx))
-        .child(window_button(size, cx))
-        .child(window_button(Caption::Close, cx))
+        .child(window_button(Caption::Minimise, glass, cx))
+        .child(window_button(size, glass, cx))
+        .child(window_button(Caption::Close, glass, cx))
         .child(
             div()
                 .absolute()
@@ -271,7 +274,7 @@ pub(crate) fn titlebar(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(search(cx)),
+                .child(search(glass, cx)),
         )
         .children(screen.app_menu.map(|at| app_menu(at, screen, cx)))
 }

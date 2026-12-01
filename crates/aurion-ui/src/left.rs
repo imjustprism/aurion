@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use crate::app::Lights;
 use crate::icons::icon;
-use crate::kit::ink::{IconState, icon_colour, icon_ink};
+use crate::kit::ink::{Ground, IconState, icon_colour, icon_ink_on};
 use crate::kit::row::{list_row, row_content};
 use crate::kit::swatch::colour_dot;
 use crate::leds;
@@ -49,10 +49,13 @@ fn row(
     screen: &Lights,
     cx: &Context<'_, Lights>,
 ) -> Stateful<Div> {
+    let glass = Ground::Glass(screen.frame_alpha());
     let content = |level: f32| {
         let glyph_ink = match rest {
-            IconState::Disabled => icon_colour(pal(cx), IconState::Disabled),
-            IconState::Rest | IconState::Hover | IconState::Selected => icon_ink(level, cx),
+            IconState::Disabled => icon_colour(pal(cx), glass, IconState::Disabled),
+            IconState::Rest | IconState::Hover | IconState::Selected => {
+                icon_ink_on(level, glass, cx)
+            }
         };
         let lead = div().flex_shrink_0().w(theme::ICON).text_color(glyph_ink);
         let lead = match glyph {
@@ -99,6 +102,7 @@ fn needs_you(cx: &App) -> AnyElement {
 /// That is its live colour while it lights, the needs-you dot while it waits for its counts,
 /// the unplugged mark while it is not driven, and nothing when Aurion cannot drive it.
 fn device_tail(device: &Device, screen: &Lights, cx: &App) -> Option<AnyElement> {
+    let glass = Ground::Glass(screen.frame_alpha());
     match device.status() {
         Status::Ready => Some(
             leds::dot(&screen.live, device, theme::DOT)
@@ -110,7 +114,7 @@ fn device_tail(device: &Device, screen: &Lights, cx: &App) -> Option<AnyElement>
         Status::Faulted(_) => Some(
             div()
                 .flex_shrink_0()
-                .text_color(icon_colour(pal(cx), IconState::Rest))
+                .text_color(icon_colour(pal(cx), glass, IconState::Rest))
                 .child(icon(IconName::Unplug, theme::ICON))
                 .into_any_element(),
         ),

@@ -8,7 +8,12 @@
 
 use gpui_kit::{Context, Rgba, Window, WindowBackgroundAppearance};
 
+use aurion_core::Rgb8;
+
 use crate::app::Lights;
+use crate::colour;
+use crate::fade;
+use crate::palette::{Base, Palette, contrast};
 use strum::{IntoStaticStr, VariantArray};
 
 /// What shows behind the window; its `&'static str` is the word the preference file writes.
@@ -90,15 +95,63 @@ impl Transparency {
 
 /// Returns the alpha, 0 to 1, the window's frame is painted at under `material`.
 ///
-/// Solid when opaque, else 90, 85 or 81 percent as `transparency` says, so the sidebar on the
-/// frame lets the material through. The content card over it is solid.
+/// Solid when opaque, else 85, 75 or 65 percent as `transparency` says, so the blurred desktop
+/// shows through the sidebar and the titlebar. 65 % is as far as it goes: past it the text on
+/// the frame falls under 4.5:1 over a white desktop. The content card over it is solid.
 pub(crate) const fn frame(material: Material, transparency: Transparency) -> f32 {
     match (material, transparency) {
         (Material::Opaque, _) => 1.,
-        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Subtle) => 0.90,
-        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Default) => 0.85,
-        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Strong) => 0.81,
+        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Subtle) => 0.85,
+        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Default) => 0.75,
+        (Material::Blurred | Material::Transparent | Material::Mica, Transparency::Strong) => 0.65,
     }
+}
+
+/// Returns the desktop behind the frame that makes it hardest to read on: white behind a
+/// dark theme, black behind a light one.
+const fn worst_backdrop(base: Base) -> Rgba {
+    let level = match base {
+        Base::Dark => 1.,
+        Base::Light => 0.,
+    };
+    Rgba {
+        r: level,
+        g: level,
+        b: level,
+        a: 1.,
+    }
+}
+
+/// Returns `frame` painted at `alpha` over `backdrop`, as the window shows it.
+fn over(frame: Rgba, alpha: f32, backdrop: Rgba) -> Rgb8 {
+    let blend = |front: f32, back: f32| (front - back).mul_add(alpha, back);
+    colour::from_rgba(Rgba {
+        r: blend(frame.r, backdrop.r),
+        g: blend(frame.g, backdrop.g),
+        b: blend(frame.b, backdrop.b),
+        a: 1.,
+    })
+}
+
+/// The contrast an icon at rest needs against what it is drawn on.
+const ICON_CONTRAST: f32 = 3.;
+
+/// Returns the colour of an icon at rest on the frame of `palette` painted at `alpha`.
+///
+/// It is the theme's icon grey while that keeps 3:1 against the frame over both the worst
+/// desktop and the solid frame; else the first of 32 steps from the icon grey toward the text
+/// colour that does, so on a see-through frame an icon at rest is as quiet as it can be and
+/// still seen.
+pub(crate) fn glass_icon(palette: &Palette, alpha: f32) -> Rgba {
+    let worst = over(palette.window, alpha, worst_backdrop(palette.base));
+    let solid = colour::from_rgba(palette.window);
+    std::iter::once(palette.icon)
+        .chain((1..=32_u8).map(|step| fade::mix(palette.icon, palette.text, f32::from(step) / 32.)))
+        .find(|candidate| {
+            let ink = colour::from_rgba(*candidate);
+            contrast(ink, worst) >= ICON_CONTRAST && contrast(ink, solid) >= ICON_CONTRAST
+        })
+        .unwrap_or(palette.text)
 }
 
 /// Returns `colour` at `alpha`.
@@ -173,7 +226,7 @@ mod tests {
         assert_eq!(solid, [Material::Opaque]);
     }
 
-    /// Checks the frame's alpha: solid when opaque, and 90, 85 and 81 percent at the three
+    /// Checks the frame's alpha: solid when opaque, and 85, 75 and 65 percent at the three
     /// transparencies, whatever the material.
     ///
     /// # Panics
@@ -183,11 +236,59 @@ mod tests {
     fn the_frame_is_as_solid_as_the_design() {
         assert!((frame(Material::Opaque, Transparency::Strong) - 1.).abs() < f32::EPSILON);
         let at = |transparency| frame(Material::Blurred, transparency);
-        assert!((at(Transparency::Subtle) - 0.90).abs() < f32::EPSILON);
-        assert!((at(Transparency::Default) - 0.85).abs() < f32::EPSILON);
-        assert!((at(Transparency::Strong) - 0.81).abs() < f32::EPSILON);
+        assert!((at(Transparency::Subtle) - 0.85).abs() < f32::EPSILON);
+        assert!((at(Transparency::Default) - 0.75).abs() < f32::EPSILON);
+        assert!((at(Transparency::Strong) - 0.65).abs() < f32::EPSILON);
         let mica = frame(Material::Mica, Transparency::Default);
-        assert!((mica - 0.85).abs() < f32::EPSILON);
+        assert!((mica - 0.75).abs() < f32::EPSILON);
+    }
+
+    /// Checks the frame's worst case at each transparency, its values written out.
+    ///
+    /// The frame over a white desktop on Dark and a black one on Light, the text on it at
+    /// least 4.5:1, and the icon at rest the grey that keeps 3:1, the theme's own grey when the
+    /// frame is solid.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_frame_reads_over_the_worst_desktop() {
+        use crate::palette::{DARK, LIGHT};
+        let ratio = |a: Rgb8, b: Rgb8| (contrast(a, b) * 100.).round() / 100.;
+        let grey = |value: u8| Rgb8::new(value, value, value);
+        let dark = [
+            (0.85, 49, 11.11, 0x7E),
+            (0.75, 73, 7.69, 0x99),
+            (0.65, 97, 5.29, 0xB7),
+        ];
+        for (alpha, behind, text, icon) in dark {
+            let worst = over(DARK.window, alpha, worst_backdrop(Base::Dark));
+            assert_eq!(worst, grey(behind), "{alpha}");
+            assert!((ratio(colour::from_rgba(DARK.text), worst) - text).abs() < 0.02);
+            assert_eq!(
+                colour::from_rgba(glass_icon(&DARK, alpha)),
+                grey(icon),
+                "{alpha}"
+            );
+        }
+        let light = [
+            (0.85, 204, 11.16, 0x70),
+            (0.75, 180, 8.65, 0x5F),
+            (0.65, 155, 6.45, 0x4B),
+        ];
+        for (alpha, behind, text, icon) in light {
+            let worst = over(LIGHT.window, alpha, worst_backdrop(Base::Light));
+            assert_eq!(worst.r, behind, "{alpha}");
+            assert!((ratio(colour::from_rgba(LIGHT.text), worst) - text).abs() < 0.02);
+            assert_eq!(
+                colour::from_rgba(glass_icon(&LIGHT, alpha)).r,
+                icon,
+                "{alpha}"
+            );
+        }
+        assert_eq!(glass_icon(&DARK, 1.), DARK.icon);
+        assert_eq!(glass_icon(&LIGHT, 1.), LIGHT.icon);
     }
 
     /// Checks what each material asks Windows for, and the words the preference file writes.

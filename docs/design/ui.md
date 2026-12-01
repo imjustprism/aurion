@@ -389,7 +389,15 @@ Direction A at the top of this file. What follows is what that list leaves out.
 
 - **Window material.** Settings > Appearance has Window material (Opaque, Blurred,
   Transparent, Mica; default Blurred) and Transparency (Subtle, Default, Strong). See-through,
-  the frame is painted at 90, 85 or 81 % (`material::frame`); the card is solid. Opaque paints
+  the frame is painted at 85, 75 or 65 % (`material::frame`), so the blurred desktop shows
+  through the sidebar and the titlebar; the card is solid. 65 % is the floor: over a white
+  desktop the frame's text keeps 5.3:1 there (11.1 and 7.7:1 at 85 and 75 %). An icon at rest
+  on the frame keeps 3:1 over that worst desktop by stepping from the icon grey toward the text
+  colour only as far as it must (`material::glass_icon`: `#7E7E7E`, `#999999`, `#B7B7B7` on
+  Dark; `#707070`, `#5F5F5F`, `#4B4B4B` on Light, whose worst desktop is black). The blur is
+  Windows' own and draws only while Settings > Personalisation > Colours > Transparency
+  effects is on; with it off, as on the machine this was built on, Windows fills behind the
+  window with a solid colour and the frame looks opaque at any alpha. Opaque paints
   the frame solid. Under Opaque the Transparency row says it has no effect. Leaving Mica does
   not clear the Mica backdrop until the app restarts: GPUI sets it through a DWM attribute it
   never resets.

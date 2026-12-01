@@ -23,8 +23,10 @@ use crate::about;
 use crate::actions::MAX_QUERY;
 use crate::app::{Choice, Lights, Motion};
 use crate::fade::Surface;
+use crate::icons::icon;
+use crate::kit::ink::{Ground, icon_ink_on};
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::row::{list_row, row_content, row_icon, row_name};
+use crate::kit::row::{list_row, row_content, row_name};
 use crate::kit::select::SelectState;
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
@@ -363,7 +365,7 @@ fn show(lights: &Entity<Lights>, open: Option<AnyWindowHandle>, cx: &mut App) {
 }
 
 /// Returns the window's titlebar: its name in the drag area, and the window buttons.
-fn titlebar(cx: &App) -> Div {
+fn titlebar(glass: Ground, cx: &App) -> Div {
     div()
         .flex()
         .flex_shrink_0()
@@ -379,8 +381,8 @@ fn titlebar(cx: &App) -> Div {
                 .pl(theme::SPACE_16)
                 .child("Settings"),
         )
-        .child(window_button(Caption::Minimise, cx))
-        .child(window_button(Caption::Close, cx))
+        .child(window_button(Caption::Minimise, glass, cx))
+        .child(window_button(Caption::Close, glass, cx))
 }
 
 /// Whether the search field holds a query.
@@ -412,7 +414,12 @@ fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Light
         let content = |level| {
             row_content()
                 .gap(theme::SPACE_12)
-                .child(row_icon(category.facts().1, level, cx))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(icon_ink_on(level, Ground::Glass(screen.frame_alpha()), cx))
+                        .child(icon(category.facts().1, theme::ICON)),
+                )
                 .child(row_name(category.name(), level, cx))
         };
         list_row((&key, 0), chosen, content, screen, cx).on_click(cx.listener(
@@ -717,7 +724,7 @@ fn body(screen: &mut Lights, window: &mut Window, cx: &mut Context<'_, Lights>) 
         .flex_col()
         .size_full()
         .bg(material::at(pal(cx).window, screen.frame_alpha()))
-        .child(titlebar(cx))
+        .child(titlebar(Ground::Glass(screen.frame_alpha()), cx))
         .child(
             div()
                 .flex()

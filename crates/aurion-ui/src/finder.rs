@@ -18,7 +18,7 @@ use crate::actions::{self, Action, score};
 use crate::app::Lights;
 use crate::icons::icon;
 use crate::kit::empty::empty_state;
-use crate::kit::ink::{IconState, icon_colour};
+use crate::kit::ink::{Ground, IconState, icon_colour};
 use crate::kit::{
     kbd::shortcut,
     popover::{Popover, popover},
@@ -186,7 +186,7 @@ fn query(open: &Finder, cx: &Context<'_, Lights>) -> impl IntoElement {
         .gap(theme::SPACE_12)
         .h(px(QUERY_ROW))
         .px(theme::SPACE_8)
-        .text_color(icon_colour(pal(cx), IconState::Rest))
+        .text_color(icon_colour(pal(cx), Ground::Solid, IconState::Rest))
         .child(icon(IconName::Search, theme::ICON))
         .child(div().flex_1().min_w_0().child(input))
         .child(

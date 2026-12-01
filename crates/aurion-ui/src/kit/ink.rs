@@ -5,6 +5,7 @@ use gpui_kit::{App, Context, ElementId, Rgba, StatefulInteractiveElement};
 
 use crate::app::Lights;
 use crate::fade::{self, End};
+use crate::material;
 use crate::palette::{Palette, pal};
 use crate::selection::Selection;
 use crate::settings::Redraw;
@@ -44,24 +45,40 @@ pub(crate) enum IconState {
     Disabled,
 }
 
-/// Returns the colour of an icon in `state` under `palette`.
-pub(crate) const fn icon_colour(palette: &Palette, state: IconState) -> Rgba {
-    match state {
-        IconState::Rest => palette.icon,
-        IconState::Hover | IconState::Selected => palette.text,
-        IconState::Disabled => palette.text_off,
+/// What an icon is drawn on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Ground {
+    /// The card or a floating layer: solid.
+    Solid,
+    /// The window's frame, painted at this alpha over the blurred desktop.
+    Glass(f32),
+}
+
+/// Returns the colour of an icon in `state` on `ground` under `palette`.
+pub(crate) fn icon_colour(palette: &Palette, ground: Ground, state: IconState) -> Rgba {
+    match (state, ground) {
+        (IconState::Rest, Ground::Solid) => palette.icon,
+        (IconState::Rest, Ground::Glass(alpha)) => material::glass_icon(palette, alpha),
+        (IconState::Hover | IconState::Selected, _) => palette.text,
+        (IconState::Disabled, _) => palette.text_off,
     }
 }
 
-/// Returns the colour of an icon `level` of the way from rest to hovered or selected, as a
-/// row's fade gives it.
-pub(crate) fn icon_ink(level: f32, cx: &App) -> Rgba {
+/// Returns the colour of an icon on `ground` `level` of the way from rest to hovered or
+/// selected, as a row's fade gives it.
+pub(crate) fn icon_ink_on(level: f32, ground: Ground, cx: &App) -> Rgba {
     let palette = pal(cx);
     fade::mix(
-        icon_colour(palette, IconState::Rest),
-        icon_colour(palette, IconState::Hover),
+        icon_colour(palette, ground, IconState::Rest),
+        icon_colour(palette, ground, IconState::Hover),
         level,
     )
+}
+
+/// Returns the colour of an icon on a solid ground `level` of the way from rest to hovered or
+/// selected.
+pub(crate) fn icon_ink(level: f32, cx: &App) -> Rgba {
+    icon_ink_on(level, Ground::Solid, cx)
 }
 
 /// Returns the colour of a label `level` of the way from dim to bright.
@@ -97,8 +114,14 @@ mod tests {
     /// When the check fails.
     #[test]
     fn an_icon_at_rest_is_quiet_grey() {
-        assert!(same(icon_colour(&DARK, IconState::Rest), grey(0x6A_6A6A)));
-        assert!(same(icon_colour(&LIGHT, IconState::Rest), grey(0x85_8585)));
+        assert!(same(
+            icon_colour(&DARK, Ground::Solid, IconState::Rest),
+            grey(0x6A_6A6A)
+        ));
+        assert!(same(
+            icon_colour(&LIGHT, Ground::Solid, IconState::Rest),
+            grey(0x85_8585)
+        ));
     }
 
     /// Checks a hovered icon: the text colour, `#EDEDED` on Dark and `#171717` on Light.
@@ -108,8 +131,14 @@ mod tests {
     /// When the check fails.
     #[test]
     fn a_hovered_icon_is_the_text_colour() {
-        assert!(same(icon_colour(&DARK, IconState::Hover), grey(0xED_EDED)));
-        assert!(same(icon_colour(&LIGHT, IconState::Hover), grey(0x17_1717)));
+        assert!(same(
+            icon_colour(&DARK, Ground::Solid, IconState::Hover),
+            grey(0xED_EDED)
+        ));
+        assert!(same(
+            icon_colour(&LIGHT, Ground::Solid, IconState::Hover),
+            grey(0x17_1717)
+        ));
     }
 
     /// Checks a selected icon: the text colour, `#EDEDED` on Dark and `#171717` on Light.
@@ -120,11 +149,11 @@ mod tests {
     #[test]
     fn a_selected_icon_is_the_text_colour() {
         assert!(same(
-            icon_colour(&DARK, IconState::Selected),
+            icon_colour(&DARK, Ground::Solid, IconState::Selected),
             grey(0xED_EDED)
         ));
         assert!(same(
-            icon_colour(&LIGHT, IconState::Selected),
+            icon_colour(&LIGHT, Ground::Solid, IconState::Selected),
             grey(0x17_1717)
         ));
     }
@@ -138,11 +167,11 @@ mod tests {
     #[test]
     fn a_disabled_icon_is_dimmer_than_at_rest() {
         assert!(same(
-            icon_colour(&DARK, IconState::Disabled),
+            icon_colour(&DARK, Ground::Solid, IconState::Disabled),
             grey(0x5A_5A5A)
         ));
         assert!(same(
-            icon_colour(&LIGHT, IconState::Disabled),
+            icon_colour(&LIGHT, Ground::Solid, IconState::Disabled),
             grey(0xA8_A8A8)
         ));
     }
