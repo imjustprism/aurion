@@ -32,7 +32,7 @@ pub(crate) fn list_row(
         .flex_shrink_0()
         .items_center()
         .gap(theme::SPACE_8)
-        .h(theme::LIST_ROW)
+        .h(theme::ROW)
         .mx(theme::SPACE_8)
         .pl(theme::SPACE_8 + indent)
         .pr(theme::SPACE_8)

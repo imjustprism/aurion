@@ -24,8 +24,6 @@ use crate::theme::{self, Face};
 
 /// The width of the page's block.
 const BLOCK: f32 = 520.;
-/// A profile's row: its name over what it says.
-const PROFILE_ROW: f32 = 56.;
 
 /// What the active profile's row says at its right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +69,7 @@ fn profile_row(
         .id(ElementId::NamedInteger("profile".into(), index))
         .flex()
         .items_center()
-        .h(px(PROFILE_ROW))
+        .h(theme::TWO_LINE_ROW)
         .px(theme::SPACE_12)
         .mx(-theme::SPACE_12)
         .rounded(theme::RADIUS)

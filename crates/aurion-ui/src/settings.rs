@@ -613,7 +613,7 @@ fn row(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     div()
         .flex()
         .items_center()
-        .min_h(theme::SETTING_ROW)
+        .min_h(theme::TWO_LINE_ROW)
         .child(
             div()
                 .flex()

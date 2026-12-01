@@ -221,14 +221,12 @@ pub(crate) const SIDEBAR: f32 = 240.;
 pub(crate) const INSET: Pixels = px(8.);
 /// A list, menu or option row, and a control: 32 px on the 4 px grid.
 pub(crate) const ROW: Pixels = px(32.);
-/// A row of the sidebar's and the settings window's lists.
-pub(crate) const LIST_ROW: Pixels = px(32.);
 /// A row of the effect list beside a page's controls.
 pub(crate) const EFFECT_ROW: Pixels = px(36.);
 /// A row of an effect's controls: its label, its control and its value.
 pub(crate) const PARAM_ROW: Pixels = px(40.);
-/// A setting's row in the settings window: its name over one line on what it does.
-pub(crate) const SETTING_ROW: Pixels = px(56.);
+/// A row of a name over one line under it: a setting in the settings window, a profile.
+pub(crate) const TWO_LINE_ROW: Pixels = px(56.);
 /// The label column of an effect's control rows.
 pub(crate) const LABEL_COLUMN: Pixels = px(112.);
 /// The control column of an effect's control rows: a slider, a select or the swatches.
@@ -408,6 +406,20 @@ mod tests {
     #[test]
     fn the_root_paints_nothing() {
         assert!(ROOT_GROUND.a.abs() < f32::EPSILON);
+    }
+
+    /// Checks that each row height has one constant: no two of them hold the same size.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn one_constant_per_row_height() {
+        let heights = [ROW, EFFECT_ROW, PARAM_ROW, TWO_LINE_ROW];
+        assert_eq!(heights, [px(32.), px(36.), px(40.), px(56.)]);
+        for (at, height) in heights.iter().enumerate() {
+            assert!(!heights[at + 1..].contains(height));
+        }
     }
 
     /// Checks that a family the system lacks falls back in order, and that the wanted one
