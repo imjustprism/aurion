@@ -515,8 +515,11 @@ mod tests {
             not_driven(get(3)).as_deref(),
             Some("Aurion can't set the Sapphire graphics card's lights yet")
         );
-        assert_eq!(units_line(get(1)), "4 zones, 240 LEDs");
-        assert_eq!(units_line(get(2)), "3 zones");
+        let every = get(1).clone().with_reach(Reach::EveryLed);
+        assert_eq!(units_line(&every), "4 zones, 240 LEDs");
+        let uncounted = get(2).clone().with_reach(Reach::EveryLed);
+        assert_eq!(units_line(&uncounted), "3 zones");
+        assert_eq!(units_line(get(1)), "4 ports, one colour each");
         let port = get(1).clone().with_reach(Reach::OneColourPer(Unit::Port));
         assert_eq!(units_line(&port), "4 ports, one colour each");
         let header = get(2).clone().with_reach(Reach::OneColourPer(Unit::Header));

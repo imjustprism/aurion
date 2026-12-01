@@ -7,7 +7,7 @@
 use aurion_core::{EffectKind, EffectParams, ProductId, Rgb8, VendorId};
 use aurion_proto::{
     Control, Device, DeviceId, DeviceKind, DeviceList, FanCount, Hardware, LedCount, Lighting,
-    ProtoError, StripLength, Topology, Zone,
+    ProtoError, Reach, StripLength, Topology, Unit, Zone,
 };
 
 /// Fans on each port of the sample Lian Li hub.
@@ -62,6 +62,7 @@ fn fan_hub() -> Device {
             DeviceKind::FanHub,
             Control::Driven(sample_lighting(EffectKind::Rainbow)),
         )
+        .with_reach(Reach::OneColourPer(Unit::Port))
         .with_hardware(Hardware {
             controller: "ENE 6K77".to_owned(),
             vendor: VendorId(0x0CF2),
@@ -81,6 +82,7 @@ fn motherboard() -> Device {
             DeviceKind::Motherboard,
             Control::Driven(sample_lighting(EffectKind::Wave)),
         )
+        .with_reach(Reach::OneColourPer(Unit::Header))
         .with_hardware(Hardware {
             controller: "ITE IT5711".to_owned(),
             vendor: VendorId(0x048D),
@@ -108,6 +110,7 @@ fn graphics_card() -> Device {
         DeviceKind::Graphics,
         Control::Unsupported,
     )
+    .with_reach(Reach::OneColourPer(Unit::Card))
     .with_zone(Zone::new("Card".to_owned(), Topology::Single))
 }
 
@@ -116,8 +119,10 @@ mod tests {
     use super::*;
     use aurion_proto::Status;
 
-    /// Checks the sample devices against the owner's hardware: four ports of three fans with
-    /// 8 + 12 LEDs, three uncounted headers, and one unsupported light.
+    /// Checks the sample devices against the owner's hardware.
+    ///
+    /// Four ports of three fans with 8 + 12 LEDs, three uncounted headers, and one unsupported
+    /// light; each showing one colour per port, header or card, as the real devices do.
     ///
     /// # Panics
     ///
@@ -129,13 +134,16 @@ mod tests {
         assert_eq!(hub.zones().len(), 4);
         assert_eq!(hub.led_count(), Some(240));
         assert_eq!(hub.status(), Status::Ready);
+        assert_eq!(hub.reach, Reach::OneColourPer(Unit::Port));
         let board = list.get(DeviceId::new(2)).unwrap();
         assert_eq!(board.zones().len(), 3);
         assert_eq!(board.led_count(), None);
         assert_eq!(board.status(), Status::NeedsSetup);
         assert_eq!(board.zones()[2].label(), Some("D_LED3"));
+        assert_eq!(board.reach, Reach::OneColourPer(Unit::Header));
         let card = list.get(DeviceId::new(3)).unwrap();
         assert_eq!(card.status(), Status::Unsupported);
         assert_eq!(card.led_count(), Some(1));
+        assert_eq!(card.reach, Reach::OneColourPer(Unit::Card));
     }
 }
