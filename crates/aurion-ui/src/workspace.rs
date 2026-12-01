@@ -126,7 +126,11 @@ pub(crate) fn rows(list: &DeviceList, expanded: &HashSet<DeviceId>) -> Vec<Row> 
 /// Returns whether the sidebar shows `device`'s units: while it is `expanded` and ready to
 /// light.
 pub(crate) fn units_shown(device: &Device, expanded: &HashSet<DeviceId>) -> bool {
-    expanded.contains(&device.id()) && device.status() == Status::Ready
+    let ready = match device.status() {
+        Status::Ready => true,
+        Status::NeedsSetup | Status::Unsupported | Status::Faulted(_) => false,
+    };
+    ready && expanded.contains(&device.id())
 }
 
 /// Returns the row one above (`up`) or below the row `at` in `rows`, staying put at the ends;

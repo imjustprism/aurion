@@ -31,6 +31,15 @@ impl Nav {
         }
     }
 
+    /// Returns where the sidebar shows the entry.
+    pub(crate) const fn place(self) -> Place {
+        match self {
+            Self::Lights => Place::Lights,
+            Self::Effects | Self::Profiles => Place::Row,
+            Self::Layout => Place::Keys,
+        }
+    }
+
     /// Returns the entry's name.
     pub(crate) const fn name(self) -> &'static str {
         self.facts().0
@@ -40,6 +49,17 @@ impl Nav {
     pub(crate) const fn icon(self) -> IconName {
         self.facts().1
     }
+}
+
+/// Where the sidebar shows a navigation entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// At the head of the lights, as All lights.
+    Lights,
+    /// As a row of its own under the lights.
+    Row,
+    /// Not at all: its shortcut and the command palette reach it.
+    Keys,
 }
 
 #[cfg(test)]
@@ -58,5 +78,11 @@ mod tests {
     fn every_tab_is_listed_in_order() {
         let names: Vec<&str> = Nav::VARIANTS.iter().map(|nav| nav.name()).collect();
         assert_eq!(names, ["All lights", "Effects", "Profiles", "Layout"]);
+        let rows: Vec<&str> = Nav::VARIANTS
+            .iter()
+            .filter(|nav| nav.place() == Place::Row)
+            .map(|nav| nav.name())
+            .collect();
+        assert_eq!(rows, ["Effects", "Profiles"]);
     }
 }

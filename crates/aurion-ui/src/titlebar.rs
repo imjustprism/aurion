@@ -176,6 +176,15 @@ fn search(glass: Ground, cx: &Context<'_, Lights>) -> impl IntoElement {
         .children(keys.map(|keys| Face::Key.apply(div(), cx).child(keys)))
 }
 
+/// How a window button shows the pointer over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hover {
+    /// The soft control fill, the glyph in the text colour.
+    Fill,
+    /// The Windows close red, the glyph white.
+    Red,
+}
+
 /// A window button: what it does and the glyph Windows draws for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Caption {
@@ -208,7 +217,10 @@ impl Caption {
 /// pointer, and red with a white glyph for close.
 pub(crate) fn window_button(caption: Caption, glass: Ground, cx: &App) -> impl IntoElement {
     let (area, glyph, name) = caption.facts();
-    let close = caption == Caption::Close;
+    let close = match caption {
+        Caption::Close => Hover::Red,
+        Caption::Minimise | Caption::Maximise | Caption::Restore => Hover::Fill,
+    };
     div()
         .id(name)
         .window_control_area(area)
@@ -221,14 +233,11 @@ pub(crate) fn window_button(caption: Caption, glass: Ground, cx: &App) -> impl I
         .font_family(theme::caption_font(cx))
         .text_size(theme::CAPTION_GLYPH)
         .text_color(icon_colour(pal(cx), glass, IconState::Rest))
-        .hover(move |style| {
-            if close {
-                style.bg(theme::CLOSE_HOVER).text_color(gpui_kit::white())
-            } else {
-                style
-                    .bg(fill(pal(cx), Fill::Control))
-                    .text_color(icon_colour(pal(cx), glass, IconState::Hover))
-            }
+        .hover(move |style| match close {
+            Hover::Red => style.bg(theme::CLOSE_HOVER).text_color(gpui_kit::white()),
+            Hover::Fill => style
+                .bg(fill(pal(cx), Fill::Control))
+                .text_color(icon_colour(pal(cx), glass, IconState::Hover)),
         })
         .tooltip(Tip::new(name).build())
         .child(glyph)

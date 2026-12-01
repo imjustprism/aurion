@@ -25,13 +25,30 @@ const FACTS_GAP: Pixels = px(20.);
 /// The mark beside the app's name.
 const ABOUT_MARK: f32 = 24.;
 
+/// Returns whether About lists `setting` as a fact: every one but the version, which the
+/// mark already shows.
+const fn listed(setting: Setting) -> bool {
+    match setting {
+        Setting::Version => false,
+        Setting::Theme
+        | Setting::Material
+        | Setting::Transparency
+        | Setting::ReduceMotion
+        | Setting::Preferences
+        | Setting::Interface
+        | Setting::Fonts
+        | Setting::Icons
+        | Setting::Devices => true,
+    }
+}
+
 /// Returns the About page of `screen`: the banner, the mark with the name and version, then
 /// each other fact as a key and its value.
 pub(crate) fn page(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let (width, height) = art::ABOUT_SIZE;
     let facts = Setting::VARIANTS
         .iter()
-        .filter(|setting| **setting != Setting::Version)
+        .filter(|setting| listed(**setting))
         .filter_map(|setting| {
             let (category, title, _) = setting.facts();
             let value =

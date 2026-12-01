@@ -188,11 +188,10 @@ fn devices(screen: &Lights, cx: &Context<'_, Lights>) -> Div {
         .flex_col()
         .children(list.devices().iter().map(|device| {
             let id = device.id();
-            let ready = device.status() == Status::Ready;
-            let waits = device.status() == Status::NeedsSetup;
-            let glyph = match device.status() {
-                Status::Ready | Status::NeedsSetup => IconState::Rest,
-                Status::Unsupported | Status::Faulted(_) => IconState::Disabled,
+            let (ready, waits, glyph) = match device.status() {
+                Status::Ready => (true, false, IconState::Rest),
+                Status::NeedsSetup => (false, true, IconState::Rest),
+                Status::Unsupported | Status::Faulted(_) => (false, false, IconState::Disabled),
             };
             let dots = ready.then(|| {
                 div()
@@ -400,8 +399,9 @@ pub(crate) fn page(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -
     {
         return state;
     }
-    if model::readiness(list, screen.pick()) == Readiness::NothingReady {
-        return states::none_ready(screen, cx);
+    match model::readiness(list, screen.pick()) {
+        Readiness::NothingReady => return states::none_ready(screen, cx),
+        Readiness::Ready | Readiness::NotReady => {}
     }
     let (title, sub, top) = titled(screen, cx);
     let chosen = running(screen.shown(cx).effect);

@@ -20,11 +20,12 @@ use crate::kit::row::{list_row, row_content};
 use crate::kit::swatch::colour_dot;
 use crate::leds;
 use crate::model::{self, kind_icon};
-use crate::nav::Nav;
+use crate::nav::{Nav, Place};
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
 use crate::workspace::{Doc, Row, rows};
+use strum::VariantArray as _;
 
 /// The share of the attention colour in the halo round a needs-you dot, as the design draws
 /// it.
@@ -250,13 +251,13 @@ fn lights(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
         .children(drawn)
 }
 
-/// Returns the row of navigation entry `nav`, with `tail` at its right, opening its page.
-fn nav_row(
-    nav: Nav,
-    tail: Option<AnyElement>,
-    screen: &Lights,
-    cx: &Context<'_, Lights>,
-) -> AnyElement {
+/// Returns the row of navigation entry `nav`, opening its page; the Profiles row names the
+/// active profile at its right.
+fn nav_row(nav: Nav, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
+    let tail = match nav {
+        Nav::Profiles => active_profile(screen, cx),
+        Nav::Lights | Nav::Effects | Nav::Layout => None,
+    };
     let key = ElementId::Name(format!("side-{}", nav.name()).into());
     let chosen = Selection::of(&nav, &screen.nav());
     row(
@@ -319,13 +320,10 @@ pub(crate) fn sidebar(screen: &Lights, cx: &Context<'_, Lights>) -> Option<AnyEl
                 .min_h_0()
                 .overflow_y_scroll()
                 .child(lights(screen, cx))
-                .child(nav_row(Nav::Effects, None, screen, cx))
-                .child(nav_row(
-                    Nav::Profiles,
-                    active_profile(screen, cx),
-                    screen,
-                    cx,
-                )),
+                .children(Nav::VARIANTS.iter().filter_map(|nav| match nav.place() {
+                    Place::Row => Some(nav_row(*nav, screen, cx)),
+                    Place::Lights | Place::Keys => None,
+                })),
         )
         .child(settings);
     Some(
