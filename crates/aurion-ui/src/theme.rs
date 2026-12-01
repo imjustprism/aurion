@@ -307,18 +307,31 @@ pub(crate) const fn led_presets() -> [(&'static str, Rgb8); 9] {
     ]
 }
 
-/// Returns the first of `wanted` then `fallbacks` that the text system knows, or `wanted`.
-fn family(installed: &[String], wanted: &'static str, fallbacks: &[&'static str]) -> SharedString {
+/// Returns the first of `wanted` then `fallbacks` that `present` finds, or `wanted`.
+fn family(
+    present: impl Fn(&str) -> bool,
+    wanted: &'static str,
+    fallbacks: &[&'static str],
+) -> SharedString {
     std::iter::once(wanted)
         .chain(fallbacks.iter().copied())
-        .find(|name| installed.iter().any(|known| known == name))
+        .find(|name| present(name))
         .unwrap_or(wanted)
         .into()
 }
 
-/// Loads the bundled fonts and installs the component theme in `palette`; the system's fonts
-/// are listed once, to find the window buttons' glyph font and, when the bundled ones did not
-/// load, the fallbacks.
+/// Returns whether the text system holds the family `name` itself: it resolves the one name,
+/// and a family it lacks resolves to a font of the default stack, under another name.
+fn present(name: &str, cx: &App) -> bool {
+    let system = cx.text_system();
+    let id = system.resolve_font(&gpui_kit::font(name.to_owned()));
+    system
+        .get_font_for_id(id)
+        .is_some_and(|found| found.family == name)
+}
+
+/// Loads the bundled fonts and installs the component theme in `palette`; the window buttons'
+/// glyph font and, when the bundled ones did not load, the fallbacks are looked up by name.
 ///
 /// It returns the system's reduced-motion setting as [`Transitions`], read before the
 /// components' own motion is turned off, with whether the bundled fonts loaded.
@@ -329,17 +342,18 @@ pub(crate) fn install(palette: &Palette, cx: &mut App) -> (Transitions, gpui_kit
     let loaded = cx
         .text_system()
         .add_fonts(FONTS.map(Cow::Borrowed).to_vec());
-    let installed = cx.text_system().all_font_names();
+    let found = |name: &str| present(name, cx);
     let (sans, mono) = if loaded.is_ok() {
         (SANS.into(), MONO.into())
     } else {
         (
-            family(&installed, SANS, &SANS_FALLBACK),
-            family(&installed, MONO, &MONO_FALLBACK),
+            family(found, SANS, &SANS_FALLBACK),
+            family(found, MONO, &MONO_FALLBACK),
         )
     };
     let [caption, older] = CAPTION_FONTS;
-    cx.set_global(CaptionFont(family(&installed, caption, &[older])));
+    let caption = family(found, caption, &[older]);
+    cx.set_global(CaptionFont(caption));
     let transitions = if cx.reduce_motion() {
         Transitions::Skip
     } else {
@@ -430,9 +444,9 @@ mod tests {
     /// When the check fails.
     #[test]
     fn missing_families_fall_back_in_order() {
-        let installed = ["Consolas".to_owned(), "IBM Plex Sans".to_owned()];
-        assert_eq!(family(&installed, MONO, &MONO_FALLBACK), "Consolas");
-        assert_eq!(family(&installed, SANS, &SANS_FALLBACK), "IBM Plex Sans");
-        assert_eq!(family(&[], MONO, &MONO_FALLBACK), MONO);
+        let installed = |name: &str| ["Consolas", "IBM Plex Sans"].contains(&name);
+        assert_eq!(family(installed, MONO, &MONO_FALLBACK), "Consolas");
+        assert_eq!(family(installed, SANS, &SANS_FALLBACK), "IBM Plex Sans");
+        assert_eq!(family(|_| false, MONO, &MONO_FALLBACK), MONO);
     }
 }
