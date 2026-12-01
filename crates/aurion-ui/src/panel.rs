@@ -24,7 +24,7 @@ pub(crate) struct Panel {
     shown: Shown,
     /// Its fade toward that state.
     fade: Fade,
-    /// How long the fade takes: the dock fade, or nothing under reduced motion.
+    /// How long the fade takes: the sidebar's fade, or nothing under reduced motion.
     length: Duration,
 }
 

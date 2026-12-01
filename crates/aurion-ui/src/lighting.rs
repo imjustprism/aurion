@@ -1,5 +1,5 @@
-//! The Lighting dock's state changes: what the selected row shows, and setting its effect,
-//! parameters and brightness on the selection or on every device.
+//! The lights' state changes: what the selected row shows, and setting its effect, parameters
+//! and brightness on the selection or on every device.
 
 use aurion_core::{EffectKind, Param, ParamId, ParamRange, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{Brightness, Command, Device, DeviceList, Lighting, Target};

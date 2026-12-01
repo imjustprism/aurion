@@ -1,8 +1,9 @@
 //! The design tokens of `docs/design/ui.md` section 4, and the theme built from them.
 //!
 //! Sizes, radii, type styles and the bundled fonts; colours are theme data in
-//! [`crate::palette`], except the few that belong to the always-dark stage. There is no fixed
-//! brand hue: the accent follows the selected lights and is worked out each render.
+//! [`crate::palette`], except the few that belong to the always-dark stage. There is no brand
+//! hue: a selection is a neutral fill, and the one colour the window keeps is the attention
+//! orange.
 
 use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};

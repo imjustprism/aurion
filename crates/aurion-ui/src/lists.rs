@@ -1,4 +1,5 @@
-//! The device menu, and the effect strips the kit page and the Effects page draw.
+//! The device menu, the effect strips the kit page draws, and the preview lighting the Effects
+//! page runs.
 
 use std::time::Duration;
 

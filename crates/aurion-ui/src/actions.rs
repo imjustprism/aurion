@@ -97,7 +97,8 @@ impl Action {
     }
 
     /// Returns every action that acts on no one device, effect, theme or profile: each page,
-    /// each panel and the app's own commands, quitting last.
+    /// the sidebar's fold, the palette, the settings window, About and the app's own commands,
+    /// quitting last.
     fn plain() -> impl Iterator<Item = Self> {
         Nav::VARIANTS.iter().map(|nav| Self::Go(*nav)).chain([
             Self::Sidebar,
@@ -267,7 +268,8 @@ pub(crate) fn of_device(device: &Device) -> impl Iterator<Item = (&'static str, 
 }
 
 /// Returns every action the palette lists, with its words, in the table's order: the pages,
-/// the docks, each device's own actions, each effect, each theme and each profile.
+/// the app's own commands, each device's own actions, each effect, each theme and each
+/// profile.
 pub(crate) fn listed(screen: &Lights, cx: &App) -> Vec<(SharedString, Action)> {
     let devices = screen
         .model

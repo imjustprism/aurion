@@ -18,7 +18,7 @@ pub(crate) enum Doc {
     Lights,
     /// The effects, the one the selected lights run chosen.
     Effects,
-    /// The effects, `0` chosen.
+    /// The effects, this one chosen.
     Effect(EffectKind),
     /// The saved profiles.
     Profiles,

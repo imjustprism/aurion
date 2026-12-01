@@ -52,11 +52,11 @@ macro_rules! palette {
 }
 
 palette! {
-    /// The window's frame: the titlebar and the rim round the container.
+    /// The window's frame: the titlebar and the sidebar, painted over the blurred desktop.
     window,
-    /// A raised surface: popovers, menus and fields.
+    /// The card holding the page, inset in the frame.
     center,
-    /// The container under the titlebar holding the sidebar, the page and the inspector.
+    /// A floating layer: popovers, menus and tooltips.
     panel,
     /// The stage, dark in every theme because LEDs are judged on black.
     stage,
@@ -69,7 +69,7 @@ palette! {
     /// The window's own 1 px edge, which the window manager draws: white at 7 % over the
     /// frame on a dark theme, black at 10 % on a light one, as the design draws it.
     edge,
-    /// Control outlines and hovered outlines.
+    /// A focused control's outline, and a field's outline while its value is fine.
     border_strong,
     /// The 3:1 boundary of an input or switch.
     control,
@@ -183,7 +183,7 @@ pub(crate) const BLACK: Palette = Palette {
     on_attention: hex(0x1A_0A04),
 };
 
-/// The built-in "Light" palette: white docks around a dark stage.
+/// The built-in "Light" palette: a white card in a light frame, round a dark stage.
 pub(crate) const LIGHT: Palette = Palette {
     base: Base::Light,
     window: hex(0xF0_F0EE),

@@ -25,7 +25,7 @@ use gpui_kit::{
 
 use crate::actions::Action;
 use crate::chooser::{self, Chooser};
-use crate::fade::{DOCK_FADE, Fades, Surface, Transitions};
+use crate::fade::{Fades, SIDEBAR_FADE, Surface, Transitions};
 use crate::finder::Finder;
 use crate::kit::gallery;
 use crate::kit::input::Entry;
@@ -61,7 +61,7 @@ pub(crate) enum Start {
     Kit,
 }
 
-/// Whether the page header shows the frame rate, which `--fps` asks for.
+/// Whether the card shows the frame rate at its top corner, which `--fps` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fps {
     /// Not shown: the default.
@@ -423,7 +423,7 @@ impl Lights {
             doc: Doc::Lights,
             fps: boot.fps,
             row: Row::All,
-            sidebar: Panel::settled(defaults.sidebar, boot.transitions.length(DOCK_FADE)),
+            sidebar: Panel::settled(defaults.sidebar, boot.transitions.length(SIDEBAR_FADE)),
             themes: boot.themes,
             choice: Choice::Theme(ThemeId::DEFAULT),
             focus,
@@ -562,10 +562,10 @@ impl Lights {
         cx.notify();
     }
 
-    /// Returns how long the sidebar takes to open or close: [`DOCK_FADE`], or nothing under
+    /// Returns how long the sidebar takes to open or close: [`SIDEBAR_FADE`], or nothing under
     /// reduced motion.
     pub(crate) const fn dock_length(&self) -> Duration {
-        self.fades.transitions().length(DOCK_FADE)
+        self.fades.transitions().length(SIDEBAR_FADE)
     }
 
     /// Folds the sidebar away or opens it, fading over its length.

@@ -1,5 +1,5 @@
 //! Timed transitions of our own: the hover, focus and selection colour fade of icons, labels
-//! and rows, a popover's fade in as it opens, and the docks' open and close.
+//! and rows, a popover's fade in as it opens, and the sidebar's open and close.
 //!
 //! GPUI's `with_animation`, its springs and gpui-base's motion all stand still while the app's
 //! reduce-motion flag is set, and the app sets it so popovers and tooltips do not slide. These
@@ -19,8 +19,8 @@ use crate::selection::Selection;
 
 /// How long a hover, focus or selection colour change takes, and a popover's fade in.
 pub(crate) const COLOUR_FADE: Duration = Duration::from_millis(140);
-/// How long a dock takes to open or close.
-pub(crate) const DOCK_FADE: Duration = Duration::from_millis(160);
+/// How long the sidebar takes to open or close.
+pub(crate) const SIDEBAR_FADE: Duration = Duration::from_millis(160);
 
 /// Whether the interface's own transitions run, as the system's reduced-motion setting said
 /// when the theme was installed, which hands it to the app's view.
@@ -45,9 +45,9 @@ impl Transitions {
 /// The end of the 0 to 1 range a fade heads for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum End {
-    /// 0: dim, or the dock's rail.
+    /// 0: dim, or the sidebar folded away.
     Low,
-    /// 1: bright, or the dock at its full width.
+    /// 1: bright, or the sidebar at its full width.
     High,
 }
 
@@ -344,9 +344,9 @@ mod tests {
     #[test]
     fn turning_the_same_way_keeps_the_start() {
         let mut fade = Fade::settled(End::Low);
-        fade.turn(End::High, ms(0), DOCK_FADE);
-        fade.turn(End::High, ms(80), DOCK_FADE);
-        assert!((fade.level(ms(80), DOCK_FADE) - 0.875).abs() < 1e-6);
+        fade.turn(End::High, ms(0), SIDEBAR_FADE);
+        fade.turn(End::High, ms(80), SIDEBAR_FADE);
+        assert!((fade.level(ms(80), SIDEBAR_FADE) - 0.875).abs() < 1e-6);
     }
 
     /// Checks that a control starts at its chosen end, heads for bright while hovered, and
@@ -429,7 +429,7 @@ mod tests {
     /// When the check fails.
     #[test]
     fn reduced_motion_skips_every_fade() {
-        assert_eq!(Transitions::Run.length(DOCK_FADE), DOCK_FADE);
+        assert_eq!(Transitions::Run.length(SIDEBAR_FADE), SIDEBAR_FADE);
         let fades = Fades::new(Transitions::Skip);
         let key = ElementId::Name("row".into());
         assert_eq!(fades.level(&key, End::Low, ms(0)), 0.);
@@ -437,10 +437,10 @@ mod tests {
         assert_eq!(fades.level(&key, End::Low, ms(10)), 1.);
         assert_eq!(fades.opening(&ElementId::Name("menu".into()), ms(10)), 1.);
         assert!(!fades.take_moving(fades.draw_on(Surface::Main)));
-        let mut dock = Fade::settled(End::High);
-        dock.turn(End::Low, ms(20), Duration::ZERO);
-        assert_eq!(dock.level(ms(20), Duration::ZERO), 0.);
-        assert!(!dock.moving(ms(20), Duration::ZERO));
+        let mut sidebar = Fade::settled(End::High);
+        sidebar.turn(End::Low, ms(20), Duration::ZERO);
+        assert_eq!(sidebar.level(ms(20), Duration::ZERO), 0.);
+        assert!(!sidebar.moving(ms(20), Duration::ZERO));
     }
 
     /// Checks that colours mix in linear light: black and white meet at sRGB 0.735, not 0.5.

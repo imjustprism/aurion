@@ -1,5 +1,5 @@
-//! What the table and inspector say about the devices: plain names, summary lines, the values
-//! the driven devices share, and which row the keyboard moves to. Pure functions of the model.
+//! What the pages say about the devices: plain names, summary lines, the values the driven
+//! devices share, and which row the keyboard moves to. Pure functions of the model.
 
 use aurion_core::{EffectKind, EffectParams, ParamId, Rgb8, RunAcross, VariantArray as _};
 use aurion_proto::{
@@ -8,7 +8,7 @@ use aurion_proto::{
 };
 use gpui_kit::assets::IconName;
 
-/// The row the inspector shows: `All lights` or one device.
+/// The lights a page's controls act on: `All lights` or one device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Pick {
     /// Every device at once.
@@ -72,7 +72,7 @@ pub(crate) fn driven(list: &DeviceList) -> impl Iterator<Item = Lighting> + '_ {
     list.devices().iter().filter_map(Device::ready_lighting)
 }
 
-/// What the selected lights can take from the Lighting dock.
+/// What the selected lights can take from the page's controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Readiness {
     /// The controls change at least one device.
@@ -83,7 +83,7 @@ pub(crate) enum Readiness {
     NothingReady,
 }
 
-/// Returns what `pick` in `list` can take from the Lighting dock.
+/// Returns what `pick` in `list` can take from the page's controls.
 pub(crate) fn readiness(list: &DeviceList, pick: Pick) -> Readiness {
     match pick {
         Pick::All if driven(list).next().is_some() => Readiness::Ready,
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(together(&list).params, Shared::Mixed);
     }
 
-    /// Checks what the dock can change: All lights while a device is ready, nothing on an empty
+    /// Checks what the controls can change: All lights while a device is ready, nothing on an empty
     /// list, and each device by its status, with a missing one changing nothing.
     ///
     /// # Panics

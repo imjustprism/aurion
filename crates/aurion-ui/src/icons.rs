@@ -227,7 +227,7 @@ mod tests {
     /// Checks that every icon the app's code names is drawn, and every drawn file is served.
     ///
     /// The sources outside this file are read for each `IconName::` they name; each must have
-    /// a row in [`DRAWN`]; and the files in the icon folder are exactly the rows' files.
+    /// a row in [`LUCIDE`]; and the files in the icon folder are exactly the rows' files.
     ///
     /// # Panics
     ///
