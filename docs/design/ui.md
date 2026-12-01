@@ -967,7 +967,8 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
   the service's engine thread, and the window renders the service's state on GPUI's frame
   clock (`live.rs`), since an effect is a pure function of time and state. So aurion-engine
   depends on aurion-proto (the device list it renders), and aurion-ui on aurion-hal for the
-  pipe and for starting the service (nothing that touches a device). The device itself shows
+  pipe, starting the service and the pacing clock, nothing that touches a device; the gate's
+  `ui hal` step (`scripts/check/ui_hal.py`) fails when the app names any other part of it. The device itself shows
   less than the preview: one colour per port, header or card (section 13). These edges are
   outside the graph as written; this needs your call, and the rules were not edited.
 
@@ -975,26 +976,37 @@ Round two shots are `target/ui-shots/r2-*.png` at 1180 x 760: `r2-palette.png`,
 
 The window starts linked to the lighting service (`docs/design/service.md`); `--samples` shows
 the sample devices with no service, for work on the window and the review shots, and
-`--no-devices` the empty state.
+`--no-devices` the empty state. The link threads are in `link.rs`, the window's end in
+`service.rs`.
 
 - **Reaching it.** A link thread opens this user's pipe; when no service runs it starts
   `aurion-service` from beside `aurion` (no window), then tries again for up to 10 s. A second
-  connection watches the state. The stage with no devices says what is true: "Connecting to the
-  lighting service", "The lighting service is not available:" and the reason, or, linked, "No
-  supported device is connected". Look again links again. Settings > About says where the
-  devices come from (Samples, or the lighting service and whether it is reachable).
+  connection watches the state and ends with its window. The control connection says hello
+  after 20 s with nothing to send, so the service, which lets a client quiet for a minute go,
+  keeps it. The stage with no devices says what is true: "Connecting to the lighting service",
+  "The lighting service is not available:" and the reason, or, linked, "No supported device is
+  connected". Settings > About says where the devices come from (Samples, or the lighting
+  service and whether it is connecting, reachable or not).
+- **Look again.** Linked, it asks the service to rescan: new devices are listed and devices
+  that are not driven (lost, not opened, not answering) are tried again. With the link failed,
+  it links again; with the samples, it loads them afresh.
 - **Changes.** A command is applied to the window's copy at once, so the controls answer without
-  a round trip, and sent to the service. A state from the service that arrives while commands
-  are still on their way is held and shown once every command is answered, so a slider never
-  jumps back. A command the service refuses shows its refusal in the page header, and the
-  service's next state is what the window shows.
+  a round trip, and sent to the service. A state from the service is shown only once every
+  command is answered, and never when it is older than the last command or rescan the service
+  took, so a slider never jumps back. A command the service refuses shows its refusal in the
+  page header, and the service's next state is what the window shows. When the link fails, the
+  window drops the service's devices, whose state it no longer knows, and sends nothing more.
 - **What the window says of a device.** The devices are the service's, as it found them: the
-  hub's four ports, the board's three headers (`D_LED1` to `D_LED3`) and the card, each one
-  zone of one light. The page header's facts line for a device says how much the device itself
-  shows ("shows one colour per port", "shows one colour per header", "shows one colour for the
-  whole card"), since the preview draws the effect at full detail. A device the service has a
-  driver for but cannot drive says why, in the header and the Lighting dock ("Aurion can't drive
-  the Gigabyte motherboard: it stopped answering"); its status is "Not supported yet" like a
-  device with no driver.
+  hub's four ports, the board's three headers (`D_LED1` to `D_LED3`, only once its controller
+  is known to be the owner's) and the card, each one zone of one light. The page header's facts
+  line for a device says how much the device itself shows ("shows one colour per port",
+  "shows one colour per header", "shows one colour for the whole card"), and what the service
+  says of it besides: for the card, that its white balance is provisional and reds and greens
+  show dim. A device the service has a driver for but does not drive now carries a "Not driven"
+  badge and mark and says why, with the cause, in the header and the Lighting dock ("The
+  Gigabyte motherboard is not driven: it stopped answering while Aurion drove it (...)"); it
+  keeps its lighting for when it is driven again.
+- **Profiles.** A profile saves each device's kind with its lighting, and shows a lighting only
+  on a device of the same kind; a file from before kinds were saved only moves devices.
 - **Not verified.** The link has not run against the real service on the owner's machine; the
   GPUI side of it (the task that hands events to the window) has no automated test.

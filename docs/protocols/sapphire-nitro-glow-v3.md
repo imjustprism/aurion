@@ -116,13 +116,13 @@ After exactly one present display adapter matches the id table, it sends six SMB
 
 ## `aurion-probe nitro-static R G B`
 
-Refuses unless exactly one present display adapter matches the id table. Then, every transfer once, 5 ms apart, address 0x28 on the OEM line:
+Refuses unless exactly one present display adapter matches the id table. Then, every transfer once, 5 ms apart, address 0x28 on the OEM line, through the service's own `family::read_card` and `Card` driver:
 
-1. The six `nitro-info` reads (0x10, 0x0F, 0x1A, 0x1B, 0x1C, 0x3E), printed raw and parsed as "before". If they do not parse, nothing is written.
-2. Writes: 0x0F <- 0x00, 0x10 <- 0x06, 0x1A <- R, 0x1B <- G, 0x1C <- B. Each is one ADL call with `iOffset` 0, `iDataSize` 2, data `register value`. The first failure stops the command.
+1. The six `nitro-info` reads (0x10, 0x0F, 0x1A, 0x1B, 0x1C, 0x3E), printed parsed as "before". If they do not parse, nothing is written.
+2. Writes: 0x0F <- 0x00, 0x10 <- 0x06, then 0x1A, 0x1B, 0x1C with the colour scaled by the provisional white balance below. Each is one ADL call with `iOffset` 0, `iDataSize` 2, data `register value`. The first failure stops the command.
 3. The six reads again, printed as "after".
 
-For white (`255 255 255`) the write data is `0F 00`, `10 06`, `1A FF`, `1B FF`, `1C FF`. The "before" print is what restores the card by hand.
+For white (`255 255 255`) the write data is `0F 00`, `10 06`, `1A 0F`, `1B 19`, `1C FF`. Before 2026-12-01 the probe wrote the colour unscaled (`1A FF`, `1B FF`, `1C FF`); it now proves exactly what the service sends. The "before" print is what restores the card by hand.
 
 ## `aurion-probe nitro-release EFFECT`
 

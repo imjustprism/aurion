@@ -34,7 +34,7 @@ impl Pacer {
     }
 }
 
-/// Measures how long something takes, for benches; reads the clock here so nothing else does.
+/// Measures how long has passed since it started; reads the clock here so nothing else does.
 #[derive(Clone, Copy, Debug)]
 pub struct Stopwatch(Instant);
 
