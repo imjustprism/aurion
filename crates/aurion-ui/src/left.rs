@@ -24,7 +24,7 @@ use crate::nav::Nav;
 use crate::palette::pal;
 use crate::selection::Selection;
 use crate::theme::{self, Face};
-use crate::workspace::{Doc, Row, units_shown};
+use crate::workspace::{Doc, Row, rows};
 
 /// The share of the attention colour in the halo round a needs-you dot, as the design draws
 /// it.
@@ -153,9 +153,8 @@ fn selecting(line: Stateful<Div>, row: Row, cx: &Context<'_, Lights>) -> AnyElem
         .into_any_element()
 }
 
-/// Returns `device`'s row, and its units' rows under it while they show; a click selects the
-/// row, a right click on the device opens its menu.
-fn device_rows(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Vec<AnyElement> {
+/// Returns `device`'s row: a click selects it, a right click opens its menu.
+fn device_row(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let id = device.id();
     let (ink, rest) = match device.status() {
         Status::Ready | Status::NeedsSetup => (pal(cx).text, IconState::Rest),
@@ -180,35 +179,37 @@ fn device_rows(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Ve
             cx.notify();
         }),
     );
-    let mut rows = vec![selecting(head, Row::Device(id), cx)];
-    if units_shown(device, &screen.expanded) {
-        rows.extend(device.zones().iter().enumerate().map(|(index, zone)| {
-            let unit_id = ElementId::NamedInteger("side-unit".into(), unit_key(id, index));
-            let unit = Row::Zone(id, index);
-            let line = row(
-                (unit_id, None, zone.name().to_owned().into()),
-                (
-                    pal(cx).text_2,
-                    IconState::Rest,
-                    Some(unit_dot(device, index, screen)),
-                ),
-                on(unit, screen),
-                screen,
-                cx,
-            );
-            selecting(line, unit, cx)
-        }));
-    }
-    rows
+    selecting(head, Row::Device(id), cx)
 }
 
-/// Returns the lights: All lights and every device with its units, one keyboard stop whose
-/// arrows move the selection; none while there are no devices.
-fn lights(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Stateful<Div>> {
-    let list = screen.model.read(cx);
-    if list.devices().is_empty() {
-        return None;
-    }
+/// Returns the row of unit `index` of `device`, indented under it with its live dot.
+fn unit_row(
+    device: &Device,
+    index: usize,
+    screen: &Lights,
+    cx: &Context<'_, Lights>,
+) -> Option<AnyElement> {
+    let zone = device.zones().get(index)?;
+    let id = device.id();
+    let unit_id = ElementId::NamedInteger("side-unit".into(), unit_key(id, index));
+    let unit = Row::Zone(id, index);
+    let line = row(
+        (unit_id, None, zone.name().to_owned().into()),
+        (
+            pal(cx).text_2,
+            IconState::Rest,
+            Some(unit_dot(device, index, screen)),
+        ),
+        on(unit, screen),
+        screen,
+        cx,
+    );
+    Some(selecting(line, unit, cx))
+}
+
+/// Returns the row of All lights, which is always there, devices or none: it leads to the
+/// empty card's Look again and Start the service.
+fn all_row(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
     let all = row(
         (
             ElementId::Name("side-all".into()),
@@ -220,22 +221,33 @@ fn lights(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Stateful<Div>> {
         screen,
         cx,
     );
-    let mut rows = vec![selecting(all, Row::All, cx)];
-    for device in list.devices() {
-        rows.extend(device_rows(device, screen, cx));
-    }
-    Some(
-        div()
-            .id("side-lights")
-            .track_focus(&screen.focus.tree)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
-                this.on_tree_key(event, win, cx);
-            }))
-            .flex()
-            .flex_col()
-            .pb(theme::SPACE_24)
-            .children(rows),
-    )
+    selecting(all, Row::All, cx)
+}
+
+/// Returns the lights: every row [`rows`] lists, All lights first, as one keyboard stop whose
+/// arrows move the selection.
+fn lights(screen: &Lights, cx: &Context<'_, Lights>) -> Stateful<Div> {
+    let list = screen.model.read(cx);
+    let drawn = rows(list, &screen.expanded)
+        .into_iter()
+        .filter_map(|each| match each {
+            Row::All => Some(all_row(screen, cx)),
+            Row::Device(id) => list.get(id).map(|device| device_row(device, screen, cx)),
+            Row::Zone(id, index) => list
+                .get(id)
+                .and_then(|device| unit_row(device, index, screen, cx)),
+        })
+        .collect::<Vec<_>>();
+    div()
+        .id("side-lights")
+        .track_focus(&screen.focus.tree)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
+            this.on_tree_key(event, win, cx);
+        }))
+        .flex()
+        .flex_col()
+        .pb(theme::SPACE_24)
+        .children(drawn)
 }
 
 /// Returns the row of navigation entry `nav`, with `tail` at its right, opening its page.
@@ -306,7 +318,7 @@ pub(crate) fn sidebar(screen: &Lights, cx: &Context<'_, Lights>) -> Option<AnyEl
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .children(lights(screen, cx))
+                .child(lights(screen, cx))
                 .child(nav_row(Nav::Effects, None, screen, cx))
                 .child(nav_row(
                     Nav::Profiles,
@@ -330,6 +342,18 @@ pub(crate) fn sidebar(screen: &Lights, cx: &Context<'_, Lights>) -> Option<AnyEl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks that the sidebar's lights start with All lights, with no devices too, so the
+    /// empty card's Look again and Start the service stay one click away.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn all_lights_is_there_with_no_devices() {
+        let none = aurion_proto::DeviceList::default();
+        assert_eq!(rows(&none, &std::collections::HashSet::new()), [Row::All]);
+    }
 
     /// Checks the units' keys: unique over devices and units, the device in the high bits.
     ///
