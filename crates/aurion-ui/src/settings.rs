@@ -13,7 +13,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, Div, ElementId,
-    Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBounds,
     WindowControlArea, WindowId, WindowOptions, div, px, size,
 };
@@ -27,6 +27,7 @@ use crate::icons::icon;
 use crate::kit::ink::{Ground, icon_ink_on};
 use crate::kit::input::frame_input;
 use crate::kit::row::{Response, list_row, row_content, row_name};
+use crate::kit::section::divider;
 use crate::kit::select::SelectState;
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
@@ -48,14 +49,23 @@ const LEAST: (f32, f32) = (760., 480.);
 /// The width of the column holding the search field and the categories, as the main
 /// window's sidebar.
 const SIDE: f32 = theme::SIDEBAR;
-/// The width of a setting's title and line, before its control.
-const TITLE_WIDTH: f32 = 232.;
-/// The width of the block of rows in the card.
-const ROWS_WIDTH: f32 = 432.;
+/// The widest a setting's title and line run: a readable measure.
+const TEXT_MEASURE: f32 = 440.;
+/// The least a setting's title and line keep when a long value, such as the preferences
+/// file, takes the room beside them.
+const TEXT_LEAST: f32 = 200.;
+/// The room between a setting's text and its control.
+const COLUMN_GAP: Pixels = theme::SPACE_24;
+/// The room above and below a setting's text and control, inside its row.
+const ROW_PAD: Pixels = theme::SPACE_16;
+/// The room between a group's title and its first row.
+const TITLE_GAP: Pixels = theme::SPACE_32;
 /// What the transparency row says in place of its control while the material is opaque.
 const SOLID_WORDS: &str = "None while the material is opaque";
 /// The widest a setting's control runs.
 const CONTROL_WIDTH: f32 = 200.;
+/// The width of the block of rows in the card: the text's measure, the gap and a control.
+const ROWS_WIDTH: f32 = 664.;
 
 /// A group of settings, a row of the window's category list; [`Category::VARIANTS`] lists
 /// them in the list's order.
@@ -517,8 +527,8 @@ fn control(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> AnyEl
             div()
                 .flex()
                 .flex_col()
-                .items_end()
-                .child(value(file.into()))
+                .min_w_0()
+                .child(Face::Data.apply(div(), cx).min_w_0().truncate().child(file))
                 .children(state.map(|state| {
                     Face::Small
                         .apply(div(), cx)
@@ -626,23 +636,47 @@ fn theme_select(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .into_any_element()
 }
 
-/// Returns one setting's row, 56 px: its title over its line at the left, its control after.
+/// Returns one setting's row, the one row every settings page draws.
+///
+/// Its title over its line sit in a column up to [`TEXT_MEASURE`] wide, its control centred on the row against the right
+/// edge, [`ROW_PAD`] above and below; a row whose text wraps grows.
 fn row(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let (_, title, line) = setting.facts();
     div()
         .flex()
         .items_center()
-        .min_h(theme::TWO_LINE_ROW)
+        .gap(COLUMN_GAP)
+        .py(ROW_PAD)
         .child(
             div()
                 .flex()
                 .flex_col()
-                .flex_shrink_0()
-                .w(px(TITLE_WIDTH))
+                .flex_1()
+                .min_w(px(TEXT_LEAST))
+                .max_w(px(TEXT_MEASURE))
                 .child(Face::Ui.apply(div(), cx).child(title))
                 .child(Face::Small.apply(div(), cx).child(line)),
         )
-        .child(div().flex_1().min_w_0().child(control(setting, screen, cx)))
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .ml_auto()
+                .min_w_0()
+                .child(control(setting, screen, cx)),
+        )
+}
+
+/// Returns `settings`' rows with the quiet divider between each two.
+fn rows(settings: Vec<Setting>, screen: &Lights, cx: &Context<'_, Lights>) -> Vec<Div> {
+    let mut drawn = Vec::with_capacity(settings.len().saturating_mul(2));
+    for (index, setting) in settings.into_iter().enumerate() {
+        if index > 0 {
+            drawn.push(divider(cx));
+        }
+        drawn.push(row(setting, screen, cx));
+    }
+    drawn
 }
 
 /// What the settings window shows at its right.
@@ -688,7 +722,8 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
     let block = div()
         .flex()
         .flex_col()
-        .w(px(ROWS_WIDTH))
+        .w_full()
+        .max_w(px(ROWS_WIDTH))
         .children(none)
         .children(groups.into_iter().map(|(category, settings)| {
             div()
@@ -698,20 +733,12 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
                 .child(
                     Face::Display
                         .apply(div(), cx)
-                        .pb(theme::SPACE_24)
+                        .pb(TITLE_GAP - ROW_PAD)
                         .child(category.name()),
                 )
-                .children(settings.into_iter().map(|setting| row(setting, screen, cx)))
+                .children(rows(settings, screen, cx))
         }));
-    card.child(
-        column.child(
-            div()
-                .min_h(gpui_kit::relative(1.))
-                .flex()
-                .flex_col()
-                .child(crate::centre::centred(block)),
-        ),
-    )
+    card.child(column.child(div().p(theme::SPACE_32).child(block)))
 }
 
 /// Returns the window's whole body, built over the app's state in `window`.
@@ -776,6 +803,29 @@ mod tests {
                 (category.name(), titles)
             })
             .collect()
+    }
+
+    /// Checks the rows' measures, written out.
+    ///
+    /// A 440 px text column, a 24 px gap and a 200 px control make the 664 px block, which fits the card of the opening window inside 32 px;
+    /// a two-line row is its title, its line and 16 px above and below; and a group's title
+    /// sits 32 px over its first row's text.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_rows_keep_their_measure() {
+        let gap = f32::from(COLUMN_GAP);
+        assert!((TEXT_MEASURE + gap + CONTROL_WIDTH - ROWS_WIDTH).abs() < f32::EPSILON);
+        assert_eq!((TEXT_MEASURE, gap, CONTROL_WIDTH), (440., 24., 200.));
+        let (width, _) = OPEN;
+        let card = width - SIDE - f32::from(theme::INSET);
+        assert_eq!(card, 752.);
+        assert!(ROWS_WIDTH <= 2_f32.mul_add(-f32::from(theme::SPACE_32), card));
+        let two_lines = Face::Ui.line() + Face::Small.line() + ROW_PAD * 2.;
+        assert_eq!(two_lines, px(72.));
+        assert_eq!(TITLE_GAP - ROW_PAD + ROW_PAD, px(32.));
     }
 
     /// Checks the window's opening size: 1000 x 680 where the work area has room, the work

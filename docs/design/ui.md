@@ -70,7 +70,14 @@ the first direction's reasoning, kept as written for its research.
   area; at least 760 x 480, the boards' size, which the owner overruled; its left column 240 px
   as the main sidebar): its categories (Appearance, General, About, each with its Lucide icon)
   on the frame under the search field, and the chosen category's rows in a card under its
-  title, 56 px each, the name over one short line in a 232 px column and the control after.
+  title, top-left with 32 px round them and 32 px between the title and the first row's text.
+  Every row is one component (`settings::row`, the same on Appearance, General and a search):
+  the title (15/22) over its line (13/18, quiet) in a column up to 440 px, 24 px, then the
+  control centred on the row against the block's right edge (selects 200 px); 16 px above and
+  below, the quiet divider between rows, so a two-line row is 72 px and a row whose text wraps
+  grows. The block is at most 664 px. The preferences file shows its path in full in the mono
+  face when it fits (else it is cut at its end), with its state ("Saved") quiet beneath it,
+  left-aligned with it.
   About shows the ring banner, a 1 px full-width line in the `border` tone at its bottom edge
   (`kit::section::divider`), the mark, "Aurion" and the version, then the facts.
 - **Window buttons** are drawn as Windows 11 draws its own: 46 px wide and the titlebar's
