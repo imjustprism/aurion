@@ -21,7 +21,7 @@ use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::section::{divider, key_value, section, section_header};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{MIXED, Wiring, select};
-use crate::kit::slider::{Slide, slider};
+use crate::kit::slider::slider;
 use crate::kit::swatch::{chips, colour_dot, swatch};
 use crate::kit::switch::switch;
 use crate::kit::tooltip::Tip;
@@ -146,7 +146,6 @@ fn choosers(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
         .child(slider(
             (&screen.brightness, &screen.focus.brightness),
             "Brightness",
-            Slide::Free,
             window,
             cx,
         ))

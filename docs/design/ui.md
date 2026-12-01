@@ -37,8 +37,8 @@ the first direction's reasoning, kept as written for its research.
   thumbed in the text colour); the direction a select; what it runs across a segmented
   control. A unit picked alone shows the 144 px colour ring with the presets and the hex field
   beside it when its effect takes a colour, and its line says a change there changes the whole
-  device. A graphics card's brightness row is quiet and fixed with "This card's brightness
-  can't be changed yet." The columns are 200, 48 and 520 px, or 184, 32 and 468 px in a card
+  device. Every device's brightness row shows the brightness its lighting holds; the window
+  claims no limit the service does not report. The columns are 200, 48 and 520 px, or 184, 32 and 468 px in a card
   narrower than they need with 48 px round them (the minimum window), and the block keeps a
   436 px least height so the title stays put.
 - **States** (`pages/states.rs`), each a short block in the middle of the card: no device
@@ -446,7 +446,7 @@ states: run with `--kit`.
 | Segmented control | `segmented` | 32 tall, control-fill tray with 4 px padding, chosen segment on the track fill, radius 4 segments, 13/18 labels | Run across, the kit page |
 | Text and number input | `input` | 32 tall on the control fill, no border but a strong-border hairline while focused and red when refused; hex in Data, words and counts in Ui; the number input steps on Up, Down and the wheel | hex colour, LED counts, profile names, settings search |
 | Switch | `switch` | 28 x 16, the text colour when on | Reduce LED animation |
-| Slider | `slider` | 4 px track on the track fill, filled in the text colour up to a 14 px thumb, 16 px while dragged; `Slide::Fixed` draws it quiet and inert | step and Brightness rows |
+| Slider | `slider` | 4 px track on the track fill, filled in the text colour up to a 14 px thumb, 16 px while dragged | step and Brightness rows |
 | Swatch, colour dot | `swatch` | 20 px round swatch, a text-colour ring with a 1 px gap when chosen; round 8 px dots | presets; live colours in the sidebar |
 | Section header, section, key-value row | `section` | header 24 tall, Heading face, optional right action; key-value rows 24 | the kit page |
 | Colour ring | `ring` | 144 px wheel of hues with the current colour in its middle; a press or a drag that began on it sets the hue | a unit's page |

@@ -9,7 +9,7 @@
 //! ([`crate::pages::states`]).
 
 use aurion_core::{EffectKind, EffectParams, ParamId, VariantArray as _};
-use aurion_proto::{Device, DeviceKind, Status};
+use aurion_proto::{Device, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -22,7 +22,6 @@ use crate::centre::{self, centred, head};
 use crate::icons::icon;
 use crate::kit::ink::{Ground, IconState, icon_colour, lit};
 use crate::kit::ring::ring;
-use crate::kit::slider::Slide;
 use crate::left::unit_dot;
 use crate::model::{self, Pick, Readiness, Shared, kind_icon};
 use crate::pages::states;
@@ -296,20 +295,6 @@ fn ring_block(
         )
 }
 
-/// Returns whether the brightness of `pick` can be changed: not on a graphics card, whose
-/// driver sets one colour and no level.
-fn slide_of(screen: &Lights, cx: &Context<'_, Lights>) -> Slide {
-    let card = match screen.pick() {
-        Pick::Device(id) => screen
-            .model
-            .read(cx)
-            .get(id)
-            .is_some_and(|device| device.kind == DeviceKind::Graphics),
-        Pick::All => false,
-    };
-    if card { Slide::Fixed } else { Slide::Free }
-}
-
 /// Returns the column right of the effect list: `top` (the bars or the devices), then the
 /// chosen effect's name, line and rows, then brightness.
 fn detail(top: Option<Div>, screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> Div {
@@ -337,14 +322,6 @@ fn detail(top: Option<Div>, screen: &Lights, window: &Window, cx: &Context<'_, L
     let ringed_rows = chosen
         .filter(|_| ringed)
         .map(|(effect, params)| controls((effect, &params, true), screen, window, cx));
-    let slide = slide_of(screen, cx);
-    let note = (slide == Slide::Fixed).then(|| {
-        Face::Small
-            .apply(div(), cx)
-            .ml(theme::LABEL_COLUMN)
-            .text_color(pal(cx).text_3)
-            .child("This card's brightness can't be changed yet.")
-    });
     div()
         .flex()
         .flex_col()
@@ -358,12 +335,7 @@ fn detail(top: Option<Div>, screen: &Lights, window: &Window, cx: &Context<'_, L
                 } else {
                     theme::SPACE_16
                 })
-                .child(params::brightness(
-                    (screen, shown.brightness, slide),
-                    window,
-                    cx,
-                ))
-                .children(note),
+                .child(params::brightness((screen, shown.brightness), window, cx)),
         )
 }
 
@@ -460,6 +432,35 @@ mod tests {
         assert_eq!(columns(932.), (200., 48., 520.));
         assert_eq!(columns(864.), (200., 48., 520.));
         assert_eq!(columns(792.), (184., 32., 468.));
+    }
+
+    /// Checks that a graphics card shows the brightness the lights hold: All lights at 40 %
+    /// dims the card too, and its page says 40 %, with no claim that it cannot change.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_card_shows_the_brightness_it_holds() {
+        use aurion_proto::{Command, Control, DeviceId, DeviceKind, DeviceList, Target, Zone};
+        let card = Device::new(
+            DeviceId::new(3),
+            "NITRO+ RX 9070 XT".to_owned(),
+            "Sapphire".to_owned(),
+            DeviceKind::Graphics,
+            Control::Driven(aurion_proto::Lighting::of(EffectKind::Solid)),
+        )
+        .with_zone(Zone::new("Card".to_owned(), aurion_proto::Topology::Single));
+        let mut list = DeviceList::new(vec![card]).unwrap();
+        let forty = aurion_proto::Brightness::new(40).unwrap();
+        list.apply(&Command::SetBrightness {
+            target: Target::AllDevices,
+            brightness: forty,
+        })
+        .unwrap();
+        let shown = crate::lighting::shown_of(&list, Pick::Device(DeviceId::new(3)));
+        assert_eq!(shown.brightness, Shared::Same(forty));
+        assert_eq!(params::brightness_words(shown.brightness), "40%");
     }
 
     /// Checks the effect the list marks, through what the selection really shows.

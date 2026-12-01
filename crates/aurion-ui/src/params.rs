@@ -18,7 +18,7 @@ use crate::app::Lights;
 use crate::kit::input::{Entry, Script, text_input};
 use crate::kit::segmented::{choices, segmented};
 use crate::kit::select::{labelled, wired};
-use crate::kit::slider::{Slide, slider};
+use crate::kit::slider::slider;
 use crate::kit::swatch::swatch;
 use crate::model::Shared;
 use crate::palette::pal;
@@ -58,17 +58,11 @@ pub(crate) fn row(
         .children(value.map(|value| div().ml(theme::SPACE_16).child(value)))
 }
 
-/// Returns a slider's value as its row shows it: the value face, quiet when the slider is
-/// fixed.
-fn value(words: SharedString, slide: Slide, cx: &Context<'_, Lights>) -> AnyElement {
-    let ink = match slide {
-        Slide::Free => pal(cx).text,
-        Slide::Fixed => pal(cx).text_3,
-    };
+/// Returns a slider's value as its row shows it, in the value face.
+fn value(words: SharedString, cx: &Context<'_, Lights>) -> AnyElement {
     Face::Data
         .apply(div(), cx)
         .whitespace_nowrap()
-        .text_color(ink)
         .child(words)
         .into_any_element()
 }
@@ -169,14 +163,8 @@ fn steps(
     cx: &Context<'_, Lights>,
 ) -> Option<Div> {
     let found = screen.steps.iter().find(|each| each.id == spec.id())?;
-    let control = slider(
-        (&found.state, &found.focus),
-        spec.label,
-        Slide::Free,
-        window,
-        cx,
-    );
-    let shown = value(step.to_string().into(), Slide::Free, cx);
+    let control = slider((&found.state, &found.focus), spec.label, window, cx);
+    let shown = value(step.to_string().into(), cx);
     Some(row(spec.label, control, Some(shown), cx))
 }
 
@@ -281,18 +269,22 @@ pub(crate) fn percent_words(percent: u8) -> String {
     format!("{percent}%")
 }
 
-/// Returns the brightness row: its slider, `slide` saying whether this device can change it,
-/// and its value; "Mixed" while the devices differ.
-pub(crate) fn brightness(
-    (screen, shared, slide): (&Lights, Shared<Brightness>, Slide),
-    window: &Window,
-    cx: &Context<'_, Lights>,
-) -> Div {
-    let words: SharedString = match shared {
+/// Returns the brightness the lights hold, as its row writes it.
+pub(crate) fn brightness_words(shared: Shared<Brightness>) -> SharedString {
+    match shared {
         Shared::Same(level) => percent_words(level.percent()).into(),
         Shared::Mixed => "Mixed".into(),
         Shared::None => "\u{2014}".into(),
-    };
+    }
+}
+
+/// Returns the brightness row: its slider and its value as the lights hold it; "Mixed" while
+/// the devices differ.
+pub(crate) fn brightness(
+    (screen, shared): (&Lights, Shared<Brightness>),
+    window: &Window,
+    cx: &Context<'_, Lights>,
+) -> Div {
     let control = div()
         .w_full()
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
@@ -301,11 +293,15 @@ pub(crate) fn brightness(
         .child(slider(
             (&screen.brightness, &screen.focus.brightness),
             "Brightness",
-            slide,
             window,
             cx,
         ));
-    row("Brightness", control, Some(value(words, slide, cx)), cx)
+    row(
+        "Brightness",
+        control,
+        Some(value(brightness_words(shared), cx)),
+        cx,
+    )
 }
 
 #[cfg(test)]
