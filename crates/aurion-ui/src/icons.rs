@@ -16,7 +16,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{AssetSource, Pixels, SharedString, Styled as _};
 
 /// The Lucide icons the app shows, each under its name.
-const LUCIDE: [(IconName, &[u8]); 27] = [
+const LUCIDE: [(IconName, &[u8]); 29] = [
     (
         IconName::ArrowRight,
         include_bytes!("../assets/icons/arrow-right.svg"),
@@ -54,6 +54,10 @@ const LUCIDE: [(IconName, &[u8]); 27] = [
         include_bytes!("../assets/icons/monitor.svg"),
     ),
     (
+        IconName::Palette,
+        include_bytes!("../assets/icons/palette.svg"),
+    ),
+    (
         IconName::PanelLeft,
         include_bytes!("../assets/icons/panel-left.svg"),
     ),
@@ -82,6 +86,10 @@ const LUCIDE: [(IconName, &[u8]); 27] = [
     (
         IconName::Settings,
         include_bytes!("../assets/icons/settings.svg"),
+    ),
+    (
+        IconName::SlidersHorizontal,
+        include_bytes!("../assets/icons/sliders-horizontal.svg"),
     ),
     (IconName::Sun, include_bytes!("../assets/icons/sun.svg")),
     (IconName::Trash, include_bytes!("../assets/icons/trash.svg")),

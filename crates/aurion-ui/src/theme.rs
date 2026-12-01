@@ -215,6 +215,8 @@ pub(crate) const LIST_ROW: Pixels = px(32.);
 pub(crate) const EFFECT_ROW: Pixels = px(36.);
 /// A row of an effect's controls: its label, its control and its value.
 pub(crate) const PARAM_ROW: Pixels = px(40.);
+/// A setting's row in the settings window: its name over one line on what it does.
+pub(crate) const SETTING_ROW: Pixels = px(56.);
 /// The label column of an effect's control rows.
 pub(crate) const LABEL_COLUMN: Pixels = px(112.);
 /// The control column of an effect's control rows: a slider, a select or the swatches.

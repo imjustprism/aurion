@@ -7,6 +7,7 @@
 //! app's own state: every control runs the same command the main window's would, so the
 //! preferences keep one writer and the save state shown is the saver's own.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -23,7 +24,7 @@ use crate::actions::MAX_QUERY;
 use crate::app::{Choice, Lights, Motion};
 use crate::fade::Surface;
 use crate::kit::input::{Entry, Script, text_input};
-use crate::kit::row::{list_row, row_content, row_name};
+use crate::kit::row::{list_row, row_content, row_icon, row_name};
 use crate::kit::select::SelectState;
 use crate::kit::select::{MIXED, Wiring, select};
 use crate::kit::swatch::chips;
@@ -42,7 +43,11 @@ const OPEN: (f32, f32) = (760., 560.);
 /// The smallest the window may be made.
 const LEAST: (f32, f32) = (600., 420.);
 /// The width of the column holding the search field and the categories.
-const SIDE: f32 = 208.;
+const SIDE: f32 = 192.;
+/// The width of a setting's title and line, before its control.
+const TITLE_WIDTH: f32 = 232.;
+/// The width of the block of rows in the card.
+const ROWS_WIDTH: f32 = 432.;
 /// What the transparency row says in place of its control while the material is opaque.
 const SOLID_WORDS: &str = "None while the material is opaque";
 /// The widest a setting's control runs.
@@ -63,10 +68,15 @@ pub(crate) enum Category {
 impl Category {
     /// Returns the category's name.
     pub(crate) const fn name(self) -> &'static str {
+        self.facts().0
+    }
+
+    /// Returns the category's name and icon.
+    const fn facts(self) -> (&'static str, IconName) {
         match self {
-            Self::Appearance => "Appearance",
-            Self::General => "General",
-            Self::About => "About",
+            Self::Appearance => ("Appearance", IconName::Palette),
+            Self::General => ("General", IconName::SlidersHorizontal),
+            Self::About => ("About", IconName::Info),
         }
     }
 }
@@ -100,20 +110,16 @@ impl Setting {
     /// Returns the setting's category, title and the line on what it does.
     pub(crate) const fn facts(self) -> (Category, &'static str, &'static str) {
         match self {
-            Self::Theme => (
-                Category::Appearance,
-                "Theme",
-                "The window's colours; System follows the Windows light or dark setting.",
-            ),
+            Self::Theme => (Category::Appearance, "Theme", "System follows Windows."),
             Self::Material => (
                 Category::Appearance,
                 "Window material",
-                "What shows behind the window: nothing, a blur of the desktop, the desktop, or Mica.",
+                "What shows behind the window.",
             ),
             Self::Transparency => (
                 Category::Appearance,
                 "Transparency",
-                "How much of the material shows through the frame and the panels.",
+                "How much shows through.",
             ),
             Self::ReduceMotion => (
                 Category::General,
@@ -123,7 +129,7 @@ impl Setting {
             Self::Preferences => (
                 Category::General,
                 "Preferences file",
-                "Keeps the theme, the panels and the page shown between runs.",
+                "Keeps the theme, the sidebar and the page shown between runs.",
             ),
             Self::Version => (Category::About, "Version", "This build of Aurion."),
             Self::Interface => (
@@ -370,7 +376,7 @@ fn titlebar(cx: &App) -> Div {
                 .flex_1()
                 .items_center()
                 .h_full()
-                .pl(theme::SPACE_12)
+                .pl(theme::SPACE_16)
                 .child("Settings"),
         )
         .child(window_button(Caption::Minimise, cx))
@@ -403,7 +409,12 @@ fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Light
             Search::Typed => Selection::Unselected,
             Search::Blank => Selection::of(&category, &screen.settings.category),
         };
-        let content = |level| row_content().child(row_name(category.name(), level, cx));
+        let content = |level| {
+            row_content()
+                .gap(theme::SPACE_12)
+                .child(row_icon(category.facts().1, level, cx))
+                .child(row_name(category.name(), level, cx))
+        };
         list_row((&key, 0), chosen, content, screen, cx).on_click(cx.listener(
             move |this, _: &ClickEvent, _, cx| {
                 this.settings.turn_to(category);
@@ -415,9 +426,7 @@ fn side(screen: &Lights, search: Search, window: &Window, cx: &Context<'_, Light
         .flex()
         .flex_col()
         .flex_shrink_0()
-        .gap(theme::SPACE_2)
         .w(px(SIDE))
-        .pt(theme::SPACE_8)
         .child(div().px(theme::SPACE_8).pb(theme::SPACE_8).children(field))
         .children(rows)
 }
@@ -510,7 +519,7 @@ pub(crate) const fn fact(setting: Setting, link: &Link) -> Option<&'static str> 
         Setting::Version => Some(env!("CARGO_PKG_VERSION")),
         Setting::Interface => Some("GPUI through gpui-kit 0.11.0"),
         Setting::Fonts => Some("IBM Plex Sans and Mono, OFL 1.1"),
-        Setting::Icons => Some("Drawn for Aurion; the toolkit's own: Lucide, ISC"),
+        Setting::Icons => Some("Lucide, ISC"),
         Setting::Devices => Some(service::source(link)),
         Setting::Theme
         | Setting::Material
@@ -590,34 +599,23 @@ fn theme_select(screen: &Lights, cx: &Context<'_, Lights>) -> AnyElement {
         .into_any_element()
 }
 
-/// Returns one setting's row: its title over its line at the left, its control at the right,
-/// a hairline under it.
+/// Returns one setting's row, 56 px: its title over its line at the left, its control after.
 fn row(setting: Setting, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
     let (_, title, line) = setting.facts();
     div()
         .flex()
         .items_center()
-        .justify_between()
-        .gap(theme::SPACE_24)
-        .py(theme::SPACE_12)
-        .border_b(theme::HAIRLINE)
-        .border_color(pal(cx).border_soft)
+        .min_h(theme::SETTING_ROW)
         .child(
             div()
                 .flex()
                 .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(theme::SPACE_2)
+                .flex_shrink_0()
+                .w(px(TITLE_WIDTH))
                 .child(Face::Ui.apply(div(), cx).child(title))
-                .child(
-                    Face::Small
-                        .apply(div(), cx)
-                        .text_color(pal(cx).text_3)
-                        .child(line),
-                ),
+                .child(Face::Small.apply(div(), cx).child(line)),
         )
-        .child(div().flex_shrink_0().child(control(setting, screen, cx)))
+        .child(div().flex_1().min_w_0().child(control(setting, screen, cx)))
 }
 
 /// What the settings window shows at its right.
@@ -638,17 +636,20 @@ fn page_of(category: Category, query: &str) -> Shows {
     }
 }
 
-/// Returns the column of the settings shown: each group's name, then its rows; or a line
-/// saying nothing matches.
+/// Returns the card of the settings shown: each group's name as a title, then its rows; or a
+/// line saying nothing matches.
 fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> impl IntoElement {
-    let column = div()
-        .id("settings-rows")
+    let card = div()
         .flex_1()
         .min_w_0()
-        .h_full()
-        .overflow_y_scroll();
+        .mr(theme::INSET)
+        .mb(theme::INSET)
+        .rounded(theme::RADIUS_CARD)
+        .overflow_hidden()
+        .bg(pal(cx).center);
+    let column = div().id("settings-rows").size_full().overflow_y_scroll();
     if page_of(screen.settings.category, query) == Shows::About {
-        return column.child(about::page(screen, cx));
+        return card.child(column.child(about::page(screen, cx)));
     }
     let groups = shown(screen.settings.category, query);
     let none = groups.is_empty().then(|| {
@@ -657,9 +658,10 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
             .text_color(pal(cx).text_3)
             .child("No setting matches the search.")
     });
-    column
-        .px(theme::SPACE_24)
-        .py(theme::SPACE_12)
+    let block = div()
+        .flex()
+        .flex_col()
+        .w(px(ROWS_WIDTH))
         .children(none)
         .children(groups.into_iter().map(|(category, settings)| {
             div()
@@ -667,13 +669,22 @@ fn settings_column(screen: &Lights, query: &str, cx: &Context<'_, Lights>) -> im
                 .flex_col()
                 .pb(theme::SPACE_24)
                 .child(
-                    Face::Strong
+                    Face::Display
                         .apply(div(), cx)
-                        .py(theme::SPACE_8)
+                        .pb(theme::SPACE_24)
                         .child(category.name()),
                 )
                 .children(settings.into_iter().map(|setting| row(setting, screen, cx)))
-        }))
+        }));
+    card.child(
+        column.child(
+            div()
+                .min_h(gpui_kit::relative(1.))
+                .flex()
+                .flex_col()
+                .child(crate::centre::centred(block)),
+        ),
+    )
 }
 
 /// Returns the window's whole body, built over the app's state in `window`.
@@ -783,10 +794,10 @@ mod tests {
         let none: Vec<(&str, Vec<&str>)> = Vec::new();
         assert_eq!(names(Category::About, "bluetooth"), none);
         assert_eq!(names(Category::About, &"a".repeat(10_000)), none);
-        let capped = "The window's colours; System follows the Windows light or dark szzz";
+        let capped = "Draws the LED previews at 30 frames a second instead of 60, for lzzz";
         assert_eq!(
             names(Category::About, capped),
-            [("Appearance", vec!["Theme"])]
+            [("General", vec!["Reduce LED animation"])]
         );
     }
 
