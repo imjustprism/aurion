@@ -21,15 +21,21 @@ fn refusal_line(model: Option<String>, chooser: Option<String>) -> Option<String
     model.or(chooser)
 }
 
-/// Returns the last change the model or the profiles refused, in red, while one is
-/// unanswered: the user would not otherwise see that nothing changed.
-fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
+/// Returns the words of the last change the model or the profiles refused, while one is
+/// unanswered.
+pub(crate) fn refusal_words(screen: &Lights, cx: &App) -> Option<String> {
     let model = screen.refusal.map(|refusal| {
         let said = model::refusal(screen.model.read(cx), &refusal);
         format!("Not changed: {said}.")
     });
     let chooser = screen.chooser.failed.as_ref().map(ToString::to_string);
-    refusal_line(model, chooser).map(|text| {
+    refusal_line(model, chooser)
+}
+
+/// Returns the last change the model or the profiles refused, in red, while one is
+/// unanswered: the user would not otherwise see that nothing changed.
+fn refusal(screen: &Lights, cx: &Context<'_, Lights>) -> Option<Div> {
+    refusal_words(screen, cx).map(|text| {
         Face::Small
             .apply(div(), cx)
             .mt(theme::SPACE_4)

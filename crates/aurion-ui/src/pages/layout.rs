@@ -378,6 +378,30 @@ fn caption(screen: &Lights, cx: &Context<'_, Lights>) -> String {
     format!("Drag each device to where it sits; the arrows nudge the one picked.{effect}{room}")
 }
 
+/// What the line under the canvas says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Footer {
+    /// What to do and how the effect runs across the layout.
+    Caption(String),
+    /// The last change refused, which the user would not otherwise see.
+    Refused(String),
+}
+
+/// Returns what the line under the canvas says: a refusal while one is unanswered, else
+/// `caption`.
+fn footer(caption: String, refused: Option<String>) -> Footer {
+    refused.map_or(Footer::Caption(caption), Footer::Refused)
+}
+
+/// Returns the line under the canvas for `said`, a refusal in red.
+fn footer_line(said: Footer, cx: &Context<'_, Lights>) -> gpui_kit::Div {
+    let line = Face::Small.apply(div(), cx).flex_1().min_w_0();
+    match said {
+        Footer::Caption(text) => line.child(text),
+        Footer::Refused(text) => line.text_color(pal(cx).red).child(text),
+    }
+}
+
 /// Returns the Layout page: the canvas, which the page card's dark surface is, with the
 /// devices live, and a quiet footer on the same surface; everything on it is built with the
 /// stage palette.
@@ -441,13 +465,10 @@ fn surface(screen: &Lights, window: &Window, cx: &Context<'_, Lights>) -> AnyEle
                 .items_start()
                 .gap(theme::SPACE_12)
                 .w(px(fit.canvas.0))
-                .child(
-                    Face::Small
-                        .apply(div(), cx)
-                        .flex_1()
-                        .min_w_0()
-                        .child(caption(screen, cx)),
-                )
+                .child(footer_line(
+                    footer(caption(screen, cx), centre::refusal_words(screen, cx)),
+                    cx,
+                ))
                 .children(counts_button(screen, cx))
                 .child(
                     button(
@@ -528,6 +549,24 @@ impl Lights {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the line under the canvas: a refusal while one is unanswered, over what to do.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_refusal_shows_under_the_canvas() {
+        let refused = Some("Not changed: the hub is gone.".to_owned());
+        assert_eq!(
+            footer("Drag a device.".to_owned(), refused),
+            Footer::Refused("Not changed: the hub is gone.".to_owned())
+        );
+        assert_eq!(
+            footer("Drag a device.".to_owned(), None),
+            Footer::Caption("Drag a device.".to_owned())
+        );
+    }
 
     /// Checks how the space fits the page card.
     ///
