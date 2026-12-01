@@ -167,15 +167,15 @@ fn bars(device: &Device, screen: &Lights, cx: &Context<'_, Lights>) -> Div {
 }
 
 /// Returns what All lights' list says of `device` after its name: its effect while it lights,
-/// else what it waits for.
-fn device_state(device: &Device) -> &'static str {
+/// else what it waits for, and for a device not driven now, why, in the fault's own words.
+fn device_state(device: &Device) -> String {
     match device.status() {
         Status::Ready => device
             .ready_lighting()
-            .map_or("", |lighting| lighting.effect.name()),
-        Status::NeedsSetup => "Needs its LED counts",
-        Status::Faulted(_) => "Not connected",
-        Status::Unsupported => "Not supported yet",
+            .map_or_else(String::new, |lighting| lighting.effect.name().to_owned()),
+        Status::NeedsSetup => "Needs its LED counts".to_owned(),
+        Status::Faulted(fault) => format!("Not driven: {fault}"),
+        Status::Unsupported => "Not supported yet".to_owned(),
     }
 }
 
@@ -461,6 +461,32 @@ mod tests {
         let shown = crate::lighting::shown_of(&list, Pick::Device(DeviceId::new(3)));
         assert_eq!(shown.brightness, Shared::Same(forty));
         assert_eq!(params::brightness_words(shown.brightness), "40%");
+    }
+
+    /// Checks what All lights says of a device not driven now: why, in the fault's words,
+    /// never that a device another service holds is not connected.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn a_fault_is_said_in_its_own_words() {
+        use aurion_proto::{Control, DeviceId, Fault, Lighting};
+        let held = Device::new(
+            DeviceId::new(1),
+            "UNI HUB SL-Infinity".to_owned(),
+            "Lian Li".to_owned(),
+            aurion_proto::DeviceKind::FanHub,
+            Control::Faulted {
+                fault: Fault::AlreadyDriven,
+                lighting: Lighting::of(EffectKind::Solid),
+            },
+        );
+        assert_eq!(
+            device_state(&held),
+            "Not driven: another Aurion service drives it"
+        );
+        assert_ne!(device_state(&held), "Not connected");
     }
 
     /// Checks the effect the list marks, through what the selection really shows.
