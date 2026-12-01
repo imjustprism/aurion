@@ -263,6 +263,32 @@ mod tests {
         assert_eq!(files, rows);
     }
 
+    /// Checks that the licence note says where each icon comes from and the stroke the files
+    /// carry: it names every `lucide-static` release a file's header names, and every file
+    /// with no header.
+    ///
+    /// # Panics
+    ///
+    /// When the check fails.
+    #[test]
+    fn the_licence_note_names_every_source() {
+        let note = include_str!("../assets/icons/LICENSE");
+        let note = note.split("ISC License").next().unwrap();
+        let note = note.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(note.contains("2 unit stroke"));
+        for (name, svg) in LUCIDE {
+            let text = std::str::from_utf8(svg).unwrap();
+            let file = name.path().trim_start_matches("icons/").to_owned();
+            match text.split("@license ").nth(1) {
+                Some(rest) => {
+                    let release = rest.split(" - ").next().unwrap();
+                    assert!(note.contains(release), "{file}: {release}");
+                }
+                None => assert!(note.contains(&file), "{file}"),
+            }
+        }
+    }
+
     /// Checks the served set: every file Lucide's, on its 24 unit grid with its 2 unit stroke,
     /// no name twice, and the mark served from its one file.
     ///

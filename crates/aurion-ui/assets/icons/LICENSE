@@ -1,6 +1,7 @@
 The icons in this folder are Lucide icons (https://lucide.dev), kept as Lucide publishes
-them; the app draws them with a 1.5 unit stroke. Most come from lucide-static 0.469.0;
-copy.svg, pencil.svg, save.svg, trash.svg, waves-horizontal.svg and wind.svg come from the
+them, with Lucide's own 2 unit stroke. A file whose first line names lucide-static comes
+from that release: lucide-static v0.469.0 or lucide-static v0.544.0. copy.svg, pencil.svg,
+save.svg, trash.svg, waves-horizontal.svg and wind.svg name none; they come from the
 Lucide files bundled in gpui-kit-assets 0.11.0, whose Lucide licence follows.
 
 ISC License
